@@ -50,9 +50,12 @@ namespace_id = "740219"
 # The global budget is the main protection. Change values here or in the dashboard.
 [vars]
 # Global circuit breaker, neurons per UTC day for the whole service.
-# 10000 = the Workers AI free daily allowance, so $0 of spending. Raising it
-# needs Workers Paid and the owner's approval.
-DAILY_NEURON_BUDGET = "10000"
+# The Workers AI free allowance (10,000 neurons per UTC day) is ONE pool for the
+# whole Cloudflare account, and the account is on Workers Paid, so anything above
+# it is billed. Owner split (2026-11-29): this Worker 4000, the staging Worker 1000,
+# Amber 4000, 1000 margin. Raising it spends money and needs the owner's approval;
+# the deploy workflow refuses more than 4000.
+DAILY_NEURON_BUDGET = "4000"
 # The share of that budget requests without a StoreKit token may use (the v1
 # App Store build). Unset or "-1" = 20% of DAILY_NEURON_BUDGET. "0": none. The
 # owner chose full enforcement on 2026-11-23: no model call without a valid
@@ -102,10 +105,10 @@ ALLOW_SANDBOX = "1"
 SANDBOX_DAILY_LIMIT = "20"
 # Sandbox has its own slice of DAILY_NEURON_BUDGET, so TestFlight testers cannot use
 # up the subscribers' budget and v1 traffic cannot starve App Review. Unset or "-1" = 10%.
-# 6000 for the TestFlight test and App Review window (owner approval, 2026-11-24): about
-# 42 replies a day, a slice of the unchanged DAILY_NEURON_BUDGET of 10000 (the free
-# Workers AI allowance), so no extra cost. Set back to "1000" after App Review.
-SANDBOX_NEURON_BUDGET = "6000"
+# 3000 for the TestFlight test and App Review window: about 21 replies a day, a slice of
+# DAILY_NEURON_BUDGET 4000 (owner's account-wide split, 2026-11-29; it was 6000 of 10000,
+# approved 2026-11-24). Set back to "1000" after App Review.
+SANDBOX_NEURON_BUDGET = "3000"
 # Minutes accepted after expiresDate while a renewal reaches the device.
 EXPIRY_LEEWAY_MINUTES = "60"
 # Must equal App Store Connect's Billing Grace Period (0, 3, 16 or 28 days for
@@ -176,11 +179,12 @@ namespace_id = "740221"
   period = 60
 
 [env.staging.vars]
-# Test-sized budgets. DAILY_NEURON_BUDGET stays well under the account's free
-# 10,000-neuron daily allowance (at most 4000 here), so a run cannot spend money
-# on Workers Free. The full live plan needs about 2,566 neurons (worst case
-# stopped by SANDBOX_NEURON_BUDGET at 3,300).
-DAILY_NEURON_BUDGET = "4000"
+# Test-sized budgets: the staging slice of the account's shared free 10,000-neuron
+# daily allowance (owner split 2026-11-29: at most 1000 here; the account is on
+# Workers Paid, so going over the pool is billed). The full live plan needs about
+# 2,566 neurons, so it now runs over several UTC days (stopped each day by
+# SANDBOX_NEURON_BUDGET at 1,000).
+DAILY_NEURON_BUDGET = "1000"
 # No v1 traffic on staging: no anonymous slice.
 ANON_NEURON_BUDGET = "0"
 MONTHLY_NEURON_BUDGET = "0"
@@ -208,7 +212,7 @@ APPLE_PRODUCT_ID = "datewise_premium_monthly"
 ALLOW_SANDBOX = "1"
 # Test-sized: the full live plan admits 30 requests per Sandbox subscriber.
 SANDBOX_DAILY_LIMIT = "40"
-SANDBOX_NEURON_BUDGET = "3300"
+SANDBOX_NEURON_BUDGET = "1000"
 EXPIRY_LEEWAY_MINUTES = "60"
 BILLING_GRACE_DAYS = "0"
 ASSN_ENABLED = "0"
