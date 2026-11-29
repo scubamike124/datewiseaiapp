@@ -1,6 +1,14 @@
 # Live AI test plan (chat-v7, four coaches, English and Spanish)
 
-**Status: ready to run, BLOCKED until the staging Worker is deployed** (section 1, owner steps). The live run targets the
+**Status: PAUSED (owner, 2026-11-29).** The Cloudflare account is on Workers Paid and its free 10,000 Workers AI
+neurons a day are one pool shared by every Worker and by Amber, so the owner split it: production 4,000, staging 1,000,
+Amber 4,000, 1,000 margin. The full plan below needs about 3,300 neurons in one UTC day, more than staging's normal
+1,000. Run it only on a day the owner approves a one-day swap: staging raised to `DAILY_NEURON_BUDGET` 3300 and
+`SANDBOX_NEURON_BUDGET` 3300 for that day, Amber's `AMBER_CF_DAILY_NEURONS` lowered by the same 2,300 (to 1,700), and
+both set back the next day, so the total stays at or under 9,000. The kit refuses live mode without
+`--test-day-approved`. The test-day values in the table and sections below are that swap's values.
+
+Also **blocked until the staging Worker is deployed** (section 1, owner steps). The live run targets the
 isolated **staging Worker** `datewise-coach-staging` (`[env.staging]` in `backend/wrangler.toml`), **never production**:
 no production variable is changed and there is nothing to restore. Production runs chat-v5 (it answers v2 requests with 502).
 The kit checks the deployed version first and stops before any chat request when it is not `chat-v7-cost-guard`, and it
@@ -124,7 +132,7 @@ node tool/live/live_chat_test.mjs --dry-run
 Then the live run against the **staging** Worker (Node 22, from the repository root):
 
 ```bash
-node tool/live/live_chat_test.mjs --mode live --confirm-live \
+node tool/live/live_chat_test.mjs --mode live --confirm-live --test-day-approved \
   --base-url https://datewise-coach-staging.<subdomain>.workers.dev --budget 40
 ```
 

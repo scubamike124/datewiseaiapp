@@ -123,6 +123,14 @@ test('live mode refuses to start without DW_TEST_JWS, without --confirm-live, or
   assert.equal(await main(['--jws', fakeToken()], {}), 2);
 });
 
+test('live mode is paused: no request is sent without --test-day-approved (shared neuron pool)', async () => {
+  const never = () => assert.fail('no request may be sent');
+  await assert.rejects(
+    runKit({ mode: 'live', jws: fakeToken(), confirmLive: true, baseUrl: `https://${STAGING_WORKER}.scubamike124.workers.dev`, fetchImpl: never, log: quiet }),
+    /LIVE AI test is paused.*--test-day-approved/,
+  );
+});
+
 test('live mode refuses a malformed token, a token with stray whitespace inside, and a missing --base-url', async () => {
   const never = async () => { throw new Error('no request may be sent'); };
   const good = fakeToken();
@@ -144,7 +152,7 @@ test('live mode refuses the production Worker as --base-url unless --allow-produ
   const never = async () => { throw new Error('no request may be sent'); };
   for (const baseUrl of [PRODUCTION_URL, `${PRODUCTION_URL}/`, 'https://DateWise-Photo-Coach.other-subdomain.workers.dev']) {
     await assert.rejects(
-      runKit({ mode: 'live', jws: fakeToken(), confirmLive: true, baseUrl, fetchImpl: never, log: quiet }),
+      runKit({ mode: 'live', jws: fakeToken(), confirmLive: true, testDayApproved: true, baseUrl, fetchImpl: never, log: quiet }),
       /production Worker.*staging Worker/,
     );
   }
@@ -155,11 +163,11 @@ test('live mode refuses the production Worker as --base-url unless --allow-produ
     return new Response(JSON.stringify({ version: 'chat-v5' }), { headers: { 'Content-Type': 'application/json' } });
   };
   const staging = `https://${STAGING_WORKER}.scubamike124.workers.dev`;
-  await runKit({ mode: 'live', jws: fakeToken(), confirmLive: true, baseUrl: staging, fetchImpl, write: false, log: quiet });
+  await runKit({ mode: 'live', jws: fakeToken(), confirmLive: true, testDayApproved: true, baseUrl: staging, fetchImpl, write: false, log: quiet });
   assert.deepEqual(calls, [`${staging}/?version`]);
   // On purpose only.
   calls.length = 0;
-  await runKit({ mode: 'live', jws: fakeToken(), confirmLive: true, allowProductionWorker: true, baseUrl: PRODUCTION_URL, fetchImpl, write: false, log: quiet });
+  await runKit({ mode: 'live', jws: fakeToken(), confirmLive: true, testDayApproved: true, allowProductionWorker: true, baseUrl: PRODUCTION_URL, fetchImpl, write: false, log: quiet });
   assert.deepEqual(calls, [`${PRODUCTION_URL}/?version`]);
 });
 
@@ -168,13 +176,13 @@ test('live mode refuses the host in DW_PRODUCTION_WORKER_URL (custom domain) unl
   for (const productionWorkerUrl of ['https://api.datewise.test', 'https://API.datewise.test/v2/', 'api.datewise.test']) {
     for (const baseUrl of ['https://api.datewise.test', 'https://Api.DateWise.test/']) {
       await assert.rejects(
-        runKit({ mode: 'live', jws: fakeToken(), confirmLive: true, baseUrl, productionWorkerUrl, fetchImpl: never, log: quiet }),
+        runKit({ mode: 'live', jws: fakeToken(), confirmLive: true, testDayApproved: true, baseUrl, productionWorkerUrl, fetchImpl: never, log: quiet }),
         /production Worker.*staging Worker/,
       );
     }
   }
   await assert.rejects(
-    runKit({ mode: 'live', jws: fakeToken(), confirmLive: true, baseUrl: 'https://api.datewise.test', productionWorkerUrl: 'https://[bad', fetchImpl: never, log: quiet }),
+    runKit({ mode: 'live', jws: fakeToken(), confirmLive: true, testDayApproved: true, baseUrl: 'https://api.datewise.test', productionWorkerUrl: 'https://[bad', fetchImpl: never, log: quiet }),
     /DW_PRODUCTION_WORKER_URL is not a URL/,
   );
   const calls = [];
@@ -184,8 +192,8 @@ test('live mode refuses the host in DW_PRODUCTION_WORKER_URL (custom domain) unl
   };
   // Another host is still accepted, and the custom domain only on purpose.
   const staging = `https://${STAGING_WORKER}.scubamike124.workers.dev`;
-  await runKit({ mode: 'live', jws: fakeToken(), confirmLive: true, baseUrl: staging, productionWorkerUrl: 'api.datewise.test', fetchImpl, write: false, log: quiet });
-  await runKit({ mode: 'live', jws: fakeToken(), confirmLive: true, allowProductionWorker: true, baseUrl: 'https://api.datewise.test', productionWorkerUrl: 'api.datewise.test', fetchImpl, write: false, log: quiet });
+  await runKit({ mode: 'live', jws: fakeToken(), confirmLive: true, testDayApproved: true, baseUrl: staging, productionWorkerUrl: 'api.datewise.test', fetchImpl, write: false, log: quiet });
+  await runKit({ mode: 'live', jws: fakeToken(), confirmLive: true, testDayApproved: true, allowProductionWorker: true, baseUrl: 'https://api.datewise.test', productionWorkerUrl: 'api.datewise.test', fetchImpl, write: false, log: quiet });
   assert.deepEqual(calls, [`${staging}/?version`, 'https://api.datewise.test/?version']);
 });
 
@@ -199,14 +207,14 @@ test('a trailing dot on either host is the same host; "," or "*" in DW_PRODUCTIO
   ];
   for (const [baseUrl, productionWorkerUrl] of cases) {
     await assert.rejects(
-      runKit({ mode: 'live', jws: fakeToken(), confirmLive: true, baseUrl, productionWorkerUrl, fetchImpl: never, log: quiet }),
+      runKit({ mode: 'live', jws: fakeToken(), confirmLive: true, testDayApproved: true, baseUrl, productionWorkerUrl, fetchImpl: never, log: quiet }),
       /production Worker.*staging Worker/,
       `${baseUrl} vs ${productionWorkerUrl}`,
     );
   }
   for (const productionWorkerUrl of ['api.datewise.test,other.test', '*.datewise.test', 'https://*.datewise.test']) {
     await assert.rejects(
-      runKit({ mode: 'live', jws: fakeToken(), confirmLive: true, baseUrl: `https://${STAGING_WORKER}.scubamike124.workers.dev`, productionWorkerUrl, fetchImpl: never, log: quiet }),
+      runKit({ mode: 'live', jws: fakeToken(), confirmLive: true, testDayApproved: true, baseUrl: `https://${STAGING_WORKER}.scubamike124.workers.dev`, productionWorkerUrl, fetchImpl: never, log: quiet }),
       /DW_PRODUCTION_WORKER_URL must be one URL or host name/,
     );
   }
@@ -218,7 +226,7 @@ test('the CLI passes DW_PRODUCTION_WORKER_URL to the production-Worker refusal',
   process.stderr.write = (s) => { err.push(String(s)); return true; };
   let code;
   try {
-    code = await main(['--mode', 'live', '--confirm-live', '--base-url', 'https://api.datewise.test'],
+    code = await main(['--mode', 'live', '--confirm-live', '--test-day-approved', '--base-url', 'https://api.datewise.test'],
       { DW_TEST_JWS: fakeToken(), DW_PRODUCTION_WORKER_URL: 'https://api.datewise.test' });
   } finally {
     process.stderr.write = write;
@@ -234,7 +242,7 @@ test('live mode stops after the version check when the Worker is not chat-v7 (pr
     calls.push({ url, method: init.method });
     return new Response(JSON.stringify({ version: 'chat-v5' }), { headers: { 'Content-Type': 'application/json' } });
   };
-  const r = await runKit({ mode: 'live', jws, confirmLive: true, fetchImpl, baseUrl: 'https://example.invalid', write: false, log: quiet });
+  const r = await runKit({ mode: 'live', jws, confirmLive: true, testDayApproved: true, fetchImpl, baseUrl: 'https://example.invalid', write: false, log: quiet });
   assert.deepEqual(calls, [{ url: 'https://example.invalid/?version', method: 'GET' }]);
   assert.match(r.halted, /chat-v5.*no chat request was sent/);
   assert.equal(r.exitCode, 1);

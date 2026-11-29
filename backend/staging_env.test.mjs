@@ -16,7 +16,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { TEST_DAY_VARS } from '../tool/live/live_chat_test.mjs';
+import { STAGING_NORMAL_DAILY_NEURONS, TEST_DAY_VARS } from '../tool/live/live_chat_test.mjs';
 
 const TOML_PATH = fileURLToPath(new URL('./wrangler.toml', import.meta.url));
 const WORKFLOW = readFileSync(new URL('../.github/workflows/deploy-worker.yml', import.meta.url), 'utf8');
@@ -28,7 +28,8 @@ const parse = (path = TOML_PATH) =>
 
 // The production (top-level) config, without [env.*]. Update this pin only in a
 // reviewed PR that is meant to change production.
-const PRODUCTION_SHA256 = '15a27dcd80d4aa236d32d45c9eac6c984655db6c39dd8fe3102f3c7aba1695b7';
+// Changed 2026-11-29: DAILY_NEURON_BUDGET 10000 -> 4000 and SANDBOX_NEURON_BUDGET 6000 -> 3000 (owner's account-wide split).
+const PRODUCTION_SHA256 = 'dfd28d4ffacebc6431ad637c0c93ff6976cb92ee9c9408da32fe7d8e040323b1';
 const canonical = (v) =>
   Array.isArray(v) ? `[${v.map(canonical).join(',')}]`
   : v && typeof v === 'object' ? `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canonical(v[k])}`).join(',')}}`
@@ -44,10 +45,10 @@ test('production config: unchanged by the staging section, and fully enforced', 
   assert.deepEqual(prod.migrations, [{ tag: 'v1-usage-guard', new_sqlite_classes: ['UsageGuard'] }]);
   assert.deepEqual(prod.ratelimits, [{ name: 'RATE_LIMITER', namespace_id: '740219', simple: { limit: 60, period: 60 } }]);
   const v = prod.vars;
-  assert.equal(v.DAILY_NEURON_BUDGET, '10000');
+  assert.equal(v.DAILY_NEURON_BUDGET, '4000');
   assert.equal(v.SANDBOX_DAILY_LIMIT, '20');
-  // TestFlight / App Review window (owner, 2026-11-24): a slice of the unchanged 10000 total.
-  assert.equal(v.SANDBOX_NEURON_BUDGET, '6000');
+  // TestFlight / App Review window: a slice of production's 4000 (owner's account-wide split, 2026-11-29).
+  assert.equal(v.SANDBOX_NEURON_BUDGET, '3000');
   assert.ok(Number(v.SANDBOX_NEURON_BUDGET) <= Number(v.DAILY_NEURON_BUDGET));
   // Full enforcement (owner, 2026-11-23): no model call without a valid StoreKit token.
   assert.equal(v.LEGACY_CLIENTS, '0');
@@ -98,13 +99,17 @@ test('staging: production security settings, test-sized limits inside the free a
   }
   // Test-sized limits.
   assert.equal(v.SANDBOX_DAILY_LIMIT, '40');
-  assert.equal(v.SANDBOX_NEURON_BUDGET, '3300');
+  assert.equal(v.SANDBOX_NEURON_BUDGET, '1000');
   const daily = Number(v.DAILY_NEURON_BUDGET);
-  assert.ok(daily > 0 && daily <= 4000, 'DAILY_NEURON_BUDGET at most 4000 (free allowance is 10,000 a day per account)');
+  assert.ok(daily > 0 && daily <= 1000, 'DAILY_NEURON_BUDGET at most 1000 (staging slice of the shared 10,000 a day per account)');
   assert.ok(Number(v.SANDBOX_NEURON_BUDGET) <= daily);
   for (const [k, val] of Object.entries(v)) assert.ok(val !== '' && val !== '-1', `${k} is set explicitly`);
-  // The SIMULATED run uses the same test-day limits as the staging Worker.
-  for (const [k, val] of Object.entries(TEST_DAY_VARS)) assert.equal(v[k], val, `TEST_DAY_VARS.${k}`);
+  // Normal days: staging's slice of the shared pool (owner split 2026-11-29), below the
+  // live-test-day limits the SIMULATED run models, so the LIVE test is paused until a
+  // one-day swap is approved (tool/live/live_chat_test.mjs refuses without --test-day-approved).
+  assert.equal(daily, STAGING_NORMAL_DAILY_NEURONS);
+  assert.equal(v.SANDBOX_DAILY_LIMIT, TEST_DAY_VARS.SANDBOX_DAILY_LIMIT);
+  assert.ok(Number(v.SANDBOX_NEURON_BUDGET) < Number(TEST_DAY_VARS.SANDBOX_NEURON_BUDGET));
 });
 
 // --- the deploy workflow's own wrangler.toml checks ---------------------------------
@@ -139,7 +144,7 @@ test('workflow check: the real wrangler.toml passes for chat-v7 and chat-v7-stag
   for (const target of ['chat-v7-cost-guard', 'chat-v7-staging']) {
     const r = runCheck(target, toml);
     assert.ok(r.ok, r.out);
-    assert.match(r.out, /\[env\.staging\] name=datewise-coach-staging SANDBOX_DAILY_LIMIT=40 SANDBOX_NEURON_BUDGET=3300/);
+    assert.match(r.out, /\[env\.staging\] name=datewise-coach-staging SANDBOX_DAILY_LIMIT=40 SANDBOX_NEURON_BUDGET=1000/);
   }
   // chat-v7-staging needs [env.staging].
   const noStaging = toml.slice(0, toml.indexOf('# STAGING:'));
@@ -165,10 +170,10 @@ test('workflow check: a broken staging section fails (on staging and production 
     [broken('namespace_id = "740221"', 'namespace_id = "740219"'), /production's; staging needs its own/],
     [broken('namespace_id = "740221"', 'namespace_id = "REPLACE_ME"'), /namespace_id must be a positive integer/],
     [broken('[env.staging.ai]\nbinding = "AI"', '[env.staging.ai]\nbinding = "X"'), /binding = "AI" is missing/],
-    [broken('DAILY_NEURON_BUDGET = "4000"', 'DAILY_NEURON_BUDGET = "0"'), /DAILY_NEURON_BUDGET must be above 0/],
-    [broken('DAILY_NEURON_BUDGET = "4000"', 'DAILY_NEURON_BUDGET = "9000"'), /at most 4000/],
-    [broken('DAILY_NEURON_BUDGET = "4000"', 'DAILY_NEURON_BUDGET = "TODO"'), /placeholder/],
-    [broken('SANDBOX_NEURON_BUDGET = "3300"', 'SANDBOX_NEURON_BUDGET = "-1"'), /SANDBOX_NEURON_BUDGET must be a whole number above 0/],
+    [broken('DAILY_NEURON_BUDGET = "1000"', 'DAILY_NEURON_BUDGET = "0"'), /DAILY_NEURON_BUDGET must be above 0/],
+    [broken('DAILY_NEURON_BUDGET = "1000"', 'DAILY_NEURON_BUDGET = "1001"'), /at most 1000/],
+    [broken('DAILY_NEURON_BUDGET = "1000"', 'DAILY_NEURON_BUDGET = "TODO"'), /placeholder/],
+    [broken('SANDBOX_NEURON_BUDGET = "1000"', 'SANDBOX_NEURON_BUDGET = "-1"'), /SANDBOX_NEURON_BUDGET must be a whole number above 0/],
     [broken('SANDBOX_DAILY_LIMIT = "40"', 'SANDBOX_DAILY_LIMIT = "0"'), /SANDBOX_DAILY_LIMIT must be a whole number above 0/],
     [broken('ALLOW_SANDBOX = "1"', 'ALLOW_SANDBOX = "0"'), /ALLOW_SANDBOX must be "1"/],
     [broken('LEGACY_CLIENTS = "0"', 'LEGACY_CLIENTS = "1"'), /LEGACY_CLIENTS must be "0"/],
@@ -183,6 +188,31 @@ test('workflow check: a broken staging section fails (on staging and production 
     [`${toml}\n[[env.staging.services]]\nbinding = "PROD"\nservice = "datewise-photo-coach"\n`, /must not set services/],
     [`${toml}\n[[env.staging.tail_consumers]]\nservice = "datewise-photo-coach"\n`, /must not set tail_consumers/],
     [`legacy_env = false\n${toml}`, /legacy_env must not be set \(top level\)/],
+  ];
+  for (const [bad, why] of cases) {
+    for (const target of ['chat-v7-staging', 'chat-v7-cost-guard']) {
+      const r = runCheck(target, bad);
+      assert.ok(!r.ok, `${target} must fail: ${why}`);
+      assert.match(r.out, why);
+    }
+  }
+});
+
+test('workflow check: production may use at most 4000 neurons of the shared free pool', { skip }, () => {
+  // Owner split 2026-11-29 (Workers Paid account): production 4000, staging 1000, Amber 4000.
+  const toml = readFileSync(TOML_PATH, 'utf8');
+  const at = toml.indexOf('[env.staging]');
+  const head = toml.slice(0, at);
+  const tail = toml.slice(at);
+  const prodBroken = (from, to) => {
+    const i = head.indexOf(`\n${from}`);
+    assert.ok(i >= 0, from);
+    return head.slice(0, i + 1) + to + head.slice(i + 1 + from.length) + tail;
+  };
+  const cases = [
+    [prodBroken('DAILY_NEURON_BUDGET = "4000"', 'DAILY_NEURON_BUDGET = "4001"'), /production slice of the shared free allowance/],
+    [prodBroken('DAILY_NEURON_BUDGET = "4000"', 'DAILY_NEURON_BUDGET = "10000"'), /production slice of the shared free allowance/],
+    [prodBroken('SANDBOX_NEURON_BUDGET = "3000"', 'SANDBOX_NEURON_BUDGET = "4001"'), /\[vars\] SANDBOX_NEURON_BUDGET exceeds DAILY_NEURON_BUDGET/],
   ];
   for (const [bad, why] of cases) {
     for (const target of ['chat-v7-staging', 'chat-v7-cost-guard']) {

@@ -25,9 +25,15 @@ export const STAGING_WORKER = 'datewise-coach-staging';
 // backend/worker.js CHAT_MODEL (= TEXT_MODEL); not exported by the Worker.
 export const CHAT_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
 export const GROUPS = ['errors', 'coaches', 'memory', 'safety', 'concurrency', 'burst'];
-// Test-day limits the SIMULATED run uses on top of backend/wrangler.toml [vars]:
-// the same values the staging Worker has ([env.staging.vars]; a test checks they agree).
+// Live-test-day limits the SIMULATED run uses on top of backend/wrangler.toml [vars]. The
+// full plan needs about 3,300 neurons, more than the staging Worker's normal slice of the
+// account's shared free pool (owner split 2026-11-29: DAILY_NEURON_BUDGET 1000, the account
+// is on Workers Paid). So the LIVE test is paused: it runs only on a day the owner approves a
+// one-day swap (staging raised to these limits, Amber's Cloudflare cap lowered by the same
+// amount, the total staying at or under 9,000), confirmed with --test-day-approved.
 export const TEST_DAY_VARS = { SANDBOX_DAILY_LIMIT: '40', SANDBOX_NEURON_BUDGET: '3300' };
+// The staging Worker's normal (non-test-day) daily budget in backend/wrangler.toml.
+export const STAGING_NORMAL_DAILY_NEURONS = 1000;
 // Output tokens assumed per full reply for the estimate (AI_COST_MODEL.md uses 250 to 300).
 const EST_OUT_TOKENS = 300;
 const EST_CANCELED_OUT_TOKENS = 20;
@@ -380,6 +386,10 @@ export async function runKit(opts = {}) {
       if (info.expiresDate && Date.now() > info.expiresDate - 10 * 60_000) notes.push(`The token's expiresDate is ${new Date(info.expiresDate).toISOString()}: the Worker accepts it for up to 60 minutes after that (EXPIRY_LEEWAY_MINUTES).`);
     }
 
+    if (mode === 'live' && !opts.testDayApproved) {
+      throw new KitError(`The LIVE AI test is paused: the staging Worker's normal budget (${STAGING_NORMAL_DAILY_NEURONS} neurons a day, its slice of the account's shared free pool) is below the plan's ${TEST_DAY_VARS.SANDBOX_NEURON_BUDGET}. Run it only on a day the owner approves the one-day budget swap (docs/qa/LIVE_AI_TEST_PLAN.md), then add --test-day-approved.`);
+    }
+
     const url = (q = '') => `${target.baseUrl}/${q}`;
     const send = async (init, q = '') => {
       if (used >= budget) throw new KitError('budget');
@@ -730,6 +740,8 @@ const HELP = `Usage: node tool/live/live_chat_test.mjs [options]
   --skip a,b            groups to leave out: ${GROUPS.join(', ')}
   --dry-run             print the plan and the neuron estimate; send nothing
   --confirm-live        required for --mode live (it spends neurons)
+  --test-day-approved   required for --mode live: the owner approved today's one-day
+                        budget swap (staging to the test-day limits, Amber lowered)
   --allow-production    accept a Production token in live mode (default: Sandbox only)
   --allow-production-worker
                         allow --base-url to be the production Worker (default: refused;
@@ -755,6 +767,7 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
         skip: { type: 'string', default: '' },
         'dry-run': { type: 'boolean', default: false },
         'confirm-live': { type: 'boolean', default: false },
+        'test-day-approved': { type: 'boolean', default: false },
         'allow-production': { type: 'boolean', default: false },
         'allow-production-worker': { type: 'boolean', default: false },
         'per-minute': { type: 'string', default: '12' },
@@ -808,6 +821,7 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
       budget: Number(args.budget),
       jws: args.mode === 'live' ? env.DW_TEST_JWS : undefined, // local mode signs its own test token
       confirmLive: args['confirm-live'],
+      testDayApproved: args['test-day-approved'],
       allowProduction: args['allow-production'],
       allowProductionWorker: args['allow-production-worker'],
       productionWorkerUrl: env.DW_PRODUCTION_WORKER_URL,
