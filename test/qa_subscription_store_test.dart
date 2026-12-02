@@ -189,16 +189,16 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('StoreKit purchase results (Google Play / generic path)', () {
-    testWidgets('a reentrant buy shares the timeout and a later buy can retry', (tester) async {
+    test('joined buys time out together and wait for the native result before retrying', () async {
       final iap = _ScriptedIap()..onBuy = [];
       final store = AppStoreService(
         iap: iap,
         restoreSettle: Duration.zero,
-        purchaseTimeout: const Duration(seconds: 1),
+        purchaseTimeout: const Duration(milliseconds: 25),
       );
       addTearDown(iap.stream.close);
       addTearDown(store.dispose);
-      await tester.runAsync(store.init);
+      await store.init();
       expect(store.canPurchase, isTrue);
 
       Future<PurchaseResult>? joined;
@@ -209,16 +209,21 @@ void main() {
       expect(joined, same(first));
       expect(iap.buys, 1);
 
-      await tester.pump(const Duration(seconds: 1));
-      expect(await first, PurchaseResult.failed);
-      expect(await joined, PurchaseResult.failed);
-      expect(store.lastError, StoreError.purchaseFailed);
+      expect(await first, PurchaseResult.pending);
+      expect(await joined, PurchaseResult.pending);
       expect(store.busy, isFalse);
+      expect(await store.buy(), PurchaseResult.pending);
+      expect(iap.buys, 1, reason: 'the old event cannot be correlated to a retry');
+
+      final settled = Completer<void>();
+      store.addListener(() {
+        if (!settled.isCompleted) settled.complete();
+      });
+      iap.emit([_details(PurchaseStatus.canceled, pendingComplete: false)]);
+      await settled.future;
 
       iap.onBuy = [PurchaseStatus.canceled];
-      final retry = store.buy();
-      await tester.pump();
-      expect(await retry, PurchaseResult.canceled);
+      expect(await store.buy(), PurchaseResult.canceled);
       expect(iap.buys, 2);
     });
 
