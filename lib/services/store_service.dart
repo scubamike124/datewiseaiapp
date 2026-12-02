@@ -371,7 +371,7 @@ class AppStoreService extends StoreService {
   StoreError? _error;
   Completer<PurchaseResult>? _pending;
   Timer? _purchaseTimer;
-  Completer<PurchaseResult>? _timedOutPurchase;
+  Completer<PurchaseResult>? _unresolvedPurchase;
   final StoreDiagnostics _diag = StoreDiagnostics(productId: StoreConfig.productId);
 
   /// The product query in flight, shared by every caller (launch, resume,
@@ -440,10 +440,7 @@ class AppStoreService extends StoreService {
         _notify();
         return;
       }
-      _sub = _iap.purchaseStream.listen(_onPurchases, onError: (Object e) {
-        _error = StoreError.purchaseFailed;
-        _finishPending(PurchaseResult.failed);
-      });
+      _sub = _iap.purchaseStream.listen(_onPurchases, onError: _onPurchaseStreamError);
       // The entitlement first (local on iOS), then the product (network): a
       // slow product query can neither delay nor time out the subscriber's
       // unlock, and a subscriber keeps chat although the price is unavailable.
@@ -555,10 +552,7 @@ class AppStoreService extends StoreService {
     _diag.canMakePayments = _available;
     // A store disposed while isAvailable() was pending must not start a purchase-stream listener.
     if (_available && !_disposed) {
-      _sub ??= _iap.purchaseStream.listen(_onPurchases, onError: (Object e) {
-        _error = StoreError.purchaseFailed;
-        _finishPending(PurchaseResult.failed);
-      });
+      _sub ??= _iap.purchaseStream.listen(_onPurchases, onError: _onPurchaseStreamError);
     }
     return _available;
   }
@@ -650,7 +644,7 @@ class AppStoreService extends StoreService {
 
   Future<void> _onPurchases(List<PurchaseDetails> list) async {
     if (_disposed) return;
-    final attempt = _pending ?? _timedOutPurchase;
+    final attempt = _pending ?? _unresolvedPurchase;
     for (final p in list) {
       if (p.productID != StoreConfig.productId) {
         // Finish stray transactions (e.g. a removed sandbox product) so the
@@ -705,15 +699,16 @@ class AppStoreService extends StoreService {
           // report it as pending ("chat unlocks when approved") rather than
           // failed, so they are not prompted to buy again. The next resume or
           // Restore re-reads the entitlement.
-          _settlePurchaseEvent(
-            attempt,
-            _entitled
-                ? PurchaseResult.purchased
-                : (rereadFailed ? PurchaseResult.pending : PurchaseResult.failed),
-            terminal: p.status == PurchaseStatus.purchased || _entitled,
-          );
+          if (p.status == PurchaseStatus.purchased || _entitled) {
+            _settlePurchaseEvent(
+              attempt,
+              _entitled
+                  ? PurchaseResult.purchased
+                  : (rereadFailed ? PurchaseResult.pending : PurchaseResult.failed),
+            );
+          }
         case PurchaseStatus.pending:
-          _settlePurchaseEvent(attempt, PurchaseResult.pending, terminal: false);
+          _settlePurchaseEvent(attempt, PurchaseResult.pending);
         case PurchaseStatus.canceled:
           _settlePurchaseEvent(attempt, PurchaseResult.canceled);
         case PurchaseStatus.error:
@@ -761,7 +756,7 @@ class AppStoreService extends StoreService {
     if (inFlight != null) return inFlight.future;
     // The native stream has no attempt ID. An unresolved store purchase must
     // settle before accepting another payment request for this product.
-    if (_timedOutPurchase != null) return Future.value(PurchaseResult.pending);
+    if (_unresolvedPurchase != null) return Future.value(PurchaseResult.pending);
 
     final attempt = Completer<PurchaseResult>();
     _pending = attempt;
@@ -779,14 +774,7 @@ class AppStoreService extends StoreService {
       final started = await _iap.buyNonConsumable(
         purchaseParam: PurchaseParam(productDetails: product),
       );
-      if (!started) {
-        if (identical(_timedOutPurchase, attempt)) {
-          _timedOutPurchase = null;
-          _notify();
-        } else {
-          _failPurchase(attempt);
-        }
-      }
+      if (!started) _failPurchase(attempt);
     } catch (_) {
       _failPurchase(attempt);
     }
@@ -794,21 +782,33 @@ class AppStoreService extends StoreService {
 
   void _timeOutPurchase(Completer<PurchaseResult> attempt) {
     if (!identical(_pending, attempt)) return;
-    _timedOutPurchase = attempt;
-    _finishPending(PurchaseResult.pending);
+    _markPurchaseUnresolved(attempt);
     _notify();
   }
 
-  void _settlePurchaseEvent(
-    Completer<PurchaseResult>? attempt,
-    PurchaseResult result, {
-    bool terminal = true,
-  }) {
+  void _onPurchaseStreamError(Object error) {
+    if (_disposed) return;
+    final attempt = _pending;
+    if (attempt != null) _markPurchaseUnresolved(attempt);
+    _error = StoreError.purchaseFailed;
+    _notify();
+  }
+
+  void _markPurchaseUnresolved(Completer<PurchaseResult> attempt) {
+    _unresolvedPurchase = attempt;
+    _finishPending(PurchaseResult.pending);
+  }
+
+  void _settlePurchaseEvent(Completer<PurchaseResult>? attempt, PurchaseResult result) {
     if (attempt == null) return;
     if (identical(_pending, attempt)) {
-      _finishPending(result);
-    } else if (terminal && identical(_timedOutPurchase, attempt)) {
-      _timedOutPurchase = null;
+      if (result == PurchaseResult.pending) {
+        _markPurchaseUnresolved(attempt);
+      } else {
+        _finishPending(result);
+      }
+    } else if (result != PurchaseResult.pending && identical(_unresolvedPurchase, attempt)) {
+      _unresolvedPurchase = null;
     }
   }
 
@@ -938,7 +938,7 @@ class AppStoreService extends StoreService {
   @override
   void dispose() {
     _disposed = true;
-    _timedOutPurchase = null;
+    _unresolvedPurchase = null;
     _finishPending(PurchaseResult.failed);
     OwnerAccess.instance.removeListener(_onOwnerChanged);
     // Release the static hook if it still points at this store; a newer store may have replaced it.

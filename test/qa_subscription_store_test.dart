@@ -227,6 +227,36 @@ void main() {
       expect(iap.buys, 2);
     });
 
+    for (final streamError in [false, true]) {
+      test('unresolved ${streamError ? 'stream error' : 'pending purchase'} blocks another purchase', () async {
+        final iap = _ScriptedIap()..onBuy = [];
+        final store = AppStoreService(iap: iap, restoreSettle: Duration.zero);
+        addTearDown(iap.stream.close);
+        addTearDown(store.dispose);
+        await store.init();
+
+        final first = store.buy();
+        if (streamError) {
+          iap.stream.addError(StateError('purchase stream unavailable'));
+        } else {
+          iap.emit([_details(PurchaseStatus.pending, pendingComplete: false)]);
+        }
+        expect(await first, PurchaseResult.pending);
+        expect(await store.buy(), PurchaseResult.pending);
+        expect(iap.buys, 1);
+
+        final settled = Completer<void>();
+        store.addListener(() {
+          if (!settled.isCompleted) settled.complete();
+        });
+        iap.emit([_details(PurchaseStatus.canceled, pendingComplete: false)]);
+        await settled.future;
+        iap.onBuy = [PurchaseStatus.canceled];
+        expect(await store.buy(), PurchaseResult.canceled);
+        expect(iap.buys, 2);
+      });
+    }
+
     test('success: entitled, purchased, completePurchase called once', () async {
       final iap = _ScriptedIap();
       final store = AppStoreService(iap: iap);
