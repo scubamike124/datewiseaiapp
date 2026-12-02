@@ -397,6 +397,17 @@ Future<_App> _launch(WidgetTester t, {bool wipeData = false}) async {
 Future<void> _subscribe(WidgetTester t, _App app) async {
   await _until(t, () => app.store.canPurchase && app.store.storePrice != null, 'Subscribe enabled');
   await _settle(t);
+  // StoreKit Test can replay the warm-up transaction after clearTransactions.
+  // Wait for the native entitlement to clear, then reconcile the cold-start
+  // store's snapshot before attempting to tap the actual paywall button.
+  await _until(t, () async {
+    if ((await _transactions()).isNotEmpty) return false;
+    final entitlements = await SK2Transaction.currentEntitlements();
+    if (entitlements.any((transaction) => transaction.productId == _product)) return false;
+    if (app.store.isEntitled) await app.store.refresh();
+    return !app.store.isEntitled &&
+        find.byKey(const ValueKey('paywall-subscribe')).evaluate().isNotEmpty;
+  }, 'empty StoreKit session and Subscribe visible');
   await _tap(t, const ValueKey('paywall-subscribe'));
 }
 
