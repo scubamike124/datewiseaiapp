@@ -75,6 +75,7 @@ class _ScriptedIap implements InAppPurchase {
   /// What the next buy reports on the purchase stream.
   List<PurchaseStatus> onBuy = [PurchaseStatus.purchased];
   bool buyThrows = false;
+  Completer<bool>? buyGate;
 
   final stream = StreamController<List<PurchaseDetails>>.broadcast();
   final completed = <PurchaseDetails>[];
@@ -104,7 +105,8 @@ class _ScriptedIap implements InAppPurchase {
     for (final s in onBuy) {
       scheduleMicrotask(() => emit([_details(s)]));
     }
-    return true;
+    final gate = buyGate;
+    return gate == null ? true : await gate.future;
   }
 
   @override
@@ -189,6 +191,110 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('StoreKit purchase results (Google Play / generic path)', () {
+    test('joined buys time out together and wait for the native result before retrying', () async {
+      final iap = _ScriptedIap()..onBuy = [];
+      final store = AppStoreService(
+        iap: iap,
+        restoreSettle: Duration.zero,
+        purchaseTimeout: const Duration(milliseconds: 25),
+      );
+      addTearDown(iap.stream.close);
+      addTearDown(store.dispose);
+      await store.init();
+      expect(store.canPurchase, isTrue);
+
+      Future<PurchaseResult>? joined;
+      store.addListener(() {
+        if (store.busy) joined ??= store.buy();
+      });
+      final first = store.buy();
+      expect(joined, same(first));
+      expect(iap.buys, 1);
+
+      expect(await first, PurchaseResult.pending);
+      expect(await joined, PurchaseResult.pending);
+      expect(store.busy, isFalse);
+      expect(await store.buy(), PurchaseResult.pending);
+      expect(iap.buys, 1, reason: 'the old event cannot be correlated to a retry');
+
+      final settled = Completer<void>();
+      store.addListener(() {
+        if (!settled.isCompleted) settled.complete();
+      });
+      iap.emit([_details(PurchaseStatus.canceled, pendingComplete: false)]);
+      await settled.future;
+
+      iap.onBuy = [PurchaseStatus.canceled];
+      expect(await store.buy(), PurchaseResult.canceled);
+      expect(iap.buys, 2);
+    });
+
+    for (final streamError in [false, true]) {
+      test('unresolved ${streamError ? 'stream error' : 'pending purchase'} blocks another purchase', () async {
+        final iap = _ScriptedIap()..onBuy = [];
+        final store = AppStoreService(iap: iap, restoreSettle: Duration.zero);
+        addTearDown(iap.stream.close);
+        addTearDown(store.dispose);
+        await store.init();
+
+        final first = store.buy();
+        if (streamError) {
+          iap.stream.addError(StateError('purchase stream unavailable'));
+        } else {
+          iap.emit([_details(PurchaseStatus.pending, pendingComplete: false)]);
+        }
+        expect(await first, PurchaseResult.pending);
+        expect(await store.buy(), PurchaseResult.pending);
+        expect(iap.buys, 1);
+
+        final settled = Completer<void>();
+        store.addListener(() {
+          if (!settled.isCompleted) settled.complete();
+        });
+        iap.emit([_details(PurchaseStatus.canceled, pendingComplete: false)]);
+        await settled.future;
+        iap.onBuy = [PurchaseStatus.canceled];
+        expect(await store.buy(), PurchaseResult.canceled);
+        expect(iap.buys, 2);
+      });
+    }
+
+    for (final nativePending in [false, true]) {
+      test('late launch rejection with nativePending=$nativePending', () async {
+        final launch = Completer<bool>();
+        final iap = _ScriptedIap()
+          ..onBuy = []
+          ..buyGate = launch;
+        final store = AppStoreService(
+          iap: iap,
+          restoreSettle: Duration.zero,
+          purchaseTimeout: const Duration(milliseconds: 25),
+        );
+        addTearDown(iap.stream.close);
+        addTearDown(store.dispose);
+        await store.init();
+
+        expect(await store.buy(), PurchaseResult.pending);
+        if (nativePending) {
+          final observed = Completer<void>();
+          void listener() {
+            if (!observed.isCompleted) observed.complete();
+          }
+          store.addListener(listener);
+          iap.emit([_details(PurchaseStatus.pending, pendingComplete: false)]);
+          await observed.future;
+          store.removeListener(listener);
+        }
+
+        launch.complete(false);
+        await _settle();
+        iap.buyGate = null;
+        iap.onBuy = [PurchaseStatus.canceled];
+        expect(await store.buy(), nativePending ? PurchaseResult.pending : PurchaseResult.canceled);
+        expect(iap.buys, nativePending ? 1 : 2);
+      });
+    }
+
     test('success: entitled, purchased, completePurchase called once', () async {
       final iap = _ScriptedIap();
       final store = AppStoreService(iap: iap);
