@@ -189,6 +189,39 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('StoreKit purchase results (Google Play / generic path)', () {
+    testWidgets('a reentrant buy shares the timeout and a later buy can retry', (tester) async {
+      final iap = _ScriptedIap()..onBuy = [];
+      final store = AppStoreService(
+        iap: iap,
+        restoreSettle: Duration.zero,
+        purchaseTimeout: const Duration(seconds: 1),
+      );
+      addTearDown(iap.stream.close);
+      addTearDown(store.dispose);
+      await tester.runAsync(store.init);
+      expect(store.canPurchase, isTrue);
+
+      Future<PurchaseResult>? joined;
+      store.addListener(() {
+        if (store.busy) joined ??= store.buy();
+      });
+      final first = store.buy();
+      expect(joined, same(first));
+      expect(iap.buys, 1);
+
+      await tester.pump(const Duration(seconds: 1));
+      expect(await first, PurchaseResult.failed);
+      expect(await joined, PurchaseResult.failed);
+      expect(store.lastError, StoreError.purchaseFailed);
+      expect(store.busy, isFalse);
+
+      iap.onBuy = [PurchaseStatus.canceled];
+      final retry = store.buy();
+      await tester.pump();
+      expect(await retry, PurchaseResult.canceled);
+      expect(iap.buys, 2);
+    });
+
     test('success: entitled, purchased, completePurchase called once', () async {
       final iap = _ScriptedIap();
       final store = AppStoreService(iap: iap);

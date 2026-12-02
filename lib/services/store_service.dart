@@ -309,6 +309,7 @@ class AppStoreService extends StoreService {
     this.purchaseRereadDelay = const Duration(seconds: 1),
     this.launchRereadDelay = const Duration(seconds: 1),
     this.launchReadTimeout = const Duration(seconds: 4),
+    this.purchaseTimeout = const Duration(minutes: 5),
     Future<void> Function()? appStoreSync,
   })
       : _iap = iap ?? InAppPurchase.instance,
@@ -355,6 +356,9 @@ class AppStoreService extends StoreService {
   /// the pause stay inside the 10-second launch limit).
   final Duration launchReadTimeout;
 
+  /// Maximum wait for the store to return the result of a purchase attempt.
+  final Duration purchaseTimeout;
+
   /// Set while an Android refresh waits for Play to re-deliver purchases.
   Completer<void>? _restoreWait;
   bool _restoreSeen = false;
@@ -366,6 +370,7 @@ class AppStoreService extends StoreService {
   bool _ready = false;
   StoreError? _error;
   Completer<PurchaseResult>? _pending;
+  Timer? _purchaseTimer;
   final StoreDiagnostics _diag = StoreDiagnostics(productId: StoreConfig.productId);
 
   /// The product query in flight, shared by every caller (launch, resume,
@@ -733,34 +738,50 @@ class AppStoreService extends StoreService {
 
   void _finishPending(PurchaseResult r) {
     final c = _pending;
-    if (c != null && !c.isCompleted) c.complete(r);
+    _purchaseTimer?.cancel();
+    _purchaseTimer = null;
     _pending = null;
     _busy = false;
+    if (c != null && !c.isCompleted) c.complete(r);
   }
 
   @override
-  Future<PurchaseResult> buy() async {
+  Future<PurchaseResult> buy() {
     final product = _product;
-    if (!_available || product == null) return PurchaseResult.unavailable;
-    // A second tap while a purchase is in flight joins that purchase; it never replaces the pending completer.
+    if (_disposed || !_available || product == null) {
+      return Future.value(PurchaseResult.unavailable);
+    }
     final inFlight = _pending;
     if (inFlight != null) return inFlight.future;
+
+    final attempt = Completer<PurchaseResult>();
+    _pending = attempt;
+    _purchaseTimer = Timer(purchaseTimeout, () => _failPurchase(attempt));
     _busy = true;
     _error = null;
     _notify();
-    final completer = Completer<PurchaseResult>();
-    _pending = completer;
+    unawaited(_startPurchase(product, attempt));
+    return attempt.future;
+  }
+
+  Future<void> _startPurchase(ProductDetails product, Completer<PurchaseResult> attempt) async {
+    if (!identical(_pending, attempt)) return;
     try {
-      await _iap.buyNonConsumable(purchaseParam: PurchaseParam(productDetails: product));
+      final started = await _iap.buyNonConsumable(
+        purchaseParam: PurchaseParam(productDetails: product),
+      );
+      if (!started) _failPurchase(attempt);
     } catch (_) {
-      _error = StoreError.purchaseFailed;
-      _finishPending(PurchaseResult.failed);
+      _failPurchase(attempt);
     }
-    final result = await completer.future
-        .timeout(const Duration(minutes: 5), onTimeout: () => PurchaseResult.failed);
-    _busy = false;
+  }
+
+  void _failPurchase(Completer<PurchaseResult> attempt) {
+    // A late plugin response must not finish a newer attempt.
+    if (!identical(_pending, attempt)) return;
+    _error = StoreError.purchaseFailed;
+    _finishPending(PurchaseResult.failed);
     _notify();
-    return result;
   }
 
   /// The transaction with the latest expiration date (StoreKit 2 reports it
@@ -881,6 +902,7 @@ class AppStoreService extends StoreService {
   @override
   void dispose() {
     _disposed = true;
+    _finishPending(PurchaseResult.failed);
     OwnerAccess.instance.removeListener(_onOwnerChanged);
     // Release the static hook if it still points at this store; a newer store may have replaced it.
     if (EntitlementToken.refresher == _refreshIfLive) EntitlementToken.refresher = null;
