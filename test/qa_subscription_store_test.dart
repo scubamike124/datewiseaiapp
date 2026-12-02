@@ -75,6 +75,7 @@ class _ScriptedIap implements InAppPurchase {
   /// What the next buy reports on the purchase stream.
   List<PurchaseStatus> onBuy = [PurchaseStatus.purchased];
   bool buyThrows = false;
+  Completer<bool>? buyGate;
 
   final stream = StreamController<List<PurchaseDetails>>.broadcast();
   final completed = <PurchaseDetails>[];
@@ -104,7 +105,8 @@ class _ScriptedIap implements InAppPurchase {
     for (final s in onBuy) {
       scheduleMicrotask(() => emit([_details(s)]));
     }
-    return true;
+    final gate = buyGate;
+    return gate == null ? true : await gate.future;
   }
 
   @override
@@ -254,6 +256,42 @@ void main() {
         iap.onBuy = [PurchaseStatus.canceled];
         expect(await store.buy(), PurchaseResult.canceled);
         expect(iap.buys, 2);
+      });
+    }
+
+    for (final nativePending in [false, true]) {
+      test('late launch rejection with nativePending=$nativePending', () async {
+        final launch = Completer<bool>();
+        final iap = _ScriptedIap()
+          ..onBuy = []
+          ..buyGate = launch;
+        final store = AppStoreService(
+          iap: iap,
+          restoreSettle: Duration.zero,
+          purchaseTimeout: const Duration(milliseconds: 25),
+        );
+        addTearDown(iap.stream.close);
+        addTearDown(store.dispose);
+        await store.init();
+
+        expect(await store.buy(), PurchaseResult.pending);
+        if (nativePending) {
+          final observed = Completer<void>();
+          void listener() {
+            if (!observed.isCompleted) observed.complete();
+          }
+          store.addListener(listener);
+          iap.emit([_details(PurchaseStatus.pending, pendingComplete: false)]);
+          await observed.future;
+          store.removeListener(listener);
+        }
+
+        launch.complete(false);
+        await _settle();
+        iap.buyGate = null;
+        iap.onBuy = [PurchaseStatus.canceled];
+        expect(await store.buy(), nativePending ? PurchaseResult.pending : PurchaseResult.canceled);
+        expect(iap.buys, nativePending ? 1 : 2);
       });
     }
 

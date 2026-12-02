@@ -372,6 +372,7 @@ class AppStoreService extends StoreService {
   Completer<PurchaseResult>? _pending;
   Timer? _purchaseTimer;
   Completer<PurchaseResult>? _unresolvedPurchase;
+  bool _timeoutMayBeRejected = false;
   final StoreDiagnostics _diag = StoreDiagnostics(productId: StoreConfig.productId);
 
   /// The product query in flight, shared by every caller (launch, resume,
@@ -774,7 +775,15 @@ class AppStoreService extends StoreService {
       final started = await _iap.buyNonConsumable(
         purchaseParam: PurchaseParam(productDetails: product),
       );
-      if (!started) _failPurchase(attempt);
+      if (!started) {
+        if (identical(_unresolvedPurchase, attempt) && _timeoutMayBeRejected) {
+          _unresolvedPurchase = null;
+          _timeoutMayBeRejected = false;
+          _notify();
+        } else {
+          _failPurchase(attempt);
+        }
+      }
     } catch (_) {
       _failPurchase(attempt);
     }
@@ -782,7 +791,7 @@ class AppStoreService extends StoreService {
 
   void _timeOutPurchase(Completer<PurchaseResult> attempt) {
     if (!identical(_pending, attempt)) return;
-    _markPurchaseUnresolved(attempt);
+    _markPurchaseUnresolved(attempt, timeoutMayBeRejected: true);
     _notify();
   }
 
@@ -790,12 +799,17 @@ class AppStoreService extends StoreService {
     if (_disposed) return;
     final attempt = _pending;
     if (attempt != null) _markPurchaseUnresolved(attempt);
+    _timeoutMayBeRejected = false;
     _error = StoreError.purchaseFailed;
     _notify();
   }
 
-  void _markPurchaseUnresolved(Completer<PurchaseResult> attempt) {
+  void _markPurchaseUnresolved(
+    Completer<PurchaseResult> attempt, {
+    bool timeoutMayBeRejected = false,
+  }) {
     _unresolvedPurchase = attempt;
+    _timeoutMayBeRejected = timeoutMayBeRejected;
     _finishPending(PurchaseResult.pending);
   }
 
@@ -807,8 +821,10 @@ class AppStoreService extends StoreService {
       } else {
         _finishPending(result);
       }
-    } else if (result != PurchaseResult.pending && identical(_unresolvedPurchase, attempt)) {
-      _unresolvedPurchase = null;
+    } else if (identical(_unresolvedPurchase, attempt)) {
+      // A native pending event takes precedence over a late launch reply.
+      _timeoutMayBeRejected = false;
+      if (result != PurchaseResult.pending) _unresolvedPurchase = null;
     }
   }
 
