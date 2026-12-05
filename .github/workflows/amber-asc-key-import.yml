@@ -1,0 +1,118 @@
+name: Amber ASC key import
+
+# Copies this repository's EXISTING App Store Connect API key (the four Actions secrets the iOS
+# build uses) into Amber HQ's vault, so the owner does not have to create another key (owner,
+# 2026-12-05). Amber HQ starts it from Connected accounts > Apple > "Import existing DateWise key";
+# the owner can also start it here (Run workflow, branch main) with the two inputs the HQ panel shows.
+#
+# This repository is public, so nothing secret may appear in an input, a log line, an artifact or
+# a commit, encrypted or not. How the key travels:
+#   - HQ opens a single-use intake (10 minutes) with a fresh X25519 key pair; the private half never
+#     leaves HQ. The intake id and the PUBLIC key are the inputs below; they are not secret.
+#   - This job encrypts the four secrets to that public key (X25519, HKDF-SHA256, AES-256-GCM, Node
+#     built-ins only) and POSTs the envelope to PINNED_AUDIENCE, with a GitHub OIDC token for that same
+#     audience as its authority. THE DESTINATION IS A CONSTANT IN THIS FILE, NOT AN INPUT: a run started
+#     with someone else's public key only sends Amber HQ a ciphertext that no HQ intake can open.
+#     The envelope only exists in this job's memory: it is not printed, saved or uploaded.
+#   - HQ verifies the token (issuer, audience, this repository, this file at main,
+#     workflow_dispatch, the owner as actor, single-use jti), then checks the key with Apple and
+#     that it belongs to the owner's team before storing anything. Receiver:
+#     amberai src/lib/account-ops/apple-key-import.ts.
+#
+# Deploys nothing: workflow_dispatch only, no checkout, no third-party action, read-nothing
+# permissions except the OIDC token. It runs only when the run's actor is scubamike124, only from
+# main, and only to the pinned destination. The actor is whoever's token started the run: Amber HQ
+# may start it with the owner's token, so the authority for an import is the owner-only HQ intake.
+on:
+  workflow_dispatch:
+    inputs:
+      intake_id:
+        description: 'Intake id from Amber HQ (32 hex characters; not secret)'
+        required: true
+        type: string
+      public_key:
+        description: 'Intake public key from Amber HQ (X25519, base64url; not secret)'
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: amber-asc-key-import
+  cancel-in-progress: false
+
+jobs:
+  import:
+    if: github.actor == 'scubamike124' && github.ref == 'refs/heads/main' && github.repository == 'scubamike124/datewiseaiapp'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      id-token: write
+    steps:
+      - name: Encrypt the key to the HQ intake and send it
+        shell: bash
+        env:
+          # Inputs pass through env (never interpolated into the script).
+          INTAKE_ID: ${{ inputs.intake_id }}
+          PUBLIC_KEY: ${{ inputs.public_key }}
+          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.APP_STORE_CONNECT_API_KEY_P8 }}
+          ASC_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set +x
+          node - <<'NODE'
+          "use strict";
+          const { createCipheriv, createPublicKey, diffieHellman, generateKeyPairSync, hkdfSync, randomBytes } = require("node:crypto");
+          // The only destination, and the OIDC audience. Not an input. Keep equal to amberai IMPORT_PINNED_URL.
+          const PINNED_AUDIENCE = "https://hq.amberoneai.com/api/connected-accounts/apple/import-receive";
+          const INFO = "amber-asc-import-v1|";
+          const fail = (msg) => { console.log(`::error::${msg}`); process.exit(1); };
+          const e = process.env;
+          if (!/^[0-9a-f]{32}$/.test(e.INTAKE_ID || "")) fail("intake_id must be 32 hex characters");
+          if (!/^[A-Za-z0-9_-]{43}$/.test(e.PUBLIC_KEY || "")) fail("public_key must be a base64url X25519 public key");
+          const missing = [["ASC_KEY_ID", "APP_STORE_CONNECT_API_KEY_ID"], ["ASC_ISSUER_ID", "APP_STORE_CONNECT_ISSUER_ID"], ["ASC_KEY_P8", "APP_STORE_CONNECT_API_KEY_P8"], ["ASC_TEAM_ID", "APPLE_TEAM_ID"]].filter(([k]) => !e[k]).map(([, name]) => name);
+          if (missing.length) fail(`missing repository secrets: ${missing.join(", ")}`);
+          if (!e.ACTIONS_ID_TOKEN_REQUEST_URL || !e.ACTIONS_ID_TOKEN_REQUEST_TOKEN) fail("no OIDC token available (id-token: write)");
+
+          const b64u = (b) => Buffer.from(b).toString("base64url");
+          const rawPublic = (k) => Buffer.from(k.export({ format: "jwk" }).x, "base64url");
+          // Same algorithm as amberai sealIntakePayload.
+          function seal(recipientB64u, intakeId, plaintext) {
+            const recipientRaw = Buffer.from(recipientB64u, "base64url");
+            if (recipientRaw.length !== 32) fail("public_key is not 32 bytes");
+            const eph = generateKeyPairSync("x25519");
+            const senderRaw = rawPublic(eph.publicKey);
+            const recipient = createPublicKey({ key: { kty: "OKP", crv: "X25519", x: b64u(recipientRaw) }, format: "jwk" });
+            const shared = diffieHellman({ privateKey: eph.privateKey, publicKey: recipient });
+            const key = Buffer.from(hkdfSync("sha256", shared, Buffer.concat([senderRaw, recipientRaw]), Buffer.from(INFO + intakeId), 32));
+            const iv = randomBytes(12);
+            const c = createCipheriv("aes-256-gcm", key, iv);
+            c.setAAD(Buffer.from(intakeId));
+            const ct = Buffer.concat([c.update(plaintext, "utf8"), c.final()]);
+            return { epk: b64u(senderRaw), iv: b64u(iv), ct: b64u(ct), tag: b64u(c.getAuthTag()) };
+          }
+
+          (async () => {
+            const tokenRes = await fetch(`${e.ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${encodeURIComponent(PINNED_AUDIENCE)}`, { headers: { Authorization: `bearer ${e.ACTIONS_ID_TOKEN_REQUEST_TOKEN}` } });
+            if (!tokenRes.ok) fail(`OIDC token request failed (HTTP ${tokenRes.status})`);
+            const oidcToken = (await tokenRes.json()).value;
+            if (typeof oidcToken !== "string" || !oidcToken) fail("OIDC token missing from the response");
+            console.log(`::add-mask::${oidcToken}`);
+            const plaintext = JSON.stringify({ keyId: e.ASC_KEY_ID.trim(), issuerId: e.ASC_ISSUER_ID.trim(), p8: e.ASC_KEY_P8.trim(), teamId: e.ASC_TEAM_ID.trim() });
+            const envelope = seal(e.PUBLIC_KEY, e.INTAKE_ID, plaintext);
+            const res = await fetch(PINNED_AUDIENCE, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ intakeId: e.INTAKE_ID, oidcToken, envelope }),
+              redirect: "error",
+              signal: AbortSignal.timeout(30000),
+            });
+            // HQ answers with steps and statuses only; print just those.
+            const j = await res.json().catch(() => ({}));
+            const inner = j && typeof j.result === "object" && j.result ? j.result : {};
+            const step = typeof inner.step === "string" ? inner.step : typeof j.step === "string" ? j.step : "unknown";
+            console.log(`Amber HQ answered HTTP ${res.status}: ok=${j.ok === true} step=${step}`);
+            if (!(res.ok && j.ok === true)) process.exit(1);
+          })().catch((err) => fail(`import failed (${err && err.name ? err.name : "error"})`));
+          NODE
