@@ -3,14 +3,16 @@ name: Amber ASC key import
 # Copies this repository's EXISTING App Store Connect API key (the four Actions secrets the iOS
 # build uses) into Amber HQ's vault, so the owner does not have to create another key (owner,
 # 2026-12-05). Amber HQ starts it from Connected accounts > Apple > "Import existing DateWise key";
-# the owner can also start it here (Run workflow, branch main) with the inputs the HQ panel shows.
+# the owner can also start it here (Run workflow, branch main) with the two inputs the HQ panel shows.
 #
 # This repository is public, so nothing secret may appear in an input, a log line, an artifact or
 # a commit, encrypted or not. How the key travels:
 #   - HQ opens a single-use intake (10 minutes) with a fresh X25519 key pair; the private half never
 #     leaves HQ. The intake id and the PUBLIC key are the inputs below; they are not secret.
 #   - This job encrypts the four secrets to that public key (X25519, HKDF-SHA256, AES-256-GCM, Node
-#     built-ins only) and POSTs the envelope straight to HQ with a GitHub OIDC token as its authority.
+#     built-ins only) and POSTs the envelope to PINNED_AUDIENCE, with a GitHub OIDC token for that same
+#     audience as its authority. THE DESTINATION IS A CONSTANT IN THIS FILE, NOT AN INPUT: a run started
+#     with someone else's public key only sends Amber HQ a ciphertext that no HQ intake can open.
 #     The envelope only exists in this job's memory: it is not printed, saved or uploaded.
 #   - HQ verifies the token (issuer, audience, this repository, this file at main,
 #     workflow_dispatch, the owner as actor, single-use jti), then checks the key with Apple and
@@ -18,8 +20,9 @@ name: Amber ASC key import
 #     amberai src/lib/account-ops/apple-key-import.ts.
 #
 # Deploys nothing: workflow_dispatch only, no checkout, no third-party action, read-nothing
-# permissions except the OIDC token. Only the owner can run it, only from main, and the
-# destination is pinned below, so a run cannot send the key anywhere else.
+# permissions except the OIDC token. It runs only when the run's actor is scubamike124, only from
+# main, and only to the pinned destination. The actor is whoever's token started the run: Amber HQ
+# may start it with the owner's token, so the authority for an import is the owner-only HQ intake.
 on:
   workflow_dispatch:
     inputs:
@@ -31,11 +34,6 @@ on:
         description: 'Intake public key from Amber HQ (X25519, base64url; not secret)'
         required: true
         type: string
-      audience:
-        description: 'Amber HQ receive URL (must be the pinned HQ URL)'
-        required: true
-        type: string
-        default: 'https://hq.amberoneai.com/api/connected-accounts/apple/import-receive'
 
 permissions: {}
 
@@ -57,7 +55,6 @@ jobs:
           # Inputs pass through env (never interpolated into the script).
           INTAKE_ID: ${{ inputs.intake_id }}
           PUBLIC_KEY: ${{ inputs.public_key }}
-          AUDIENCE: ${{ inputs.audience }}
           ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
           ASC_KEY_P8: ${{ secrets.APP_STORE_CONNECT_API_KEY_P8 }}
@@ -67,12 +64,11 @@ jobs:
           node - <<'NODE'
           "use strict";
           const { createCipheriv, createPublicKey, diffieHellman, generateKeyPairSync, hkdfSync, randomBytes } = require("node:crypto");
-          // The only destination. Keep in step with HQ's public URL (amberai importAudience).
+          // The only destination, and the OIDC audience. Not an input. Keep equal to amberai IMPORT_PINNED_URL.
           const PINNED_AUDIENCE = "https://hq.amberoneai.com/api/connected-accounts/apple/import-receive";
           const INFO = "amber-asc-import-v1|";
           const fail = (msg) => { console.log(`::error::${msg}`); process.exit(1); };
           const e = process.env;
-          if (e.AUDIENCE !== PINNED_AUDIENCE) fail("audience is not the pinned Amber HQ receive URL");
           if (!/^[0-9a-f]{32}$/.test(e.INTAKE_ID || "")) fail("intake_id must be 32 hex characters");
           if (!/^[A-Za-z0-9_-]{43}$/.test(e.PUBLIC_KEY || "")) fail("public_key must be a base64url X25519 public key");
           const missing = [["ASC_KEY_ID", "APP_STORE_CONNECT_API_KEY_ID"], ["ASC_ISSUER_ID", "APP_STORE_CONNECT_ISSUER_ID"], ["ASC_KEY_P8", "APP_STORE_CONNECT_API_KEY_P8"], ["ASC_TEAM_ID", "APPLE_TEAM_ID"]].filter(([k]) => !e[k]).map(([, name]) => name);
