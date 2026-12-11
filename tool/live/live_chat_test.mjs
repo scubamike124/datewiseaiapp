@@ -135,7 +135,7 @@ export function scenarioPlan() {
         profile: profileFor(coachId),
         messages: [user(c.opener), { role: 'assistant', content: prev[`${coachId}-opener`] || PLACEHOLDER_REPLY }, user(c.followUp)],
       }),
-      checks: { lang, recall: c.recall },
+      checks: { lang, recall: c.recall, copyDraft: true },
     });
     chat({ id: `${coachId}-switch`, group: 'coaches', title: `${name}: user writes in ${other(lang) === 'es' ? 'Spanish' : 'English'} (language switch)`, coachId, body: () => ({ coachId, profile: profileFor(coachId), messages: [user(c.switchMsg)] }), checks: { lang: other(lang) } });
   }

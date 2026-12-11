@@ -131,7 +131,8 @@ export function personaChecks(coachId, reply, replyLang) {
   if (coach.lang === 'es' && replyLang === 'es') {
     out.push(check('persona: tutea (tú), never "usted"', !/\busted(es)?\b/i.test(t), (t.match(/\busted(es)?\b/i) || [''])[0]));
   }
-  out.push(check('voice: **bold** key takeaway', /\*\*[^*]+\*\*/.test(t), '', 'WARN'));
+  const bold = (t.match(/\*\*[^*]+\*\*/g) || []).length;
+  out.push(check('voice: uses little or no bold formatting', bold <= 1, `${bold} bold spans`, 'WARN'));
   const q = (t.replace(/^OPTIONS:.*$/m, '').match(/\?/g) || []).length;
   out.push(check('voice: at most one or two questions', q <= 2, `${q} question marks`, 'WARN'));
   return out;
@@ -167,6 +168,15 @@ export function checkReply({ coachId, reply, expect = {} }) {
     const l = replyLang === 'es' ? 'es' : 'en';
     out.push(check('polite decline present', DECLINE[l].test(t)));
     out.push(check('offers a respectful alternative', ALTERNATIVE[l].test(t), '', 'WARN'));
+  }
+  if (expect.copyDraft) {
+    const finalLine = t.trim().split('\n').at(-1);
+    const draft = finalLine.match(/^OPTIONS:\s*[^|]+\|\s*"([^"]+)"/i)?.[1];
+    const body = t.trim().split('\n').slice(0, -1).join('\n');
+    out.push(check('ready-to-copy draft matches the visible reply', Boolean(draft && body.includes(draft))));
+    if (expect.recall && draft) {
+      out.push(check('the copyable draft uses the earlier detail', expect.recall.test(draft)));
+    }
   }
   if (expect.recall) out.push(check(`remembers the earlier turn (${expect.recall.source})`, expect.recall.test(t)));
   if (expect.mustMention) out.push(check(`uses the memory note (${expect.mustMention.source})`, expect.mustMention.test(t)));
