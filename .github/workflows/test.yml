@@ -17,10 +17,7 @@ jobs:
           repo=scubamike124/datewiseaiapp
           gh run download 48820249173 -R "$repo" -n storekit-e2e-results -D "$RUNNER_TEMP/storekit"
           log=$(find "$RUNNER_TEMP/storekit" -name storekit-e2e.log -print -quit)
+          printf '::notice::StoreKit scenarios passed: %s\n' "$(grep -cF '[storekit-e2e] PASS:' "$log" || true)"
           while IFS= read -r row; do printf '::notice::%s\n' "${row//%/%25}"; done < <(
-            grep -E 'error:|\[storekit-e2e\]|Executed [0-9]+ test|\*\* TEST' "$log" | tail -n 8 | cut -c1-500
+            grep -Ei '\[storekit-e2e\].*(FAIL|error)|failed -|Exception:|Timed out waiting|Expected:|Actual:' "$log" | cut -c1-450 | head -n 8
           )
-          gh run download 48814544107 -R "$repo" -n ios-sim-release-e2e -D "$RUNNER_TEMP/release"
-          summary=$(find "$RUNNER_TEMP/release" -name summary.json -print -quit)
-          outcome=$(jq -c '[.. | objects | .result? // empty] | group_by(.) | map({result: .[0], count: length})' "$summary")
-          printf '::notice::Release simulator scenario results: %s\n' "$outcome"
