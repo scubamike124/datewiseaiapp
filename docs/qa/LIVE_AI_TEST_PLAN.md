@@ -230,7 +230,7 @@ After confirming the deployed DateWise staging Worker enforces the normal
 1,000-neuron daily cap and checking remaining usage, provide an existing
 StoreKit Sandbox entitlement through `DW_TEST_JWS` and run
 `node tool/live/live_chat_test.mjs --mode live --base-url https://datewise-coach-staging.scubamike124.workers.dev --openers-only --confirm-live`.
-The photo Worker reserves up to 509 neurons for one review. Verify sufficient
+The photo Worker reserves up to 58 neurons for one review. Verify sufficient
 remaining quota for the photo test or use a separate staging allowance day.
 
 For a text-only personalization check, use `--staging-coach ava` in place of
@@ -240,6 +240,6 @@ the follow-up using the staging input cap. The bounded preflight requires
 4,000 input tokens, 300 output tokens, and 1,000 daily neurons for staging and
 Sandbox. One coach pair reserves at most 281 neurons. After verifying available
 headroom, run three coach pairs within one allowance day (up to 843 neurons)
-and the last pair with one photo review on another day (up to 790 neurons).
+and the last pair with one photo review on another day (up to 339 neurons).
 Use iPhone evidence for voice and lip synchronization in place of duplicate
 text tests when device access is available.

@@ -447,7 +447,7 @@ After the run (and after `docs/qa/LIVE_AI_TEST_PLAN.md` if you run it on the sam
 - On the iPhone, use one coach at a time. State a fictional preference, ask for advice that uses it, and ask a follow-up
   by voice. Record whether the coach remembers the detail, speaks in the expected language, and moves its mouth in
   sync. Repeat on the next available staging allowance day if there is insufficient remaining quota. Test photo
-  feedback with a sample photo that you have permission to use. An individual photo review can reserve 509 neurons.
+  feedback with a sample photo that you have permission to use. An individual photo review can reserve 58 neurons.
   Use device evidence in place of duplicate text-only checks for scenarios it covers.
 
 No paid service or new account is needed.

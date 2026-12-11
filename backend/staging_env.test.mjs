@@ -82,13 +82,14 @@ test('staging: production security settings, test-sized limits inside the free a
   const cfg = parse();
   const prod = cfg.vars;
   const v = cfg.env.staging.vars;
-  assert.deepEqual(Object.keys(v).sort(), Object.keys(prod).sort(), 'every production var is declared (envs inherit no vars)');
+  assert.deepEqual(Object.keys(v).sort(), [...Object.keys(prod), 'BOUNDED_STAGING_QA'].sort(), 'staging declares the production vars and its QA mode');
   // Security: StoreKit JWS verification for the same app and product, Sandbox
   // allowed, v1 off, ASSN off, fail-open off.
   for (const k of ['APPLE_BUNDLE_ID', 'APPLE_PRODUCT_ID', 'EXPIRY_LEEWAY_MINUTES', 'BILLING_GRACE_DAYS', 'FAIL_OPEN_PER_SUBSCRIBER', 'FAIL_OPEN_PER_ISOLATE', 'FAIL_OPEN_MAX_MINUTES', 'ALLOW_SANDBOX', 'ASSN_ENABLED']) {
     assert.equal(v[k], prod[k], k);
   }
   assert.equal(v.ALLOW_SANDBOX, '1');
+  assert.equal(v.BOUNDED_STAGING_QA, '1');
   assert.equal(v.ASSN_ENABLED, '0');
   assert.equal(v.LEGACY_CLIENTS, '0');
   assert.equal(v.REQUIRE_SUBSCRIPTION, '1');

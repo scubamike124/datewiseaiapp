@@ -393,6 +393,7 @@ export async function runKit(opts = {}) {
     if (opts.jws) throw new KitError('local mode signs its own test token; unset DW_TEST_JWS (a real token is never sent to the simulation).');
     const { createLocalTarget } = await import('./local_harness.mjs');
     target = await createLocalTarget({ vars: { ...TEST_DAY_VARS, ...(stagingSubset && {
+      BOUNDED_STAGING_QA: '1',
       DAILY_NEURON_BUDGET: String(STAGING_NORMAL_DAILY_NEURONS),
       SANDBOX_NEURON_BUDGET: String(STAGING_NORMAL_DAILY_NEURONS),
       MAX_INPUT_TOKENS: String(STAGING_MAX_INPUT_TOKENS),
@@ -464,7 +465,7 @@ export async function runKit(opts = {}) {
         const matches = limits?.maxInputTokens === STAGING_MAX_INPUT_TOKENS &&
           limits?.maxOutputTokens === STAGING_MAX_OUTPUT_TOKENS &&
           limits?.dailyNeurons === STAGING_NORMAL_DAILY_NEURONS &&
-          limits?.sandboxNeurons === STAGING_NORMAL_DAILY_NEURONS;
+          limits?.sandboxNeurons === STAGING_NORMAL_DAILY_NEURONS && limits?.boundedStagingQa === true;
         rec.checks.push({ name: 'bounded staging limits', status: matches ? 'PASS' : 'FAIL', detail: JSON.stringify(limits) });
         if (!matches) {
           halted = 'staging does not report the expected token and neuron caps; no chat request was sent';

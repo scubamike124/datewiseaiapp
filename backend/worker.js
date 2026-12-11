@@ -337,6 +337,77 @@ function base64ToBytes(b64) {
   return arr;
 }
 
+// The v2 client re-encodes one still image as PNG at up to 768 pixels per
+// axis. Walk its chunk headers so a multi-frame image is refused before AI.
+function subscriberPhotoBytes(encoded) {
+  const image = base64ToBytes(encoded);
+  const signature = [137, 80, 78, 71, 13, 10, 26, 10];
+  const uint32 = offset => image[offset] * 0x1000000 + image[offset + 1] * 0x10000 +
+    image[offset + 2] * 0x100 + image[offset + 3];
+  const tag = offset => String.fromCharCode(...image.slice(offset, offset + 4));
+  if (image.length < 45 || !signature.every((byte, i) => image[i] === byte) ||
+      uint32(8) !== 13 || tag(12) !== 'IHDR' ||
+      [uint32(16), uint32(20)].some(n => n < 1 || n > 768)) {
+    throw new Error('Expected one PNG up to 768 pixels per side');
+  }
+  let hasPixels = false;
+  for (let i = 8; i + 12 <= image.length;) {
+    const length = uint32(i);
+    const type = tag(i + 4);
+    const next = i + length + 12;
+    if (next > image.length || (i !== 8 && type === 'IHDR') || ['acTL', 'fcTL', 'fdAT'].includes(type)) break;
+    if (type === 'IDAT' && length > 0) hasPixels = true;
+    if (type === 'IEND' && length === 0 && next === image.length && hasPixels) return image;
+    i = next;
+  }
+  throw new Error('Expected a complete still PNG');
+}
+
+const PHOTO_MAX_OUTPUT = 350;
+// Llama Vision uses up to four 1,601-token tiles for one still image.
+// 8,192 input tokens also leaves room for the fixed quick-review prompt.
+export const SUBSCRIBER_PHOTO_NEURONS = neuronsFor(MODEL, 8192, PHOTO_MAX_OUTPUT);
+
+async function reviewSubscriberPhoto(request, env, ctx, imageBase64, spanish) {
+  if (imageBase64.length > MAX_IMAGE_BASE64_CHARS) return json({ error: 'Image too large' }, 413);
+  let image;
+  try {
+    image = subscriberPhotoBytes(imageBase64);
+  } catch {
+    return json({ error: 'Expected one still PNG up to 768 pixels per side' }, 400);
+  }
+  const gate = await admit(request, env, corsHeaders(), {
+    kind: 'photo', requireToken: true, neurons: SUBSCRIBER_PHOTO_NEURONS,
+  });
+  if (gate.response) return gate.response;
+  try {
+    const prompt = QUICK_PROMPT + (spanish
+      ? '\nWrite the headline and tips in Spanish. Keep the field labels and verdict keywords as specified.'
+      : '');
+    // One model call. In particular, a license error or formatting failure
+    // cannot run another call outside the reservation.
+    const result = await env.AI.run(MODEL, { image, prompt, max_tokens: PHOTO_MAX_OUTPUT });
+    const critique = result?.response ?? result?.description;
+    if (typeof critique !== 'string' || !critique.trim()) {
+      return json({ error: 'Vision model returned nothing' }, 502);
+    }
+    const parsed = parseSingle(critique, true);
+    const response = json(parsed ? normalize(parsed) : {
+      headline: spanish ? 'Comentarios sobre tu foto' : 'Photo feedback',
+      tips: [critique.trim()],
+    });
+    for (const [key, value] of Object.entries(gate.ticket.headers)) response.headers.set(key, value);
+    return response;
+  } catch (error) {
+    return json({ error: 'Workers AI error', detail: upstreamErrorDetail(error) }, 502);
+  } finally {
+    // Charge the full reservation even if the provider returned no usage.
+    const done = gate.ticket.finish(SUBSCRIBER_PHOTO_NEURONS);
+    if (ctx?.waitUntil) ctx.waitUntil(done);
+    else await done;
+  }
+}
+
 // Runs a Workers AI model, transparently accepting a one-time Meta Llama
 // license (AiError 5016) on first use for that model, then retrying.
 async function runModel(env, model, input) {
@@ -547,6 +618,7 @@ function sanitizeMessages(messages) {
 // license (AiError 5016) on first use, then retrying — same as runModel.
 async function runChatStream(env, messages, maxTokens = MAX_CHAT_TOKENS) {
   const input = { messages, max_tokens: maxTokens, stream: true };
+  if (env.BOUNDED_STAGING_QA === '1') return env.AI.run(CHAT_MODEL, input);
   try {
     return await env.AI.run(CHAT_MODEL, input);
   } catch (e) {
@@ -654,7 +726,7 @@ async function handleChat(request, env, ctx, body) {
   try {
     stream = await runChatStream(env, modelMessages, modelMaxOut);
   } catch (e) {
-    ctx?.waitUntil?.(ticket.finish(0, { refund: true }));
+    ctx?.waitUntil?.(ticket.finish(env.BOUNDED_STAGING_QA === '1' ? ticket.reserveNeurons : 0, { refund: true }));
     return json({ error: 'Workers AI error', detail: upstreamErrorDetail(e) }, 502);
   }
   const metered = meterStream(stream, (m) => {
@@ -662,7 +734,7 @@ async function handleChat(request, env, ctx, body) {
     // A server-side failure (the model stream broke, or ended with no reply)
     // gives the message back; a client that hangs up still uses it.
     const refund = m.outcome === 'error' || (m.outcome === 'done' && !m.produced);
-    const done = ticket.finish(actual, { refund });
+    const done = ticket.finish(env.BOUNDED_STAGING_QA === '1' ? Math.max(actual, ticket.reserveNeurons) : actual, { refund });
     if (ctx?.waitUntil) ctx.waitUntil(done);
   });
   // Workers AI returns an SSE ReadableStream ("data: {\"response\":\"…\"}\n\n"
@@ -722,10 +794,11 @@ async function route(request, env, ctx) {
           maxOutputTokens: Math.min(MAX_CHAT_TOKENS, cfg.MAX_OUTPUT_TOKENS),
           dailyNeurons: cfg.DAILY_NEURON_BUDGET,
           sandboxNeurons: cfg.SANDBOX_NEURON_BUDGET,
+          boundedStagingQa: env.BOUNDED_STAGING_QA === '1',
         };
         return json({ version: GUARD_VERSION, limits, note: 'chat-v6 + cost guard (fair-use caps, neuron budget, StoreKit 2 JWS), server-side coach prompts; text model llama-3.3-70b-instruct-fp8-fast' });
       }
-      if (url.searchParams.get('agree') === '1' && env.ALLOW_AGREE === '1') {
+      if (url.searchParams.get('agree') === '1' && env.ALLOW_AGREE === '1' && env.BOUNDED_STAGING_QA !== '1') {
         if (!env.AI) return json({ error: 'AI binding "AI" missing' }, 500);
         const attempts = [
           { prompt: 'agree' },
@@ -806,20 +879,21 @@ async function route(request, env, ctx) {
     if (!subscriberPhoto && tier !== 'magnet') {
       return json({ error: 'The AI Photo Coach is a Magnet-tier feature.' }, 403);
     }
-    if (subscriberPhoto && (images !== undefined || typeof imageBase64 !== 'string' || !imageBase64)) {
-      return json({ error: 'Send one photo' }, 400);
+    if (subscriberPhoto) {
+      if (images !== undefined || typeof imageBase64 !== 'string' || !imageBase64) {
+        return json({ error: 'Send one photo' }, 400);
+      }
+      return reviewSubscriberPhoto(request, env, ctx, imageBase64, body.language === 'es');
     }
     const photoCount = Array.isArray(images) && images.length > 0 ? Math.min(images.length, MAX_BATCH) : 1;
     const photoGate = await admit(request, env, corsHeaders(), {
-      kind: 'photo', neurons: photoReserve(photoCount), requireToken: subscriberPhoto,
+      kind: 'photo', neurons: photoReserve(photoCount),
     });
     if (photoGate.response) return photoGate.response;
     const meter = meteredAi(env.AI);
     let photoResponse;
     try {
-      photoResponse = await handlePhoto({ ...env, AI: meter.ai }, subscriberPhoto
-        ? { imageBase64, tier: 'magnet', mode: 'quick', spanish: body.language === 'es' }
-        : { imageBase64, images, tier, mode, userNote });
+      photoResponse = await handlePhoto({ ...env, AI: meter.ai }, { imageBase64, images, tier, mode, userNote });
     } catch (e) {
       photoResponse = json({ error: 'Workers AI error', detail: upstreamErrorDetail(e) }, 502);
     }
@@ -834,7 +908,7 @@ async function route(request, env, ctx) {
 }
 
 // The v1 photo coach, unchanged from chat-v6 (only moved into a function).
-async function handlePhoto(env, { imageBase64, images, tier, mode, userNote, spanish = false }) {
+async function handlePhoto(env, { imageBase64, images, tier, mode, userNote }) {
 
     // Soft tier gate (client-sent; for real paywalls verify a session/payment).
     if (tier !== 'magnet') {
@@ -858,9 +932,7 @@ async function handlePhoto(env, { imageBase64, images, tier, mode, userNote, spa
     }
 
     const isQuick = mode === 'quick';
-    const basePrompt = (isQuick ? QUICK_PROMPT : DEEP_PROMPT) + (spanish
-      ? '\nWrite the headline and tips in Spanish. Keep the field labels and verdict keywords exactly as specified.'
-      : '');
+    const basePrompt = isQuick ? QUICK_PROMPT : DEEP_PROMPT;
     const prompt = userNote ? `${basePrompt}\nUser note: ${userNote}` : basePrompt;
 
     // --- Pass 1: vision model critiques the photo (prose) -------------------
