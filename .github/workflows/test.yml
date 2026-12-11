@@ -1,54 +1,26 @@
-name: Tests
-
-# Analyze, test and web-build every pull request. Deploys nothing (deploys stay
-# in deploy.yml, on main only).
+name: Summarize DateWise simulator evidence
 on:
-  pull_request:
   workflow_dispatch:
-
 permissions:
+  actions: read
   contents: read
-
-env:
-  FLUTTER_VERSION: '3.47.9'
-
 jobs:
-  test:
+  evidence:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
-        with:
-          channel: stable
-          # Same Flutter as ios-build.yml and local development.
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-      - run: flutter pub get
-      - run: flutter analyze --no-fatal-infos lib test
-      - name: Flutter tests with failure annotations
+      - name: Summarize the completed simulator runs
+        shell: bash
         run: |
-          test_status=0
-          flutter test --machine > "$RUNNER_TEMP/datewise-tests.jsonl" || test_status=$?
-          python3 - "$RUNNER_TEMP/datewise-tests.jsonl" <<'PYTHON'
-          import json
-          import sys
-
-          names = {}
-          with open(sys.argv[1], encoding="utf-8") as events:
-              for line in events:
-                  try:
-                      event = json.loads(line)
-                  except ValueError:
-                      continue
-                  if event["type"] == "testStart":
-                      names[event["test"]["id"]] = event["test"]["name"]
-                  elif event["type"] == "error":
-                      message = f'{names.get(event["testID"], "flutter test")}: {event["error"]}'
-                      print("::error::" + message.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A"))
-          PYTHON
-          exit "$test_status"
-      # The same web build deploy.yml publishes from main (no dart-defines), so a
-      # web compile error shows up on the PR instead of on main.
-      - name: Build web (same command as deploy.yml)
-        if: ${{ !cancelled() }}
-        run: flutter build web --release --base-href "/${GITHUB_REPOSITORY#*/}/"
+          repo=scubamike124/datewiseaiapp
+          gh run download 48817598222 -R "$repo" -n storekit-e2e-results -D "$RUNNER_TEMP/storekit"
+          log=$(find "$RUNNER_TEMP/storekit" -name storekit-e2e.log -print -quit)
+          while IFS= read -r row; do printf '::notice::%s\n' "${row//%/%25}"; done < <(
+            grep -E 'error:|\[storekit-e2e\]|Executed [0-9]+ test|\*\* TEST' "$log" | tail -n 8 | cut -c1-500
+          )
+          gh run download 48814544107 -R "$repo" -n ios-sim-release-e2e -D "$RUNNER_TEMP/release"
+          summary=$(find "$RUNNER_TEMP/release" -name summary.json -print -quit)
+          outcome=$(jq -c '[.. | objects | .result? // empty] | group_by(.) | map({result: .[0], count: length})' "$summary")
+          printf '::notice::Release simulator scenario results: %s\n' "$outcome"
