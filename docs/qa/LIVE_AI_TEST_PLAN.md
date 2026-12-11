@@ -219,3 +219,16 @@ signed in to the account (`npx wrangler@4.158.0 login`, or a `CLOUDFLARE_API_TOK
 shell). Wrangler asks for confirmation; check that the name it prints is `datewise-coach-staging`. Deleting it removes its Durable Object data (the staging counters) and its
 staging-only salt; production is not affected. The Cloudflare dashboard (Workers → `datewise-coach-staging` → Settings →
 Delete) does the same. The staging Worker can be deployed again any time with the workflow (section 1, step 2).
+
+### Four-coach check within normal staging quota
+
+Run `node tool/live/live_chat_test.mjs --openers-only --dry-run` to estimate
+one opener per coach. The current plan reserves at most 848 neurons in total
+for Ava, Ethan, Sofía and Diego. This leaves Amber's allocation untouched.
+
+After confirming the deployed DateWise staging Worker enforces the normal
+1,000-neuron daily cap and checking remaining usage, provide an existing
+StoreKit Sandbox entitlement through `DW_TEST_JWS` and run
+`node tool/live/live_chat_test.mjs --mode live --base-url https://datewise-coach-staging.scubamike124.workers.dev --openers-only --confirm-live`.
+The photo Worker reserves up to 509 neurons for one review. Verify sufficient
+remaining quota for the photo test or use a separate staging allowance day.

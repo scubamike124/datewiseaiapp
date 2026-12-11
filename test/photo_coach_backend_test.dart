@@ -1,7 +1,7 @@
 import 'dart:convert';
 
 import 'package:datewise_ai/services/backend_ai_service.dart';
-import 'package:datewise_ai/services/store_service.dart';
+import 'package:datewise_ai/services/coach_usage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';

@@ -15,6 +15,15 @@ const quiet = () => {};
 const outDir = mkdtempSync(join(tmpdir(), 'dw-live-kit-'));
 const byId = (r, id) => r.records.find((x) => x.id === id);
 
+test('four openers fit normal staging quota without test-day settings', async () => {
+  const plan = estimatePlan({ openersOnly: true });
+  assert.deepEqual(plan.rows.map(r => r.id), ['ava-opener', 'ethan-opener', 'sofia-opener', 'diego-opener']);
+  assert.ok(plan.worstNeurons <= 1000, plan.worstNeurons);
+  const result = await runKit({ mode: 'local', openersOnly: true, out: outDir, log: quiet });
+  assert.equal(result.used, 5);
+  assert.deepEqual(result.failures, []);
+});
+
 test('SIMULATED run: every scenario passes, and the report is labelled SIMULATED only', async () => {
   const r = await runKit({ mode: 'local', out: outDir, log: quiet });
   assert.deepEqual(r.failures, []);
