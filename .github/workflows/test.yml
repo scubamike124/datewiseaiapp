@@ -15,7 +15,7 @@ jobs:
         shell: bash
         run: |
           repo=scubamike124/datewiseaiapp
-          gh run download 48820249173 -R "$repo" -n storekit-e2e-results -D "$RUNNER_TEMP/storekit"
+          gh run download 48826603085 -R "$repo" -n storekit-e2e-results -D "$RUNNER_TEMP/storekit"
           log=$(find "$RUNNER_TEMP/storekit" -name storekit-e2e.log -print -quit)
           printf '::notice::StoreKit scenarios passed: %s\n' "$(grep -cF '[storekit-e2e] PASS:' "$log" || true)"
           while IFS= read -r row; do printf '::notice::%s\n' "${row//%/%25}"; done < <(
