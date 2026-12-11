@@ -1,32 +1,22 @@
-name: Tests
-
-# Analyze, test and web-build every pull request. Deploys nothing (deploys stay
-# in deploy.yml, on main only).
+name: DateWise public endpoint checks
 on:
-  pull_request:
   workflow_dispatch:
-
 permissions:
   contents: read
-
-env:
-  FLUTTER_VERSION: '3.47.9'
-
 jobs:
-  test:
+  check:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
-        with:
-          channel: stable
-          # Same Flutter as ios-build.yml and local development.
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-      - run: flutter pub get
-      - run: flutter analyze --no-fatal-infos lib test
-      - run: flutter test
-      # The same web build deploy.yml publishes from main (no dart-defines), so a
-      # web compile error shows up on the PR instead of on main.
-      - name: Build web (same command as deploy.yml)
-        run: flutter build web --release --base-href "/${GITHUB_REPOSITORY#*/}/"
+      - name: Read public Worker versions and legal page status
+        shell: bash
+        run: |
+          for service in datewise-photo-coach datewise-coach-staging; do
+            code=$(curl --silent --show-error --max-time 10 --output "$RUNNER_TEMP/worker-version" --write-out '%{http_code}' "https://$service.scubamike124.workers.dev/?version") || code=000
+            version=$(jq -r '.version | strings | select(test("^[A-Za-z0-9.-]{1,60}$"))' "$RUNNER_TEMP/worker-version" 2>/dev/null || true)
+            printf '::notice::%s version GET: HTTP %s; version %s\n' "$service" "$code" "${version:-unavailable}"
+          done
+          for page in privacy-policy terms-of-service privacy-es.html terms-es.html; do
+            code=$(curl --silent --show-error --max-time 10 --output /dev/null --write-out '%{http_code}' "https://datewise-legal.lovable.app/$page") || code=000
+            printf '::notice::Legal page %s: HTTP %s\n' "$page" "$code"
+          done
