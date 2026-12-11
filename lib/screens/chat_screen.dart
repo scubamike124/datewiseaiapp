@@ -1273,7 +1273,8 @@ class _MessageList extends StatelessWidget {
           key: ValueKey('msg-${messages[i].id}'),
           message: messages[i],
           coach: coach,
-          showOptions: i == messages.length - 1,
+          showOptions: true,
+          showPaywallAction: i == messages.length - 1,
           showFindTable: datePlan && i == messages.length - 1,
           onRetry: !readOnly && i == messages.length - 1 && state.canRetry ? onRetry : null,
         ),
@@ -1351,11 +1352,13 @@ class _Bubble extends StatelessWidget {
     required this.coach,
     required this.showOptions,
     this.showFindTable = false,
+    this.showPaywallAction = false,
     this.onRetry,
   });
   final ChatMessage message;
   final Coach coach;
   final bool showOptions;
+  final bool showPaywallAction;
   final bool showFindTable;
   final VoidCallback? onRetry;
 
@@ -1427,7 +1430,7 @@ class _Bubble extends StatelessWidget {
                               failure: message.failure,
                               code: message.failedCode,
                               onRetry: onRetry,
-                              showPaywallAction: showOptions,
+                              showPaywallAction: showPaywallAction,
                             )
                           : message.isPhotoOnly
                               ? Text(l.photoNoLongerAvailable,

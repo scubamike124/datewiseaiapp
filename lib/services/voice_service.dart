@@ -513,8 +513,8 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
     }
 
     return best((v) => genderMatch(v) == true && preferredQuality(v) && free(v)) ??
-        best((v) => genderMatch(v) == true && preferredQuality(v)) ??
         best((v) => genderMatch(v) == true && conversational(v) && free(v)) ??
+        best((v) => genderMatch(v) == true && preferredQuality(v)) ??
         best((v) => genderMatch(v) == true && conversational(v)) ??
         best((v) => genderMatch(v) == null && conversational(v) && free(v)) ??
         best((v) => genderMatch(v) == null && conversational(v)) ??
