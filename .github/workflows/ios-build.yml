@@ -207,6 +207,8 @@ jobs:
     name: Signed IPA / TestFlight (manual, needs secrets)
     if: github.event_name == 'workflow_dispatch' && inputs.signed_build
     runs-on: macos-15-intel
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
     timeout-minutes: 60
     # No secrets at job level: each step gets only the secrets it uses. The
     # check below sees only whether each secret is set ("true"/"false").
@@ -466,9 +468,14 @@ jobs:
           else
             SIGN_ARGS=(--export-options-plist="$RUNNER_TEMP/ExportOptions.plist")
           fi
-          flutter build ipa --release --build-number="$BUILD_NUMBER" \
+          if ! flutter build ipa --release --build-number="$BUILD_NUMBER" \
             "${DEFINES[@]}" \
-            "${SIGN_ARGS[@]}"
+            "${SIGN_ARGS[@]}" >"$RUNNER_TEMP/datewise-ipa-build.log" 2>&1; then
+            while IFS= read -r line; do
+              printf '::error::%s\n' "${line//%/%25}"
+            done < <(grep -Ei 'error:|failed to|encountered error|could not' "$RUNNER_TEMP/datewise-ipa-build.log" | tail -n 5 | cut -c1-320)
+            exit 1
+          fi
           if [ "$SIGNING" = "cloud" ]; then
             test -d build/ios/archive/Runner.xcarchive
           else
