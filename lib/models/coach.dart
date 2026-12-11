@@ -207,7 +207,8 @@ class Coaches {
   static const List<Coach> all = [ava, ethan, sofia, diego];
 
   /// The coach used when none was chosen.
-  static const Coach fallback = ava;
+  static const Coach featured = ava;
+  static const Coach fallback = featured;
 
   /// Ids from the previous roster, kept so existing users keep their coach
   /// and conversations.

@@ -161,7 +161,7 @@ const SHOTS = {
     { name: '02-home', headline: 'Un plan sencillo para tu semana', sub: 'Perfil, conversaciones y primeras citas', run: (p) => open(p, 'home') },
     // One finished exchange with Sofía (review mode seeds it with ?lang=es).
     { name: '03-chat', headline: 'Sabrás qué escribir', sub: 'Chat de ejemplo: primeros mensajes y respuestas a tu medida', run: (p) => open(p, 'chat') },
-    { name: '04-coach', headline: 'Coaches en español', sub: 'Sofía y Diego te ayudan en tu idioma', run: async (p) => { await open(p, 'coaches'); await tap(p, /Chatear con Diego/); } },
+    { name: '04-coach', headline: 'Consejos honestos y prácticos', sub: 'De una coach de citas con IA', run: (p) => open(p, 'welcome') },
     { name: '05-privacy', headline: 'Tus datos, tu control', sub: 'La memoria del coach está apagada salvo que la actives', run: async (p) => { await open(p, 'you'); await withoutCutRows(p); } },
   ],
 };

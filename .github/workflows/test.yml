@@ -5,6 +5,11 @@ name: Tests
 on:
   pull_request:
   workflow_dispatch:
+    inputs:
+      promotional_screenshots:
+        description: Capture the English and Spanish App Store screenshot sets
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -15,7 +20,7 @@ env:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
@@ -30,3 +35,18 @@ jobs:
       # web compile error shows up on the PR instead of on main.
       - name: Build web (same command as deploy.yml)
         run: flutter build web --release --base-href "/${GITHUB_REPOSITORY#*/}/"
+
+      - name: Capture App Store promotional screenshots
+        if: inputs.promotional_screenshots
+        run: |
+          npm install --prefix tool/appstore_screenshots --no-audit --no-fund
+          (cd tool/appstore_screenshots && npx playwright install --with-deps chromium)
+          tool/appstore_screenshots/generate.sh
+
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        if: inputs.promotional_screenshots
+        with:
+          name: datewise-app-store-screenshots
+          path: docs/appstore/screenshots
+          retention-days: 14
+          if-no-files-found: error
