@@ -234,6 +234,20 @@ void main() {
       expect(d.planTime(), closeTo(tl.words[3].start + 0.05, 0.03));
     });
 
+    test('duplicate, stale and invalid word events leave current timing intact', () {
+      d.begin('Hello there friend', CoachLanguage.en);
+      d.word(-1, 3);
+      expect(d.active, isFalse);
+      d.started();
+      d.word(6, 11);
+      now = const Duration(milliseconds: 40);
+      final time = d.planTime();
+      d.word(0, 5);
+      d.word(6, 11);
+      d.word(12, 100);
+      expect(d.planTime(), time);
+    });
+
     test('waits at the end of a word for the next event instead of running ahead', () {
       const text = 'Slow words here';
       d.begin(text, CoachLanguage.en);

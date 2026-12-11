@@ -78,6 +78,20 @@ void main() {
     });
   });
 
+  test('read-aloud follows the advice around a translated draft', () {
+    const es = CoachLanguage.es;
+    const en = CoachLanguage.en;
+    expect(ReplyLanguage.forReadAloud(
+      'Para la cita, puedes decir: “I had a great time with you and would like to see you again.”',
+      fallback: en,
+    ), es);
+    expect(ReplyLanguage.forReadAloud(
+      'You can send: «Gracias por la cita. Me gustó la conversación y quiero verte otra vez».',
+      fallback: es,
+    ), en);
+    expect(ReplyLanguage.forReadAloud('“¿Quieres tomar un café conmigo?”', fallback: en), es);
+  });
+
   group('mic locale fallback chain', () {
     test('es-MX → es-US → es-ES → any es; en-US → en-GB → any en', () {
       expect(SpeechService.localesFor(CoachLanguage.es), ['es-MX', 'es-US', 'es-ES', 'es']);

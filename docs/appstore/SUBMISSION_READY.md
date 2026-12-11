@@ -15,7 +15,7 @@ App record: **DateWise AI - Dating Coach**, Apple ID `6780110141`, bundle `com.d
 | Store text EN + ES within limits | Subtitle 20/24 chars, promo 145/149, keywords 96/97 bytes (limit 100). Every feature named exists in `lib/`: four coaches, on-device speech (`speech_service.dart` `onDevice: true`), weekly plan and progress, Coach memory off by default, Delete my data, Restore purchases |
 | Subscription in the binary | Only `datewise_premium_monthly` (`DateWise.storekit`, `store_service.dart`, `APPLE_PRODUCT_ID` in `backend/wrangler.toml`). The paywall shows the title, monthly term, StoreKit price, auto-renew terms, Restore, Terms and Privacy (Guideline 3.1.2) |
 | Fair-use numbers | 150 a day, 1,500 a month, 12 a minute, 2 at a time, Sandbox 20 a day. These match `wrangler.toml`, the paywall string and the Terms |
-| Privacy label matches the code | The app sends only the chat turns, goals, language, the optional memory note and the StoreKit JWS (`backend_ai_service.dart` `buildPayload`). There is no analytics, ads, crash or sign-in SDK in `pubspec.yaml`. Server logs hold counts and a hash prefix only (`cost_guard.js` `logUsage`). `PrivacyInfo.xcprivacy` declares the same 3 types, with no tracking |
+| Photo privacy review pending | The single-photo flow sends an explicitly selected photo and the StoreKit entitlement to the existing coach Worker. Use the photo-specific review in [metadata.md §3](metadata.md#3-app-privacy-nutrition-label) before relying on the existing three-type privacy manifest or submitting the update. |
 | No accounts | There is no sign-in, so account deletion (5.1.1(v)) does not apply. Delete my data is in the You tab anyway |
 | 18+ gate | Onboarding asks for the user's age. Choosing "under 18" locks the app on that device |
 | Export compliance | `ITSAppUsesNonExemptEncryption = false` in `Info.plist`. Uses HTTPS only |
@@ -78,7 +78,7 @@ You can do all of these in Safari on the iPhone: appstoreconnect.apple.com, deve
       portraits are owner-generated.
     - **Age Rating:** answer as in [metadata.md §2](metadata.md#2-age-rating-questionnaire-app-store-connect--app-information--age-rating).
       The target is **18+**. Use the override if the questionnaire gives a lower rating.
-13. **App Privacy.** Answer "Data collection": **Yes**. Then tick exactly these 3 types. For each one, answer
+13. **App Privacy.** Resolve the photo review in [metadata.md §3](metadata.md#3-app-privacy-nutrition-label) first. The existing chat and subscription flows use the following three types. For each one, answer
     Purpose = **App Functionality**, Linked to the user = **No**, Used for tracking = **No**:
     - User Content › **Other User Content**
     - Purchases › **Purchase History**

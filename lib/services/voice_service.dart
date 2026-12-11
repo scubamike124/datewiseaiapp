@@ -528,7 +528,7 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
     if (gen != _generation) return;
     // Coaches answer in the user's language, so the voice follows the
     // language of the text, not the coach's default.
-    final language = ReplyLanguage.detect(stripped, fallback: coach.language);
+    final language = ReplyLanguage.forReadAloud(stripped, fallback: coach.language);
     final clean = SpeechText.normalize(stripped, language);
     final chunks = SpeechText.chunks(clean);
     if (chunks.isEmpty) return;

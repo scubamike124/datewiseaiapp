@@ -604,10 +604,11 @@ class LipSyncDriver extends ChangeNotifier {
   /// The synthesizer is about to say the word at [charStart]..[charEnd].
   void word(int charStart, int charEnd) {
     final tl = _timeline;
-    if (tl == null) return;
-    if (!_active) started();
+    if (tl == null || charStart < 0 || charEnd <= charStart || charEnd > tl.text.length) return;
     final k = tl.wordAtChar(charStart);
-    if (k < 0) return;
+    // Duplicate or delayed callbacks must not rewind the mouth or reset pace.
+    if (k < 0 || k <= _anchorWord) return;
+    if (!_active) started();
     final now = _now;
     final planned = tl.words[k].start;
     if (_anchorWord >= 0 && k > _anchorWord) {

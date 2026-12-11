@@ -208,15 +208,18 @@ Matches `ios/Runner/PrivacyInfo.xcprivacy`. App Store Connect › App Privacy.
 | User Content › Other User Content (chat messages, optional coach memory note, coaching goals and language) | Yes | No | No | App Functionality |
 | Purchases › Purchase History (the App Store-signed StoreKit transaction, sent with each message and verified on the server with Apple's certificates; a refund or revocation status is stored as a hash of the transaction ID; with App Store Server Notifications on, the renewal and billing-grace end dates are stored, keyed by a hash, and deleted 35 days after the paid or grace period ends) | Yes | No | No | App Functionality |
 | Usage Data › Product Interaction (anonymous counts of coach replies for the fair-use limits, keyed by a one-way salted hash of the transaction ID; daily counts reset daily, monthly counts are kept for the current month) | Yes | No | No | App Functionality |
-| Everything else (Contact Info, Health, Financial Info, Location, Sensitive Info, Contacts, Browsing/Search History, Identifiers, other Usage Data, Diagnostics, Audio Data, Photos or Videos, Other) | No | | | |
+| User Content › Photos or Videos (one photo the user selects and explicitly sends to Cloudflare Workers AI, processed for feedback) | Confirm classification before submission | Review which identifiers accompany the upload | No tracking in the app | App Functionality |
+| Everything else (Contact Info, Health, Financial Info, Location, Sensitive Info, Contacts, Browsing/Search History, Identifiers, other Usage Data, Diagnostics, Audio Data, Other) | No | | | |
 
-Resulting label: **Data Not Linked to You**: User Content, Purchases, Usage
-Data. No "Data Used to Track You", no "Data Linked to You".
+The chat-only label is **Data Not Linked to You** for User Content, Purchases,
+and Usage Data. Confirm the final label for the photo-enabled build separately.
 
-Notes for the owner:
-- This is the conservative reading. Messages are processed in real time and
-  not stored (privacy policy), which Apple's definition might treat as "not
-  collected"; declaring them is still correct and safe.
+- The photo screen sends a re-encoded image after explicit consent and keeps the
+  result on the open screen. The request also carries the StoreKit entitlement.
+  Confirm Cloudflare's applicable retention and access settings, then apply
+  Apple's real-time processing and identity-linkage definitions to Photos or
+  Videos. Align App Store Connect, `ios/Runner/PrivacyInfo.xcprivacy`, and the
+  hosted EN/ES privacy pages with the decision before submission.
 - Network identifier: a one-way hash of the IP address (or IPv6 network
   block) is used only for rate limiting and abuse protection, and the
   rate-limit entries last about a minute; the IP address itself is not

@@ -381,7 +381,9 @@ async function reviewSubscriberPhoto(request, env, ctx, imageBase64, spanish) {
   });
   if (gate.response) return gate.response;
   try {
-    const prompt = QUICK_PROMPT + (spanish
+    const prompt = QUICK_PROMPT +
+      '\nFocus on visible choices such as lighting and framing. Do not identify people or infer sensitive traits. Set match-rate change to 0.' +
+      (spanish
       ? '\nWrite the headline and tips in Spanish. Keep the field labels and verdict keywords as specified.'
       : '');
     // One model call. In particular, a license error or formatting failure

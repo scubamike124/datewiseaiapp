@@ -161,6 +161,7 @@ test('subscriber photo reuses vision with legacy clients disabled', async () => 
   });
   assert.deepEqual(f.calls.map(call => call.model), [VISION_MODEL]);
   assert.match(f.calls[0].input.prompt, /headline and tips in Spanish/);
+  assert.match(f.calls[0].input.prompt, /Do not identify people or infer sensitive traits/);
 
   const failed = fakeEnv(() => { throw new Error("5016: prompt 'agree'"); });
   const budget = String(SUBSCRIBER_PHOTO_NEURONS);

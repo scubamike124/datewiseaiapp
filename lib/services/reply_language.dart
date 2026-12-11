@@ -15,6 +15,7 @@ class ReplyLanguage {
   static final _word = RegExp(r"[a-záéíóúüñ']+");
   static final _strongEs = RegExp(r'[¿¡ñ]');
   static final _accentEs = RegExp(r'[áéíóúü]');
+  static final _quotedDraft = RegExp(r'"[^"\n]+"|“[^”\n]+”|«[^»\n]+»');
 
   /// Frequent words that are clearly one language. Words used in both
   /// ("a", "no", "me", "he", "solo") are left out on purpose.
@@ -45,6 +46,17 @@ class ReplyLanguage {
     if (es > en) return CoachLanguage.es;
     if (en > es) return CoachLanguage.en;
     return fallback;
+  }
+
+  /// A translated draft can be longer than the coaching advice around it.
+  /// Prefer the language of the surrounding advice when it is identifiable.
+  static CoachLanguage forReadAloud(String text, {required CoachLanguage fallback}) {
+    final framing = text.replaceAll(_quotedDraft, ' ');
+    if (framing != text) {
+      final englishFallback = detect(framing, fallback: CoachLanguage.en);
+      if (englishFallback == detect(framing, fallback: CoachLanguage.es)) return englishFallback;
+    }
+    return detect(text, fallback: fallback);
   }
 
   /// The mic language for a chat with [coach]: the coach's language, unless
