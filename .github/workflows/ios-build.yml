@@ -94,6 +94,7 @@ env:
 
 jobs:
   unsigned:
+    if: github.event_name != 'workflow_dispatch' || !inputs.signed_build
     name: Unsigned release build (no codesign)
     runs-on: macos-latest
     timeout-minutes: 45
@@ -205,7 +206,7 @@ jobs:
   signed-testflight:
     name: Signed IPA / TestFlight (manual, needs secrets)
     if: github.event_name == 'workflow_dispatch' && inputs.signed_build
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     timeout-minutes: 60
     # No secrets at job level: each step gets only the secrets it uses. The
     # check below sees only whether each secret is set ("true"/"false").
