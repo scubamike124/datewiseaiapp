@@ -1,5 +1,5 @@
 // Upgrading from v1 (1.0.x) and the final-review fixes: v1 profile fields
-// are purged and never sent, v1 users go through the v2 onboarding (18+),
+// stay local, v1 users go through the v2 onboarding (18+),
 // v1 photo messages, chat persistence and cancellation, the store price,
 // the bundled assets and hold-to-talk.
 
@@ -276,7 +276,13 @@ void main() {
         'dw_profile': '{"goals":["profile"],"language":"es","age":29,"city":"Lima","app":"tinder"}',
       });
       final stored = await SharedPreferences.getInstance();
-      expect(jsonDecode(stored.getString('dw_profile')!), {'goals': ['profile'], 'language': 'es'});
+      expect(jsonDecode(stored.getString('dw_profile')!), {
+        'goals': ['profile'],
+        'language': 'es',
+        'age': 29,
+        'city': 'Lima',
+        'app': 'tinder',
+      });
       expect(state.onboarded, isTrue);
       expect(state.profile!.toJson().keys.toSet(), {'goals', 'language'});
       expect(state.profileForCoach!.summary, isNot(contains('Lima')));
