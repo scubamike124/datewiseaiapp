@@ -8,15 +8,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Read public Worker versions and legal page status
+      - name: Verify the current public listing and the legacy Worker
         shell: bash
         run: |
-          for service in datewise-photo-coach datewise-coach-staging; do
-            code=$(curl --silent --show-error --max-time 10 --output "$RUNNER_TEMP/worker-version" --write-out '%{http_code}' "https://$service.scubamike124.workers.dev/?version") || code=000
-            version=$(jq -r '.version | strings | select(test("^[A-Za-z0-9.-]{1,60}$"))' "$RUNNER_TEMP/worker-version" 2>/dev/null || true)
-            printf '::notice::%s version GET: HTTP %s; version %s\n' "$service" "$code" "${version:-unavailable}"
-          done
-          for page in privacy-policy terms-of-service privacy-es.html terms-es.html; do
-            code=$(curl --silent --show-error --max-time 10 --output /dev/null --write-out '%{http_code}' "https://datewise-legal.lovable.app/$page") || code=000
-            printf '::notice::Legal page %s: HTTP %s\n' "$page" "$code"
-          done
+          code=$(curl --silent --show-error --max-time 15 --output "$RUNNER_TEMP/listing.json" --write-out '%{http_code}' 'https://itunes.apple.com/lookup?id=6780110141&country=us') || code=000
+          app=$(jq -c '.results[] | {trackId,bundleId,version}' "$RUNNER_TEMP/listing.json" 2>/dev/null || true)
+          printf '::notice::US App Store lookup (HTTP %s): %s\n' "$code" "${app:-no listing returned}"
+          code=$(curl --silent --show-error --max-time 10 --output "$RUNNER_TEMP/legacy-version" --write-out '%{http_code}' 'https://datewise-photo-coach.kaowserprobd.workers.dev/?version') || code=000
+          version=$(jq -r '.version | strings | select(test("^[A-Za-z0-9.-]{1,60}$"))' "$RUNNER_TEMP/legacy-version" 2>/dev/null || true)
+          printf '::notice::Legacy Worker version GET: HTTP %s; version %s\n' "$code" "${version:-unavailable}"
+          if getent hosts cprnegusibbmcyltylzk.supabase.co >/dev/null; then
+            printf '::notice::Legacy Supabase hostname resolves.\n'
+          else
+            printf '::notice::Legacy Supabase hostname did not resolve.\n'
+          fi
