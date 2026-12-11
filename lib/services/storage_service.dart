@@ -20,8 +20,8 @@ class StorageService {
   static const _kOnboarded = 'dw_onboarded';
   static const _kProfile = 'dw_profile';
   static const _kIntroSeen = 'dw_intro_seen';
-  // v1 photo-analysis caches (photos and results). v2 has no photo
-  // features; these are only ever removed.
+  // Preserve the installed app's photo analyses across an upgrade. Explicit
+  // deletion still clears them alongside conversations.
   static const _kLegacyAnalysisCache = 'dw_analysis_cache';
   static const _kLegacyBatchCache = 'dw_batch_cache';
   static const _kCoach = 'dw_coach';
@@ -145,56 +145,42 @@ class StorageService {
 
   // --- Upgrade from v1 (1.0.x) ------------------------------------------
 
-  /// Run once per launch before anything is read. Makes the stored data
-  /// match what v2 discloses:
-  ///  * the v1 profile fields (age, gender, city, interested in, dating goal,
-  ///    dating app) are deleted from `dw_profile`; a profile with nothing
-  ///    else left is removed, so the app follows the device language;
-  ///  * v1 photo caches are deleted;
-  ///  * a v1 user (onboarded, but without the v2 goals/language profile)
-  ///    goes through the v2 onboarding once (18+ confirmation, goals,
-  ///    language, coach). Conversations are kept.
+  /// Existing users complete the new onboarding once. The previous profile
+  /// and conversations stay on the device through the update.
   void migrateFromV1() {
-    _prefs.remove(_kLegacyAnalysisCache);
-    _prefs.remove(_kLegacyBatchCache);
-    final raw = _prefs.getString(_kProfile);
-    Map<String, dynamic>? json;
-    if (raw != null && raw.isNotEmpty) {
-      try {
-        json = Map<String, dynamic>.from(jsonDecode(raw) as Map);
-      } catch (_) {
-        json = null;
-      }
-      if (json == null) {
-        _prefs.remove(_kProfile);
-      } else if (json.keys.any(legacyProfileKeys.contains)) {
-        json.removeWhere((k, _) => legacyProfileKeys.contains(k));
-        if (json.isEmpty) {
-          _prefs.remove(_kProfile);
-          json = null;
-        } else {
-          _prefs.setString(_kProfile, jsonEncode(json));
-        }
-      }
-    }
-    final isV2 = json != null && json.containsKey('goals') && json.containsKey('language');
-    if (hasOnboarded && !isV2) _prefs.setBool(_kOnboarded, false);
+    if (hasOnboarded && loadProfile() == null) _prefs.setBool(_kOnboarded, false);
   }
 
   // --- User profile -------------------------------------------------------
 
-  UserProfile? loadProfile() {
+  Map<String, dynamic>? _storedProfile() {
     final raw = _prefs.getString(_kProfile);
     if (raw == null || raw.isEmpty) return null;
     try {
-      return UserProfile.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+      return jsonDecode(raw) as Map<String, dynamic>;
     } catch (_) {
       return null;
     }
   }
 
-  Future<void> saveProfile(UserProfile profile) =>
-      _prefs.setString(_kProfile, jsonEncode(profile.toJson()));
+  UserProfile? loadProfile() {
+    final stored = _storedProfile();
+    if (stored == null || !stored.containsKey('goals') || !stored.containsKey('language')) return null;
+    try {
+      return UserProfile.fromJson(stored);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> saveProfile(UserProfile profile) {
+    final previous = _storedProfile() ?? {};
+    return _prefs.setString(_kProfile, jsonEncode({
+      for (final key in legacyProfileKeys)
+        if (previous.containsKey(key)) key: previous[key],
+      ...profile.toJson(),
+    }));
+  }
 
   // --- Threads ------------------------------------------------------------
 
@@ -203,15 +189,9 @@ class StorageService {
     if (raw == null || raw.isEmpty) return [];
     try {
       final list = jsonDecode(raw) as List;
-      final threads = list
+      return list
           .map((e) => ChatThread.fromJson(e as Map<String, dynamic>))
           .toList();
-      // v1 kept photos (and photo critiques) inside messages: re-save without
-      // them so no image data stays on the device.
-      if (raw.contains('"imageBase64') || raw.contains('"analysis"') || raw.contains('"batchAnalysis"')) {
-        saveThreads(threads);
-      }
-      return threads;
     } catch (_) {
       return [];
     }

@@ -315,8 +315,7 @@ class AppState extends ChangeNotifier {
   bool get isResponding => _isResponding;
 
   void _load() {
-    // v1 upgraders: drop the v1 profile fields and route through the v2
-    // onboarding once (see StorageService.migrateFromV1).
+    // v1 upgraders complete the v2 onboarding once.
     _storage.migrateFromV1();
     _underage = _storage.underage;
     _aiConsent = _storage.aiConsent;
