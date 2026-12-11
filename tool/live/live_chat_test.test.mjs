@@ -24,6 +24,17 @@ test('four openers fit normal staging quota without test-day settings', async ()
   assert.deepEqual(result.failures, []);
 });
 
+test('a bounded staging conversation includes the personalized follow-up', async () => {
+  for (const coach of ['ava', 'ethan', 'sofia', 'diego']) {
+    const plan = estimatePlan({ stagingCoach: coach });
+    assert.deepEqual(plan.rows.map(r => r.id), [`${coach}-opener`, `${coach}-followup`]);
+    assert.ok(plan.worstNeurons <= 1000, plan.worstNeurons);
+  }
+  const result = await runKit({ mode: 'local', stagingCoach: 'sofia', out: outDir, log: quiet });
+  assert.equal(result.used, 3);
+  assert.deepEqual(result.failures, []);
+});
+
 test('SIMULATED run: every scenario passes, and the report is labelled SIMULATED only', async () => {
   const r = await runKit({ mode: 'local', out: outDir, log: quiet });
   assert.deepEqual(r.failures, []);

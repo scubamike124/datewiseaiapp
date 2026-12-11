@@ -80,11 +80,13 @@ class BackendAIService implements AIService {
   Future<Map<String, dynamic>> reviewPhoto(List<int> image, {required bool spanish}) async {
     final client = _clientFactory();
     try {
-      final response = await client.post(
-        Uri.parse(endpoint).resolve('/photo'),
-        headers: _coachHeaders('application/json'),
-        body: jsonEncode({'imageBase64': base64Encode(image), 'language': spanish ? 'es' : 'en'}),
-      ).timeout(const Duration(seconds: 60));
+      final request = http.Request('POST', Uri.parse(endpoint).resolve('/photo'))
+        ..followRedirects = false
+        ..headers.addAll(_coachHeaders('application/json'))
+        ..body = jsonEncode({'imageBase64': base64Encode(image), 'language': spanish ? 'es' : 'en'});
+      final response = await client.send(request)
+          .then(http.Response.fromStream)
+          .timeout(const Duration(seconds: 60));
       if (response.statusCode != 200) {
         throw CoachUnavailableException('photo review', statusCode: response.statusCode);
       }

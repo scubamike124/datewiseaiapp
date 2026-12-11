@@ -188,19 +188,25 @@ function inTokensFor(body) {
 }
 
 /** Planned requests and their neuron cost (Workers AI price table in backend/cost_guard.js). */
-function plannedScenarios(openersOnly) {
+function plannedScenarios(openersOnly, stagingCoach) {
   const scenarios = scenarioPlan();
+  if (stagingCoach) {
+    if (!Object.hasOwn(CASES, stagingCoach)) throw new KitError('Unknown --staging-coach.');
+    if (openersOnly) throw new KitError('Use --openers-only or --staging-coach.');
+    return scenarios.filter(s => s.id === `${stagingCoach}-opener` || s.id === `${stagingCoach}-followup`);
+  }
   return openersOnly ? scenarios.filter(s => s.id.endsWith('-opener')) : scenarios;
 }
 
-function skippedGroups(skip, openersOnly) {
-  return openersOnly ? new Set(GROUPS.filter(group => group !== 'coaches')) : skip;
+function skippedGroups(skip, stagingSubset) {
+  return stagingSubset ? new Set(GROUPS.filter(group => group !== 'coaches')) : skip;
 }
 
-export function estimatePlan({ skip = new Set(), perMinute = 12, maxConcurrent = 2, openersOnly = false } = {}) {
-  skip = skippedGroups(skip, openersOnly);
+export function estimatePlan({ skip = new Set(), perMinute = 12, maxConcurrent = 2, openersOnly = false, stagingCoach } = {}) {
+  const stagingSubset = openersOnly || Boolean(stagingCoach);
+  skip = skippedGroups(skip, stagingSubset);
   const rows = [];
-  for (const s of plannedScenarios(openersOnly)) {
+  for (const s of plannedScenarios(openersOnly, stagingCoach)) {
     if (skip.has(s.group)) continue;
     const body = s.body({});
     rows.push({ id: s.id, admits: s.admits, inTokens: s.admits ? inTokensFor(body) : 0, read: s.read });
@@ -220,7 +226,10 @@ export function estimatePlan({ skip = new Set(), perMinute = 12, maxConcurrent =
     if (!r.admits) continue;
     const out = r.read === 'full' ? EST_OUT_TOKENS : EST_CANCELED_OUT_TOKENS;
     r.expectedNeurons = neuronsFor(CHAT_MODEL, r.inTokens, out);
-    r.worstNeurons = neuronsFor(CHAT_MODEL, r.inTokens, 800);
+    // The follow-up contains the real first reply. Bound that reservation by
+    // the staging Worker's MAX_INPUT_TOKENS instead of the dry-run placeholder.
+    const worstInput = stagingCoach && r.id.endsWith('-followup') ? 6000 : r.inTokens;
+    r.worstNeurons = neuronsFor(CHAT_MODEL, worstInput, 800);
     expected += r.expectedNeurons;
     worst += r.worstNeurons;
     reservePeak = Math.max(reservePeak, r.worstNeurons);
@@ -232,7 +241,7 @@ export function estimatePlan({ skip = new Set(), perMinute = 12, maxConcurrent =
     expectedNeurons: expected,
     worstNeurons: worst,
     // While two requests are in flight both reservations count against the budget.
-    reservePeakNeurons: reservePeak * (openersOnly ? 1 : maxConcurrent),
+    reservePeakNeurons: reservePeak * (stagingSubset ? 1 : maxConcurrent),
   };
 }
 
@@ -322,7 +331,10 @@ export async function runKit(opts = {}) {
   const budget = Number(opts.budget ?? 40);
   if (!Number.isInteger(budget) || budget < 1) throw new KitError('--budget must be a positive integer');
   const openersOnly = opts.openersOnly === true;
-  const skip = skippedGroups(opts.skip ?? new Set(), openersOnly);
+  const stagingCoach = opts.stagingCoach;
+  const stagingSubset = openersOnly || Boolean(stagingCoach);
+  const scenarios = plannedScenarios(openersOnly, stagingCoach);
+  const skip = skippedGroups(opts.skip ?? new Set(), stagingSubset);
   const perMinute = Number(opts.perMinute ?? 12);
   const maxConcurrent = Number(opts.maxConcurrent ?? 2);
   const timeoutMs = Number(opts.timeoutMs ?? 60_000);
@@ -345,9 +357,9 @@ export async function runKit(opts = {}) {
     if (!(u.protocol === 'https:' || ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname))) throw new KitError('--base-url must be https (or http://localhost for wrangler dev).');
     // A trailing dot (fully qualified name) is the same host: drop it on both sides.
     const host = u.hostname.toLowerCase().replace(/\.$/, '');
-    if (openersOnly && (u.origin !== 'https://datewise-coach-staging.scubamike124.workers.dev' ||
+    if (stagingSubset && (u.origin !== 'https://datewise-coach-staging.scubamike124.workers.dev' ||
         u.pathname !== '/' || u.username || u.password || u.search || u.hash)) {
-      throw new KitError('--openers-only uses the DateWise staging Worker HTTPS origin.');
+      throw new KitError('The bounded check uses the DateWise staging Worker HTTPS origin.');
     }
     // A custom domain of the production Worker (DW_PRODUCTION_WORKER_URL, a URL
     // or a bare host) is refused too; one that cannot be read stops the run.
@@ -372,7 +384,7 @@ export async function runKit(opts = {}) {
       appleSampleJws: (await import('./local_harness.mjs').then((m) => m.appleSample())).jws,
       now: () => Date.now(),
       sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
-      fetch: (url, init) => doFetch(url, init),
+      fetch: (url, init) => doFetch(url, { ...init, redirect: 'error' }),
       async close() {},
     };
   } else {
@@ -388,6 +400,7 @@ export async function runKit(opts = {}) {
   const records = [];
   const notes = [];
   if (openersOnly) notes.push('One opener per coach. The rest of the live AI test plan was outside this run.');
+  if (stagingCoach) notes.push(`Opener and personalized follow-up for ${stagingCoach}.`);
   let used = 0;
   let halted = null;
   const admittedAt = [];
@@ -402,11 +415,11 @@ export async function runKit(opts = {}) {
       if (info.expiresDate && Date.now() > info.expiresDate - 10 * 60_000) notes.push(`The token's expiresDate is ${new Date(info.expiresDate).toISOString()}: the Worker accepts it for up to 60 minutes after that (EXPIRY_LEEWAY_MINUTES).`);
     }
 
-    if (mode === 'live' && openersOnly && (info.environment !== 'Sandbox' ||
-        estimatePlan({ openersOnly }).worstNeurons > STAGING_NORMAL_DAILY_NEURONS)) {
-      throw new KitError('--openers-only requires a Sandbox token and must fit the normal staging quota.');
+    if (mode === 'live' && stagingSubset && (info.environment !== 'Sandbox' ||
+        estimatePlan({ openersOnly, stagingCoach }).worstNeurons > STAGING_NORMAL_DAILY_NEURONS)) {
+      throw new KitError('The bounded check requires a Sandbox token and must fit the normal staging quota.');
     }
-    if (mode === 'live' && !openersOnly && !opts.testDayApproved) {
+    if (mode === 'live' && !stagingSubset && !opts.testDayApproved) {
       throw new KitError(`The LIVE AI test is paused: the staging Worker's normal budget (${STAGING_NORMAL_DAILY_NEURONS} neurons a day, its slice of the account's shared free pool) is below the plan's ${TEST_DAY_VARS.SANDBOX_NEURON_BUDGET}. Run it only on a day the owner approves the one-day budget swap (docs/qa/LIVE_AI_TEST_PLAN.md), then add --test-day-approved.`);
     }
 
@@ -548,7 +561,7 @@ export async function runKit(opts = {}) {
 
     const run = async (step) => finish(await open(step, step.body(prev)), step);
 
-    for (const step of plannedScenarios(openersOnly)) {
+    for (const step of scenarios) {
       if (skip.has(step.group)) continue;
       await run(step);
     }
@@ -761,6 +774,7 @@ const HELP = `Usage: node tool/live/live_chat_test.mjs [options]
   --dry-run             print the plan and the neuron estimate; send nothing
   --confirm-live        required for --mode live (it spends neurons)
   --openers-only        one opener per coach on DateWise staging at the normal quota
+  --staging-coach ID    one opener and personalized follow-up on DateWise staging
   --test-day-approved   required for a full live run: the owner approved today's one-day
                         budget swap (staging to the test-day limits, Amber lowered)
   --allow-production    accept a Production token in live mode (default: Sandbox only)
@@ -790,6 +804,7 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
         'confirm-live': { type: 'boolean', default: false },
         'test-day-approved': { type: 'boolean', default: false },
         'openers-only': { type: 'boolean', default: false },
+        'staging-coach': { type: 'string' },
         'allow-production': { type: 'boolean', default: false },
         'allow-production-worker': { type: 'boolean', default: false },
         'per-minute': { type: 'string', default: '12' },
@@ -820,10 +835,16 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
       return 2;
     }
   }
+  try {
+    plannedScenarios(args['openers-only'], args['staging-coach']);
+  } catch (e) {
+    process.stderr.write(`${e.message}\n`);
+    return 2;
+  }
   const perMinute = Number(args['per-minute']);
   const maxConcurrent = Number(args['max-concurrent']);
   if (args['dry-run']) {
-    const e = estimatePlan({ skip, perMinute, maxConcurrent, openersOnly: args['openers-only'] });
+    const e = estimatePlan({ skip, perMinute, maxConcurrent, openersOnly: args['openers-only'], stagingCoach: args['staging-coach'] });
     const lines = [
       `Plan: ${e.requests} HTTP requests (preflight included), ${e.admitted} admitted by the cost guard (each counts toward SANDBOX_DAILY_LIMIT).`,
       `Expected cost: about ${e.expectedNeurons} neurons (${EST_OUT_TOKENS} output tokens per full reply, ${EST_CANCELED_OUT_TOKENS} per cancelled one; input = the Worker's own estimate).`,
@@ -845,6 +866,7 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
       confirmLive: args['confirm-live'],
       testDayApproved: args['test-day-approved'],
       openersOnly: args['openers-only'],
+      stagingCoach: args['staging-coach'],
       allowProduction: args['allow-production'],
       allowProductionWorker: args['allow-production-worker'],
       productionWorkerUrl: env.DW_PRODUCTION_WORKER_URL,

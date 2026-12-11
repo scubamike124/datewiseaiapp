@@ -232,3 +232,9 @@ StoreKit Sandbox entitlement through `DW_TEST_JWS` and run
 `node tool/live/live_chat_test.mjs --mode live --base-url https://datewise-coach-staging.scubamike124.workers.dev --openers-only --confirm-live`.
 The photo Worker reserves up to 509 neurons for one review. Verify sufficient
 remaining quota for the photo test or use a separate staging allowance day.
+
+For a text-only personalization check, use `--staging-coach ava` in place of
+`--openers-only` (also accepts `ethan`, `sofia`, and `diego`). This runs one
+opener and one follow-up that includes the first response. The dry run bounds
+the follow-up using the staging input cap. Verify headroom before each coach
+or photo run. Voice and lip synchronization still need the iPhone run.

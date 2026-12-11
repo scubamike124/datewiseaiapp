@@ -441,8 +441,13 @@ After the run (and after `docs/qa/LIVE_AI_TEST_PLAN.md` if you run it on the sam
 - **Build:** GitHub-hosted macOS runners are free on this public repository.
 - **Purchases:** TestFlight and Sandbox purchases are free.
 - **Worker:** Workers Free covers the staging Worker, its Durable Object and the rate-limit binding.
-- **AI:** a demo of a few replies uses a small part of the account's free **10,000-neuron daily allowance**, which the
-  staging and production Workers **share**. Staging stops itself at `DAILY_NEURON_BUDGET` 4000, and Sandbox users at
-  `SANDBOX_NEURON_BUDGET` 3300. On Workers Free, use past the allowance fails rather than bills.
+- **AI:** confirm the deployed staging values `DAILY_NEURON_BUDGET=1000` and `SANDBOX_NEURON_BUDGET=1000`
+  and verify the remaining account allowance and Amber's reserved capacity before sending anything. Workers on the
+  account share the free 10,000-neuron daily allowance. Keep within it and leave Amber's allocation intact.
+- On the iPhone, use one coach at a time. State a fictional preference, ask for advice that uses it, and ask a follow-up
+  by voice. Record whether the coach remembers the detail, speaks in the expected language, and moves its mouth in
+  sync. Repeat on the next available staging allowance day if there is insufficient remaining quota. Test photo
+  feedback with a sample photo that you have permission to use. An individual photo review can reserve 509 neurons.
+  Use device evidence in place of duplicate text-only checks for scenarios it covers.
 
 No paid service or new account is needed.
