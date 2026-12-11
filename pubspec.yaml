@@ -59,6 +59,7 @@ dependencies:
 
   # Calls the secure coach backend (Cloudflare Worker, SSE chat stream)
   http: ^1.2.2
+  image_picker: ^1.2.2
 
   # On-device voice: text-to-speech (MIT) and speech recognition (BSD-3).
   flutter_tts: ^4.2.5

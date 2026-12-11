@@ -130,6 +130,31 @@ test('single photo: vision model first, then the text model in JSON mode, read f
   assert.deepEqual(f.calls.map((c) => c.model), [VISION_MODEL, TEXT_MODEL]);
 });
 
+test('subscriber photo reuses vision with legacy clients disabled', async () => {
+  const f = fakeEnv(model => ({
+    response: model === VISION_MODEL ? 'Una foto con luz suave.' : ANALYSIS,
+  }));
+  Object.assign(f.env, { LEGACY_CLIENTS: '0', REQUIRE_SUBSCRIPTION: '1' });
+  const request = (token, payload = { imageBase64: PNG_BASE64, language: 'es' }) =>
+    new Request('https://example.workers.dev/photo', {
+      method: 'POST',
+      headers: token ? { 'X-DateWise-Entitlement': token } : {},
+      body: JSON.stringify(payload),
+    });
+  const unauthenticated = await worker.fetch(request(null), f.env);
+  assert.equal(unauthenticated.status, 403);
+  assert.equal((await unauthenticated.json()).code, 'SUBSCRIPTION_REQUIRED');
+  assert.equal((await worker.fetch(request('invalid'), f.env)).status, 403);
+  assert.equal((await worker.fetch(request(JWS, { images: [PNG_BASE64] }), f.env)).status, 400);
+  assert.equal(f.calls.length, 0);
+
+  const response = await worker.fetch(request(JWS), f.env);
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).overallScore, ANALYSIS.overallScore);
+  assert.deepEqual(f.calls.map(call => call.model), [VISION_MODEL, TEXT_MODEL]);
+  assert.match(f.calls[0].input.prompt, /headline and tips in Spanish/);
+});
+
 test('single photo: when JSON mode fails, the plain-text fallback on the same text model still parses', async () => {
   const f = fakeEnv((model, input) => {
     if (model === VISION_MODEL) return { response: 'A warm, friendly photo with soft light.' };

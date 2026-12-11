@@ -756,10 +756,13 @@ async function route(request, env, ctx) {
       );
     }
 
-    // Refuse oversized bodies before parsing them (security review M5). A v2 chat request is a few KB; the
-    // limit only grows while the v1 photo path (base64 images) is still served.
+    const subscriberPhoto = pathname === '/photo';
     const legacyServed = guardConfig(env).LEGACY_CLIENTS;
-    const maxBody = legacyServed ? MAX_LEGACY_BODY_BYTES : MAX_CHAT_BODY_BYTES;
+    if (subscriberPhoto && !request.headers.get('X-DateWise-Entitlement') && !request.headers.get('X-DateWise-Owner')) {
+      return guardError('SUBSCRIPTION_REQUIRED', corsHeaders());
+    }
+    const maxBody = subscriberPhoto ? MAX_IMAGE_BASE64_CHARS + 1024
+      : legacyServed ? MAX_LEGACY_BODY_BYTES : MAX_CHAT_BODY_BYTES;
     // An oversized request without a subscription token has the v1 (1.0.2) signature: its photo requests carry
     // base64 images well over the v2 cap. Once v1 is no longer served it gets the same "please update" notice as
     // a small v1 photo request (v1 shows the body text), not a bare 413 (code review M1). Nothing is parsed.
@@ -785,27 +788,31 @@ async function route(request, env, ctx) {
 
     // Coaching chat path — streams a text reply. Checked before the photo
     // coach below.
-    if (Array.isArray(messages) && messages.length > 0) {
+    if (!subscriberPhoto && Array.isArray(messages) && messages.length > 0) {
       return await handleChat(request, env, ctx, body);
     }
 
-    // The photo coach: only the v1 build (1.0.2) uses it (the v2 app sends no
-    // photos). Kept while LEGACY_CLIENTS=1, inside the same caps and budget,
-    // reserved at its worst case and settled with the measured usage.
-    if (!guardConfig(env).LEGACY_CLIENTS) {
+    if (!subscriberPhoto && !legacyServed) {
       // v1 shows "Photo coach backend error (426): <body>", so the body says what to do.
       return guardError('APP_UPDATE_REQUIRED', corsHeaders(), { message: 'Please update DateWise from the App Store.' });
     }
-    if (tier !== 'magnet') {
+    if (!subscriberPhoto && tier !== 'magnet') {
       return json({ error: 'The AI Photo Coach is a Magnet-tier feature.' }, 403);
     }
+    if (subscriberPhoto && (images !== undefined || typeof imageBase64 !== 'string' || !imageBase64)) {
+      return json({ error: 'Send one photo' }, 400);
+    }
     const photoCount = Array.isArray(images) && images.length > 0 ? Math.min(images.length, MAX_BATCH) : 1;
-    const photoGate = await admit(request, env, corsHeaders(), { kind: 'photo', neurons: photoReserve(photoCount) });
+    const photoGate = await admit(request, env, corsHeaders(), {
+      kind: 'photo', neurons: photoReserve(photoCount), requireToken: subscriberPhoto,
+    });
     if (photoGate.response) return photoGate.response;
     const meter = meteredAi(env.AI);
     let photoResponse;
     try {
-      photoResponse = await handlePhoto({ ...env, AI: meter.ai }, { imageBase64, images, tier, mode, userNote });
+      photoResponse = await handlePhoto({ ...env, AI: meter.ai }, subscriberPhoto
+        ? { imageBase64, tier: 'magnet', mode: 'quick', spanish: body.language === 'es' }
+        : { imageBase64, images, tier, mode, userNote });
     } catch (e) {
       photoResponse = json({ error: 'Workers AI error', detail: upstreamErrorDetail(e) }, 502);
     }
@@ -820,7 +827,7 @@ async function route(request, env, ctx) {
 }
 
 // The v1 photo coach, unchanged from chat-v6 (only moved into a function).
-async function handlePhoto(env, { imageBase64, images, tier, mode, userNote }) {
+async function handlePhoto(env, { imageBase64, images, tier, mode, userNote, spanish = false }) {
 
     // Soft tier gate (client-sent; for real paywalls verify a session/payment).
     if (tier !== 'magnet') {
@@ -844,7 +851,9 @@ async function handlePhoto(env, { imageBase64, images, tier, mode, userNote }) {
     }
 
     const isQuick = mode === 'quick';
-    const basePrompt = isQuick ? QUICK_PROMPT : DEEP_PROMPT;
+    const basePrompt = (isQuick ? QUICK_PROMPT : DEEP_PROMPT) + (spanish
+      ? '\nWrite the headline and tips in Spanish. Keep the field labels and verdict keywords exactly as specified.'
+      : '');
     const prompt = userNote ? `${basePrompt}\nUser note: ${userNote}` : basePrompt;
 
     // --- Pass 1: vision model critiques the photo (prose) -------------------

@@ -11,6 +11,7 @@ import '../models/chat_message.dart';
 import '../models/coach.dart';
 import '../models/reply_options.dart';
 import '../services/coach_limit_messages.dart';
+import '../services/ai_config.dart';
 import '../services/backend_ai_service.dart' show BackendAIService;
 import '../services/coach_usage.dart';
 import '../services/reply_language.dart';
@@ -25,6 +26,7 @@ import '../widgets/find_table_link.dart';
 import '../widgets/subtitle_chunk.dart';
 import 'get_help_screen.dart';
 import 'paywall_screen.dart';
+import 'photo_coach_screen.dart';
 import 'shell.dart';
 import '../l10n/l10n.dart';
 
@@ -558,6 +560,21 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                 _state.createThread();
               },
             ),
+            if (_state.canChat && AIConfig.hasCoachBackend)
+              _SheetTile(
+                key: const ValueKey('menu-photo-coach'),
+                icon: Icons.photo_outlined,
+                label: Localizations.localeOf(context).languageCode == 'es' ? 'Coach de fotos' : 'Photo coach',
+                onTap: () {
+                  Navigator.pop(ctx);
+                  Navigator.of(context).push(MaterialPageRoute<void>(
+                    builder: (_) => PhotoCoachScreen(
+                      backend: BackendAIService(endpoint: AIConfig.coachBackendUrl),
+                      canSend: () => mounted && _state.canChat,
+                    ),
+                  ));
+                },
+              ),
             _SheetTile(
               key: const ValueKey('menu-history'),
               icon: Icons.history_rounded,

@@ -70,6 +70,30 @@ class BackendAIService implements AIService {
   final String endpoint;
   final http.Client Function() _clientFactory;
 
+  Map<String, String> _coachHeaders(String accept) => {
+    'Content-Type': 'application/json',
+    'Accept': accept,
+    if (EntitlementToken.current case final token?) 'X-DateWise-Entitlement': token,
+    if (OwnerAccess.token case final token?) 'X-DateWise-Owner': token,
+  };
+
+  Future<Map<String, dynamic>> reviewPhoto(List<int> image, {required bool spanish}) async {
+    final client = _clientFactory();
+    try {
+      final response = await client.post(
+        Uri.parse(endpoint).resolve('/photo'),
+        headers: _coachHeaders('application/json'),
+        body: jsonEncode({'imageBase64': base64Encode(image), 'language': spanish ? 'es' : 'en'}),
+      ).timeout(const Duration(seconds: 60));
+      if (response.statusCode != 200) {
+        throw CoachUnavailableException('photo review', statusCode: response.statusCode);
+      }
+      return jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
+    } finally {
+      client.close();
+    }
+  }
+
   /// Time allowed until the response headers arrive.
   final Duration connectTimeout;
 
@@ -138,13 +162,8 @@ class BackendAIService implements AIService {
         Future<http.StreamedResponse> send() async {
           sends++;
           final req = http.Request('POST', Uri.parse(endpoint))
-            ..headers['Content-Type'] = 'application/json'
-            ..headers['Accept'] = 'text/event-stream'
+            ..headers.addAll(_coachHeaders('text/event-stream'))
             ..body = payload;
-          final entitlement = EntitlementToken.current;
-          if (entitlement != null) req.headers['X-DateWise-Entitlement'] = entitlement;
-          final owner = OwnerAccess.token;
-          if (owner != null) req.headers['X-DateWise-Owner'] = owner;
           try {
             return await c.send(req).timeout(connectTimeout);
           } on TimeoutException {
