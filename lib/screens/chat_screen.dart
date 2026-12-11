@@ -565,12 +565,14 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                 key: const ValueKey('menu-photo-coach'),
                 icon: Icons.photo_outlined,
                 label: Localizations.localeOf(context).languageCode == 'es' ? 'Coach de fotos' : 'Photo coach',
-                onTap: () {
+                onTap: () async {
                   Navigator.pop(ctx);
+                  if (!_state.aiConsentGiven && !await _askAiConsent()) return;
+                  if (!mounted || !_state.canChat) return;
                   Navigator.of(context).push(MaterialPageRoute<void>(
                     builder: (_) => PhotoCoachScreen(
                       backend: BackendAIService(endpoint: AIConfig.coachBackendUrl),
-                      canSend: () => mounted && _state.canChat,
+                      canSend: () => mounted && _state.canChat && _state.aiConsentGiven,
                     ),
                   ));
                 },

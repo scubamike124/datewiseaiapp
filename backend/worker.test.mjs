@@ -146,6 +146,11 @@ test('subscriber photo reuses vision with legacy clients disabled', async () => 
   assert.equal((await unauthenticated.json()).code, 'SUBSCRIPTION_REQUIRED');
   assert.equal((await worker.fetch(request('invalid'), f.env)).status, 403);
   assert.equal((await worker.fetch(request(JWS, { images: [PNG_BASE64] }), f.env)).status, 400);
+  const depleted = fakeEnv(() => assert.fail('AI ran after the budget was exhausted'));
+  Object.assign(depleted.env, { LEGACY_CLIENTS: '0', DAILY_NEURON_BUDGET: '1' });
+  const stopped = await worker.fetch(request(JWS), depleted.env);
+  assert.equal(stopped.status, 503);
+  assert.equal((await stopped.json()).code, 'SERVICE_BUDGET_EXHAUSTED');
   assert.equal(f.calls.length, 0);
 
   const response = await worker.fetch(request(JWS), f.env);
