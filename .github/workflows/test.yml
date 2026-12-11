@@ -30,7 +30,24 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
       - run: flutter pub get
       - run: flutter analyze --no-fatal-infos lib test
-      - run: flutter test
+      - name: Flutter tests
+        run: |
+          mkdir -p build/qa
+          set -o pipefail
+          flutter test --reporter expanded | tee build/qa/flutter-tests.log
+
+      - name: Report failed Flutter cases
+        if: failure()
+        run: |
+          log=build/qa/flutter-tests.log
+          if [[ -f "$log" ]]; then
+            {
+              echo '### Failed Flutter cases'
+              echo '```'
+              grep -F '[E]' "$log" | head -40 || true
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
       # The same web build deploy.yml publishes from main (no dart-defines), so a
       # web compile error shows up on the PR instead of on main.
       - name: Build web (same command as deploy.yml)

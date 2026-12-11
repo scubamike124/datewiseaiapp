@@ -1,7 +1,7 @@
 // Design review of 84bce04, checked at text scale 2.0 in English and Spanish:
 // scrollable dialogs, wrapping starter chips, stacked coach cards, the support
 // row, the uncapped delete-data note, the language sheet title, the underage
-// line, the voice captions and the locale-following welcome hero.
+// line, the voice captions and the localized Ava welcome hero.
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -147,9 +147,9 @@ void main() {
       });
     }
 
-    testWidgets('[$lang] the welcome hero follows the locale', (t) async {
+    testWidgets('[$lang] the welcome hero features Ava with a localized label', (t) async {
       await pumpScreen(t, const WelcomeScreen(), locale: locale);
-      expect(find.bySemanticsLabel(lang == 'es' ? 'Sofía, una coach de citas con IA, sonriendo' : 'Ava, an AI dating coach, smiling'),
+      expect(find.bySemanticsLabel(lang == 'es' ? 'Ava, una coach de citas con IA, sonriendo' : 'Ava, an AI dating coach, smiling'),
           findsOneWidget);
     });
   }
