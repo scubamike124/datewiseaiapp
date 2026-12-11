@@ -205,6 +205,14 @@ void main() {
   });
 
   group('reply options', () {
+    test('a single Spanish profile draft is ready to copy', () {
+      const draft = 'Busco un buen café, pláticas largas y un plan tranquilo de fin de semana.';
+      final reply = parseReply('$draft\nOPTIONS: Borrador | "$draft"');
+      expect(reply.body, draft);
+      expect(reply.options.single.label, 'Borrador');
+      expect(reply.options.single.text, draft);
+    });
+
     test('parsed only when the model provides the OPTIONS line', () {
       final none = parseReply('Just send something specific.');
       expect(none.options, isEmpty);

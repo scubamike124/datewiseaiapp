@@ -436,7 +436,7 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
   ///     es-US, es-ES); within a locale, Premium > Enhanced > default
   ///     quality, then known names;
   ///  2. any voice in those locales not known to be the other gender;
-  ///  3. any voice in those locales (pitch then keeps the coaches apart).
+  ///  3. any conversational voice in those locales. Never select a novelty voice.
   /// Null when no voice matches the language (the default voice is used).
   /// [language] (default: the coach's own) is the language of the text: a
   /// coach answering in the other language gets a same-gender voice of it.
@@ -504,17 +504,21 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
     }
 
     bool free(Map<String, String> v) => !avoid.contains(v['identifier'] ?? '${v['name']}|${v['locale']}');
-    // The old novelty voices (Fred, Albert...) only as a last resort: a real voice of the coach's gender in a later
-    // locale (en-GB Daniel) beats one in the first locale. Seen on the iOS simulator, which has no other en-US male
-    // voice: Ethan spoke as Fred.
-    bool real(Map<String, String> v) => quality(v) > 0;
-    return best((v) => genderMatch(v) == true && real(v) && free(v)) ??
-        best((v) => genderMatch(v) == true && real(v)) ??
-        best((v) => genderMatch(v) == true && free(v)) ??
-        best((v) => genderMatch(v) == true) ??
-        best((v) => genderMatch(v) == null && free(v)) ??
-        best((v) => genderMatch(v) == null) ??
-        best((_) => true);
+    bool conversational(Map<String, String> v) => quality(v) > 0;
+    // A downloaded voice in a compatible accent beats a compact voice.
+    // Keep Latin American Spanish ahead of es-ES in this preference pass.
+    bool preferredQuality(Map<String, String> v) {
+      if (quality(v) < 3) return false;
+      return profile.locales.first.startsWith('en') || !inLocale(v, 'es-ES');
+    }
+
+    return best((v) => genderMatch(v) == true && preferredQuality(v) && free(v)) ??
+        best((v) => genderMatch(v) == true && preferredQuality(v)) ??
+        best((v) => genderMatch(v) == true && conversational(v) && free(v)) ??
+        best((v) => genderMatch(v) == true && conversational(v)) ??
+        best((v) => genderMatch(v) == null && conversational(v) && free(v)) ??
+        best((v) => genderMatch(v) == null && conversational(v)) ??
+        best(conversational);
   }
 
   @override
@@ -532,16 +536,17 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
     final clean = SpeechText.normalize(stripped, language);
     final chunks = SpeechText.chunks(clean);
     if (chunks.isEmpty) return;
-    final voice = _voiceFor(coach, language);
+    var voice = _voiceFor(coach, language);
     if (voice != null && voice['name'] != null && voice['locale'] != null) {
-      await _tts.setVoice({
+      final selected = await _tts.setVoice({
         'name': voice['name']!,
         'locale': voice['locale']!,
         if (voice['identifier'] != null) 'identifier': voice['identifier']!,
       });
-    } else {
-      await _tts.setLanguage(language.locale);
+      if (gen != _generation) return;
+      if (selected == 0 || selected == false) voice = null;
     }
+    if (voice == null) await _tts.setLanguage(language.locale);
     // The coach's own pitch and rate, whichever language they speak.
     final profile = CoachVoiceProfile.of(coach);
     await _tts.setPitch(profile.pitch);

@@ -9,7 +9,7 @@ name: Fresh install, localized onboarding, purchase and tab navigation
 - tapOn: "Get started|Empezar|Comenzar"
 - tapOn: "A stronger profile|Un perfil más atractivo"
 - tapOn: "Continue|Continuar"
-- tapOn: "${LANGUAGE}"
+- tapOn: "(?s)^${LANGUAGE}.*"
 - assertVisible: "${LANGUAGE_TITLE}"
 - tapOn: "${CONTINUE}"
 - assertVisible: "${AGE_TITLE}"
