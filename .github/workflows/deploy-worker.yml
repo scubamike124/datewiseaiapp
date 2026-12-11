@@ -337,11 +337,13 @@ jobs:
               for b in st.get('ratelimits', []) or []:
                   if str(b.get('namespace_id')) in prod_ns: errors.append(f"{where}: ratelimit namespace_id {b.get('namespace_id')} is production's; staging needs its own")
               # Same security settings as production.
-              for k in ('APPLE_BUNDLE_ID', 'APPLE_PRODUCT_ID', 'EXPIRY_LEEWAY_MINUTES', 'BILLING_GRACE_DAYS', 'MAX_INPUT_TOKENS', 'MAX_OUTPUT_TOKENS'):
+              for k in ('APPLE_BUNDLE_ID', 'APPLE_PRODUCT_ID', 'EXPIRY_LEEWAY_MINUTES', 'BILLING_GRACE_DAYS'):
                   if str(vars_.get(k)) != str(prod_vars.get(k)): errors.append(f'{where}.vars {k} must equal production ({prod_vars.get(k)}), got {vars_.get(k)}')
               for k, want in (('ALLOW_SANDBOX', '1'), ('LEGACY_CLIENTS', '0'), ('REQUIRE_SUBSCRIPTION', '1'), ('ASSN_ENABLED', '0'),
                               ('FAIL_OPEN_PER_SUBSCRIBER', '0'), ('FAIL_OPEN_PER_ISOLATE', '0')):
                   if str(vars_.get(k)) != want: errors.append(f'{where}.vars {k} must be "{want}", got "{vars_.get(k)}"')
+              for k, want in (('MAX_INPUT_TOKENS', '4000'), ('MAX_OUTPUT_TOKENS', '300')):
+                  if str(vars_.get(k)) != want: errors.append(f'{where}.vars {k} must be "{want}" for bounded staging QA')
               # Test-sized and inside the free 10,000-neuron allowance; budgets set, never the -1 defaults.
               for k in ('SANDBOX_DAILY_LIMIT', 'SANDBOX_NEURON_BUDGET'):
                   if not re.fullmatch(r'[1-9][0-9]*', str(vars_.get(k, ''))): errors.append(f'{where}.vars {k} must be a whole number above 0, got "{vars_.get(k, "")}"')

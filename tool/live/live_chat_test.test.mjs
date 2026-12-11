@@ -133,6 +133,23 @@ test('the cost estimate fits the test-day limits in docs/qa/LIVE_AI_TEST_PLAN.md
 const fakeToken = (over = {}) =>
   `eyJhbGciOiJFUzI1NiIsIng1YyI6W119.${Buffer.from(JSON.stringify({ environment: 'Sandbox', expiresDate: Date.now() + 3_600_000, ...over })).toString('base64url')}.c2lnbmF0dXJlLXZhbHVlLWZvci10ZXN0cw`;
 
+test('bounded live QA makes only a read-only probe when staging advertises old limits', async () => {
+  const methods = [];
+  const result = await runKit({
+    mode: 'live', stagingCoach: 'ava', jws: fakeToken(), confirmLive: true, write: false, log: quiet,
+    baseUrl: `https://${STAGING_WORKER}.scubamike124.workers.dev`,
+    fetchImpl: async (_url, init) => {
+      methods.push(init.method);
+      return Response.json({
+        version: 'chat-v7-cost-guard',
+        limits: { maxInputTokens: 6000, maxOutputTokens: 800, dailyNeurons: 1000, sandboxNeurons: 1000 },
+      });
+    },
+  });
+  assert.deepEqual(methods, ['GET']);
+  assert.match(result.halted, /expected token and neuron caps/);
+});
+
 test('live mode refuses to start without DW_TEST_JWS, without --confirm-live, or with a Production token', async () => {
   await assert.rejects(runKit({ mode: 'live', confirmLive: true, log: quiet }), /DW_TEST_JWS/);
   await assert.rejects(runKit({ mode: 'live', jws: fakeToken(), log: quiet }), /--confirm-live/);

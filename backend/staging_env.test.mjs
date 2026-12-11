@@ -16,7 +16,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { STAGING_NORMAL_DAILY_NEURONS, TEST_DAY_VARS } from '../tool/live/live_chat_test.mjs';
+import { STAGING_NORMAL_DAILY_NEURONS, STAGING_MAX_INPUT_TOKENS, STAGING_MAX_OUTPUT_TOKENS, TEST_DAY_VARS } from '../tool/live/live_chat_test.mjs';
 
 const TOML_PATH = fileURLToPath(new URL('./wrangler.toml', import.meta.url));
 const WORKFLOW = readFileSync(new URL('../.github/workflows/deploy-worker.yml', import.meta.url), 'utf8');
@@ -94,9 +94,11 @@ test('staging: production security settings, test-sized limits inside the free a
   assert.equal(v.REQUIRE_SUBSCRIPTION, '1');
   assert.equal(v.ANON_NEURON_BUDGET, '0');
   // The caps the live test measures are production's.
-  for (const k of ['DAILY_MESSAGE_LIMIT', 'MONTHLY_MESSAGE_LIMIT', 'SOFT_NOTICE_PERCENT', 'PER_MINUTE_LIMIT', 'MAX_CONCURRENT', 'MAX_INPUT_TOKENS', 'MAX_OUTPUT_TOKENS', 'IP_PER_MINUTE_LIMIT']) {
+  for (const k of ['DAILY_MESSAGE_LIMIT', 'MONTHLY_MESSAGE_LIMIT', 'SOFT_NOTICE_PERCENT', 'PER_MINUTE_LIMIT', 'MAX_CONCURRENT', 'IP_PER_MINUTE_LIMIT']) {
     assert.equal(v[k], prod[k], k);
   }
+  assert.equal(Number(v.MAX_INPUT_TOKENS), STAGING_MAX_INPUT_TOKENS);
+  assert.equal(Number(v.MAX_OUTPUT_TOKENS), STAGING_MAX_OUTPUT_TOKENS);
   // Test-sized limits.
   assert.equal(v.SANDBOX_DAILY_LIMIT, '40');
   assert.equal(v.SANDBOX_NEURON_BUDGET, '1000');
@@ -170,6 +172,7 @@ test('workflow check: a broken staging section fails (on staging and production 
     [broken('namespace_id = "740221"', 'namespace_id = "740219"'), /production's; staging needs its own/],
     [broken('namespace_id = "740221"', 'namespace_id = "REPLACE_ME"'), /namespace_id must be a positive integer/],
     [broken('[env.staging.ai]\nbinding = "AI"', '[env.staging.ai]\nbinding = "X"'), /binding = "AI" is missing/],
+    [broken('MAX_OUTPUT_TOKENS = "300"', 'MAX_OUTPUT_TOKENS = "800"'), /bounded staging QA/],
     [broken('DAILY_NEURON_BUDGET = "1000"', 'DAILY_NEURON_BUDGET = "0"'), /DAILY_NEURON_BUDGET must be above 0/],
     [broken('DAILY_NEURON_BUDGET = "1000"', 'DAILY_NEURON_BUDGET = "1001"'), /at most 1000/],
     [broken('DAILY_NEURON_BUDGET = "1000"', 'DAILY_NEURON_BUDGET = "TODO"'), /placeholder/],

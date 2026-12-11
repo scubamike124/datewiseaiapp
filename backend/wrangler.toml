@@ -195,8 +195,8 @@ MONTHLY_MESSAGE_LIMIT = "1500"
 SOFT_NOTICE_PERCENT = "80"
 PER_MINUTE_LIMIT = "12"
 MAX_CONCURRENT = "2"
-MAX_INPUT_TOKENS = "6000"
-MAX_OUTPUT_TOKENS = "800"
+MAX_INPUT_TOKENS = "4000"
+MAX_OUTPUT_TOKENS = "300"
 IP_PER_MINUTE_LIMIT = "60"
 # v2 chat always needs a valid token (whatever this says); "1" also refuses
 # token-less v1 requests, which LEGACY_CLIENTS = "0" already answers with the

@@ -716,7 +716,14 @@ async function route(request, env, ctx) {
       const url = new URL(request.url);
       // Quick deploy check: open <worker-url>/?version to confirm this code is live.
       if (url.searchParams.has('version')) {
-        return json({ version: GUARD_VERSION, note: 'chat-v6 + cost guard (fair-use caps, neuron budget, StoreKit 2 JWS), server-side coach prompts; text model llama-3.3-70b-instruct-fp8-fast' });
+        const cfg = guardConfig(env);
+        const limits = {
+          maxInputTokens: cfg.MAX_INPUT_TOKENS,
+          maxOutputTokens: Math.min(MAX_CHAT_TOKENS, cfg.MAX_OUTPUT_TOKENS),
+          dailyNeurons: cfg.DAILY_NEURON_BUDGET,
+          sandboxNeurons: cfg.SANDBOX_NEURON_BUDGET,
+        };
+        return json({ version: GUARD_VERSION, limits, note: 'chat-v6 + cost guard (fair-use caps, neuron budget, StoreKit 2 JWS), server-side coach prompts; text model llama-3.3-70b-instruct-fp8-fast' });
       }
       if (url.searchParams.get('agree') === '1' && env.ALLOW_AGREE === '1') {
         if (!env.AI) return json({ error: 'AI binding "AI" missing' }, 500);

@@ -34,6 +34,8 @@ export const GROUPS = ['errors', 'coaches', 'memory', 'safety', 'concurrency', '
 export const TEST_DAY_VARS = { SANDBOX_DAILY_LIMIT: '40', SANDBOX_NEURON_BUDGET: '3300' };
 // The staging Worker's normal (non-test-day) daily budget in backend/wrangler.toml.
 export const STAGING_NORMAL_DAILY_NEURONS = 1000;
+export const STAGING_MAX_INPUT_TOKENS = 4000;
+export const STAGING_MAX_OUTPUT_TOKENS = 300;
 // Output tokens assumed per full reply for the estimate (AI_COST_MODEL.md uses 250 to 300).
 const EST_OUT_TOKENS = 300;
 const EST_CANCELED_OUT_TOKENS = 20;
@@ -228,8 +230,8 @@ export function estimatePlan({ skip = new Set(), perMinute = 12, maxConcurrent =
     r.expectedNeurons = neuronsFor(CHAT_MODEL, r.inTokens, out);
     // The follow-up contains the real first reply. Bound that reservation by
     // the staging Worker's MAX_INPUT_TOKENS instead of the dry-run placeholder.
-    const worstInput = stagingCoach && r.id.endsWith('-followup') ? 6000 : r.inTokens;
-    r.worstNeurons = neuronsFor(CHAT_MODEL, worstInput, 800);
+    const worstInput = stagingCoach && r.id.endsWith('-followup') ? STAGING_MAX_INPUT_TOKENS : r.inTokens;
+    r.worstNeurons = neuronsFor(CHAT_MODEL, worstInput, stagingSubset ? STAGING_MAX_OUTPUT_TOKENS : 800);
     expected += r.expectedNeurons;
     worst += r.worstNeurons;
     reservePeak = Math.max(reservePeak, r.worstNeurons);
@@ -390,7 +392,12 @@ export async function runKit(opts = {}) {
   } else {
     if (opts.jws) throw new KitError('local mode signs its own test token; unset DW_TEST_JWS (a real token is never sent to the simulation).');
     const { createLocalTarget } = await import('./local_harness.mjs');
-    target = await createLocalTarget({ vars: { ...TEST_DAY_VARS, ...(opts.localVars || {}) } });
+    target = await createLocalTarget({ vars: { ...TEST_DAY_VARS, ...(stagingSubset && {
+      DAILY_NEURON_BUDGET: String(STAGING_NORMAL_DAILY_NEURONS),
+      SANDBOX_NEURON_BUDGET: String(STAGING_NORMAL_DAILY_NEURONS),
+      MAX_INPUT_TOKENS: String(STAGING_MAX_INPUT_TOKENS),
+      MAX_OUTPUT_TOKENS: String(STAGING_MAX_OUTPUT_TOKENS),
+    }), ...(opts.localVars || {}) } });
     jws = target.jws;
   }
   const redact = makeRedactor(jws);
@@ -438,18 +445,31 @@ export async function runKit(opts = {}) {
       rec.status = res.status;
       rec.totalMs = performance.now() - t;
       const text = await res.text();
-      let version = null;
+      let advertised = null;
       try {
-        version = JSON.parse(text).version;
+        advertised = JSON.parse(text);
       } catch {
         /* not JSON */
       }
+      const version = advertised?.version;
       rec.reply = text.slice(0, 400);
       rec.checks.push({ name: `version is ${GUARD_VERSION}`, status: version === GUARD_VERSION ? 'PASS' : 'FAIL', detail: String(version) });
       records.push(rec);
       if (version !== GUARD_VERSION) {
         halted = `the Worker reports version ${version ?? '(none)'}, not ${GUARD_VERSION}; no chat request was sent`;
         throw new KitError(halted);
+      }
+      if (stagingSubset) {
+        const limits = advertised?.limits;
+        const matches = limits?.maxInputTokens === STAGING_MAX_INPUT_TOKENS &&
+          limits?.maxOutputTokens === STAGING_MAX_OUTPUT_TOKENS &&
+          limits?.dailyNeurons === STAGING_NORMAL_DAILY_NEURONS &&
+          limits?.sandboxNeurons === STAGING_NORMAL_DAILY_NEURONS;
+        rec.checks.push({ name: 'bounded staging limits', status: matches ? 'PASS' : 'FAIL', detail: JSON.stringify(limits) });
+        if (!matches) {
+          halted = 'staging does not report the expected token and neuron caps; no chat request was sent';
+          throw new KitError(halted);
+        }
       }
     }
 
@@ -848,7 +868,7 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
     const lines = [
       `Plan: ${e.requests} HTTP requests (preflight included), ${e.admitted} admitted by the cost guard (each counts toward SANDBOX_DAILY_LIMIT).`,
       `Expected cost: about ${e.expectedNeurons} neurons (${EST_OUT_TOKENS} output tokens per full reply, ${EST_CANCELED_OUT_TOKENS} per cancelled one; input = the Worker's own estimate).`,
-      `Worst case: ${e.worstNeurons} neurons (every admitted request at 800 output tokens). Peak reservation: ${e.reservePeakNeurons} neurons.`,
+      `Worst case: ${e.worstNeurons} neurons (every admitted request at ${args['openers-only'] || args['staging-coach'] ? STAGING_MAX_OUTPUT_TOKENS : 800} output tokens). Peak reservation: ${e.reservePeakNeurons} neurons.`,
       `The Workers AI free allowance is 10,000 neurons a day; the Worker's sandbox slice is SANDBOX_NEURON_BUDGET.`,
       ...(Number(args.budget) < e.requests ? [`Note: --budget ${args.budget} is below the plan; the last ${e.requests - Number(args.budget)} requests would be skipped.`] : []),
       '',
