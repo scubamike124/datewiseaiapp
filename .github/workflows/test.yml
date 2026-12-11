@@ -47,6 +47,9 @@ jobs:
               grep -F '[E]' "$log" | head -40 || true
               echo '```'
             } >> "$GITHUB_STEP_SUMMARY"
+            grep -F '[E]' "$log" | head -20 | while IFS= read -r failure; do
+              printf '::error title=Flutter test::%s\n' "${failure//%/%25}"
+            done || true
           fi
       # The same web build deploy.yml publishes from main (no dart-defines), so a
       # web compile error shows up on the PR instead of on main.

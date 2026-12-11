@@ -211,8 +211,8 @@ Matches `ios/Runner/PrivacyInfo.xcprivacy`. App Store Connect › App Privacy.
 | User Content › Photos or Videos (one photo the user selects and explicitly sends to Cloudflare Workers AI, processed for feedback) | Confirm classification before submission | Review which identifiers accompany the upload | No tracking in the app | App Functionality |
 | Everything else (Contact Info, Health, Financial Info, Location, Sensitive Info, Contacts, Browsing/Search History, Identifiers, other Usage Data, Diagnostics, Audio Data, Other) | No | | | |
 
-The chat-only label is **Data Not Linked to You** for User Content, Purchases,
-and Usage Data. Confirm the final label for the photo-enabled build separately.
+The three confirmed types in the manifest are **Data Not Linked to You**: User Content, Purchases, Usage
+Data. Confirm the Photos or Videos classification before submitting the photo-enabled build.
 
 - The photo screen sends a re-encoded image after explicit consent and keeps the
   result on the open screen. The request also carries the StoreKit entitlement.
