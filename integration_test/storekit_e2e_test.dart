@@ -71,6 +71,7 @@ void main() {
     expect(app.store, isA<AppStoreService>(), reason: 'the real StoreKit store, not FakeStoreService');
     expect(InAppPurchaseStoreKitPlatform.isStoreKit2Enabled, isTrue);
     await _until(t, () => app.store.canPurchase, 'product loaded');
+    await _waitForEmptyStoreKit(t, app);
     expect(app.store.storePrice, r'$19.99');
     expect(app.store.isEntitled, isFalse);
     expect(find.byKey(const ValueKey('paywall')), findsOneWidget);
@@ -397,6 +398,11 @@ Future<_App> _launch(WidgetTester t, {bool wipeData = false}) async {
 Future<void> _subscribe(WidgetTester t, _App app) async {
   await _until(t, () => app.store.canPurchase && app.store.storePrice != null, 'Subscribe enabled');
   await _settle(t);
+  await _waitForEmptyStoreKit(t, app);
+  await _tap(t, const ValueKey('paywall-subscribe'));
+}
+
+Future<void> _waitForEmptyStoreKit(WidgetTester t, _App app) async {
   // StoreKit Test can replay the warm-up transaction after clearTransactions.
   // Wait for the native entitlement to clear, then reconcile the cold-start
   // store's snapshot before attempting to tap the actual paywall button.
@@ -408,7 +414,6 @@ Future<void> _subscribe(WidgetTester t, _App app) async {
     return !app.store.isEntitled &&
         find.byKey(const ValueKey('paywall-subscribe')).evaluate().isNotEmpty;
   }, 'empty StoreKit session and Subscribe visible');
-  await _tap(t, const ValueKey('paywall-subscribe'));
 }
 
 Future<void> _tap(WidgetTester t, Key key) async {
