@@ -95,7 +95,8 @@ env:
 jobs:
   unsigned:
     name: Unsigned release build (no codesign)
-    runs-on: macos-latest
+    # Standard Intel runner for required PR checks when the arm64 pool is saturated.
+    runs-on: ${{ github.event_name == 'pull_request' && 'macos-26-intel' || 'macos-latest' }}
     timeout-minutes: 45
     steps:
       - name: upload_testflight needs signed_build

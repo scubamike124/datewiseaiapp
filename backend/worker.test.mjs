@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import worker from './worker.js';
+import worker, { SUBSCRIBER_PHOTO_NEURONS } from './worker.js';
 import { _setTrustedRootsForTests } from './cost_guard.js';
 import { fakeDoNamespace, makePki, txPayload } from './test/helpers.mjs';
 
@@ -128,6 +128,58 @@ test('single photo: vision model first, then the text model in JSON mode, read f
   assert.equal(body.overallScore, 7);
   assert.equal(body.verdict, 'KEEP');
   assert.deepEqual(f.calls.map((c) => c.model), [VISION_MODEL, TEXT_MODEL]);
+});
+
+test('subscriber photo reuses vision with legacy clients disabled', async () => {
+  const f = fakeEnv(() => ({ response: 'Una foto con luz suave.' }));
+  Object.assign(f.env, { LEGACY_CLIENTS: '0', REQUIRE_SUBSCRIPTION: '1' });
+  const request = (token, payload = { imageBase64: PNG_BASE64, language: 'es' }) =>
+    new Request('https://example.workers.dev/photo', {
+      method: 'POST',
+      headers: token ? { 'X-DateWise-Entitlement': token } : {},
+      body: JSON.stringify(payload),
+    });
+  const unauthenticated = await worker.fetch(request(null), f.env);
+  assert.equal(unauthenticated.status, 403);
+  assert.equal((await unauthenticated.json()).code, 'SUBSCRIPTION_REQUIRED');
+  assert.equal((await worker.fetch(request('invalid'), f.env)).status, 403);
+  assert.equal((await worker.fetch(request(JWS, { images: [PNG_BASE64] }), f.env)).status, 400);
+  const depleted = fakeEnv(() => assert.fail('AI ran after the budget was exhausted'));
+  Object.assign(depleted.env, { LEGACY_CLIENTS: '0', DAILY_NEURON_BUDGET: '1' });
+  const stopped = await worker.fetch(request(JWS), depleted.env);
+  assert.equal(stopped.status, 503);
+  assert.equal((await stopped.json()).code, 'SERVICE_BUDGET_EXHAUSTED');
+  const oversized = Buffer.from(PNG_BASE64, 'base64');
+  oversized.writeUInt32BE(769, 16);
+  assert.equal((await worker.fetch(request(JWS, { imageBase64: oversized.toString('base64') }), f.env)).status, 400);
+  assert.equal(f.calls.length, 0);
+
+  const response = await worker.fetch(request(JWS), f.env);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), {
+    headline: 'Comentarios sobre tu foto', tips: ['Una foto con luz suave.'],
+  });
+  assert.deepEqual(f.calls.map(call => call.model), [VISION_MODEL]);
+  assert.match(f.calls[0].input.prompt, /headline and tips in Spanish/);
+
+  const failed = fakeEnv(() => { throw new Error("5016: prompt 'agree'"); });
+  const budget = String(SUBSCRIBER_PHOTO_NEURONS);
+  Object.assign(failed.env, { LEGACY_CLIENTS: '0', DAILY_NEURON_BUDGET: budget, SANDBOX_NEURON_BUDGET: budget });
+  assert.equal((await worker.fetch(request(JWS), failed.env)).status, 502);
+  assert.equal((await worker.fetch(request(JWS), failed.env)).status, 503);
+  assert.equal(failed.calls.length, 1);
+});
+
+test('bounded staging chat fails on a license error without calling AI again', async () => {
+  const f = fakeEnv(() => { throw new Error("5016: prompt 'agree'"); });
+  f.env.BOUNDED_STAGING_QA = '1';
+  const body = { coachId: 'ava', messages: [{ role: 'user', content: 'Hello' }] };
+  const settled = [];
+  const res = await worker.fetch(post(body), f.env, { waitUntil: task => settled.push(task) });
+  await Promise.all(settled);
+  assert.equal(res.status, 502);
+  assert.equal(f.calls.length, 1);
+  assert.equal(f.calls[0].input.stream, true);
 });
 
 test('single photo: when JSON mode fails, the plain-text fallback on the same text model still parses', async () => {

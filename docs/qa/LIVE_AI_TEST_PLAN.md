@@ -1,6 +1,14 @@
 # Live AI test plan (chat-v7, four coaches, English and Spanish)
 
-**Status: ready to run, BLOCKED until the staging Worker is deployed** (section 1, owner steps). The live run targets the
+**Status: PAUSED (owner, 2026-11-29).** The Cloudflare account is on Workers Paid and its free 10,000 Workers AI
+neurons a day are one pool shared by every Worker and by Amber, so the owner split it: production 4,000, staging 1,000,
+Amber 4,000, 1,000 margin. The full plan below needs about 3,300 neurons in one UTC day, more than staging's normal
+1,000. Run it only on a day the owner approves a one-day swap: staging raised to `DAILY_NEURON_BUDGET` 3300 and
+`SANDBOX_NEURON_BUDGET` 3300 for that day, Amber's `AMBER_CF_DAILY_NEURONS` lowered by the same 2,300 (to 1,700), and
+both set back the next day, so the total stays at or under 9,000. The kit refuses live mode without
+`--test-day-approved`. The test-day values in the table and sections below are that swap's values.
+
+Also **blocked until the staging Worker is deployed** (section 1, owner steps). The live run targets the
 isolated **staging Worker** `datewise-coach-staging` (`[env.staging]` in `backend/wrangler.toml`), **never production**:
 no production variable is changed and there is nothing to restore. Production runs chat-v5 (it answers v2 requests with 502).
 The kit checks the deployed version first and stops before any chat request when it is not `chat-v7-cost-guard`, and it
@@ -124,7 +132,7 @@ node tool/live/live_chat_test.mjs --dry-run
 Then the live run against the **staging** Worker (Node 22, from the repository root):
 
 ```bash
-node tool/live/live_chat_test.mjs --mode live --confirm-live \
+node tool/live/live_chat_test.mjs --mode live --confirm-live --test-day-approved \
   --base-url https://datewise-coach-staging.<subdomain>.workers.dev --budget 40
 ```
 
@@ -211,3 +219,27 @@ signed in to the account (`npx wrangler@4.158.0 login`, or a `CLOUDFLARE_API_TOK
 shell). Wrangler asks for confirmation; check that the name it prints is `datewise-coach-staging`. Deleting it removes its Durable Object data (the staging counters) and its
 staging-only salt; production is not affected. The Cloudflare dashboard (Workers → `datewise-coach-staging` → Settings →
 Delete) does the same. The staging Worker can be deployed again any time with the workflow (section 1, step 2).
+
+### Four-coach check within normal staging quota
+
+Run `node tool/live/live_chat_test.mjs --openers-only --dry-run` to estimate
+one opener per coach. The current plan reserves at most 438 neurons in total
+for Ava, Ethan, Sofía and Diego. This leaves Amber's allocation untouched.
+
+After confirming the deployed DateWise staging Worker enforces the normal
+1,000-neuron daily cap and checking remaining usage, provide an existing
+StoreKit Sandbox entitlement through `DW_TEST_JWS` and run
+`node tool/live/live_chat_test.mjs --mode live --base-url https://datewise-coach-staging.scubamike124.workers.dev --openers-only --confirm-live`.
+The photo Worker reserves up to 58 neurons for one review. Verify sufficient
+remaining quota for the photo test or use a separate staging allowance day.
+
+For a text-only personalization check, use `--staging-coach ava` in place of
+`--openers-only` (also accepts `ethan`, `sofia`, and `diego`). This runs one
+opener and one follow-up that includes the first response. The dry run bounds
+the follow-up using the staging input cap. The bounded preflight requires
+4,000 input tokens, 300 output tokens, and 1,000 daily neurons for staging and
+Sandbox. One coach pair reserves at most 281 neurons. After verifying available
+headroom, run three coach pairs within one allowance day (up to 843 neurons)
+and the last pair with one photo review on another day (up to 339 neurons).
+Use iPhone evidence for voice and lip synchronization in place of duplicate
+text tests when device access is available.
