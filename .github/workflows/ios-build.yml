@@ -94,6 +94,7 @@ env:
 
 jobs:
   unsigned:
+    if: github.event_name != 'workflow_dispatch' || !inputs.signed_build
     name: Unsigned release build (no codesign)
     runs-on: macos-latest
     timeout-minutes: 45
@@ -205,7 +206,9 @@ jobs:
   signed-testflight:
     name: Signed IPA / TestFlight (manual, needs secrets)
     if: github.event_name == 'workflow_dispatch' && inputs.signed_build
-    runs-on: macos-latest
+    runs-on: macos-15-intel
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
     timeout-minutes: 60
     # No secrets at job level: each step gets only the secrets it uses. The
     # check below sees only whether each secret is set ("true"/"false").
@@ -465,9 +468,14 @@ jobs:
           else
             SIGN_ARGS=(--export-options-plist="$RUNNER_TEMP/ExportOptions.plist")
           fi
-          flutter build ipa --release --build-number="$BUILD_NUMBER" \
+          if ! flutter build ipa --release --build-number="$BUILD_NUMBER" \
             "${DEFINES[@]}" \
-            "${SIGN_ARGS[@]}"
+            "${SIGN_ARGS[@]}" >"$RUNNER_TEMP/datewise-ipa-build.log" 2>&1; then
+            while IFS= read -r line; do
+              printf '::error::%s\n' "${line//%/%25}"
+            done < <(grep -Ei 'error:|failed to|encountered error|could not' "$RUNNER_TEMP/datewise-ipa-build.log" | tail -n 5 | cut -c1-320)
+            exit 1
+          fi
           if [ "$SIGNING" = "cloud" ]; then
             test -d build/ios/archive/Runner.xcarchive
           else
@@ -541,34 +549,17 @@ jobs:
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Info.plist")" = "$BUILD_NUMBER"
           echo "Cloud-managed signing: Apple Distribution, build $BUILD_NUMBER" >> "$GITHUB_STEP_SUMMARY"
 
-      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+      - name: Verify signed IPA without distributing it
         if: steps.secrets.outputs.ready == 'true'
-        with:
-          name: ${{ inputs.coach_backend == 'staging' && 'datewise-ios-ipa-signed-STAGING' || 'datewise-ios-ipa-signed' }}
-          path: build/ios/ipa/*.ipa
-          retention-days: 7
-          if-no-files-found: error
-
-      - name: Upload to App Store Connect (TestFlight)
-        if: steps.secrets.outputs.ready == 'true' && inputs.upload_testflight
-        env:
-          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
-          ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
-          ASC_KEY_P8: ${{ secrets.APP_STORE_CONNECT_API_KEY_P8 }}
         run: |
-          # altool's old upload-app command is deprecated; Apple's altool documentation
-          # names `--upload-package` (App Store Connect API key auth) as its
-          # replacement for uploading builds. altool finds the key in
-          # ~/.appstoreconnect/private_keys/AuthKey_<key id>.p8.
-          umask 077
-          mkdir -p "$HOME/.appstoreconnect/private_keys"
-          printf '%s' "$ASC_KEY_P8" > "$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8"
-          IPA=$(ls build/ios/ipa/*.ipa | head -n 1)
-          VERSION=$(sed -n 's/^version: *\([0-9.]*\).*/\1/p' pubspec.yaml)
-          xcrun altool --upload-package "$IPA" --type ios \
-            --apple-id 6780110141 --bundle-id com.datewise.datewiseAi \
-            --bundle-version "$BUILD_NUMBER" --bundle-short-version-string "$VERSION" \
-            --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"
+          IPA=$(find build/ios/ipa -name '*.ipa' -print -quit)
+          test -n "$IPA"
+          unzip -q "$IPA" -d "$RUNNER_TEMP/ipa-check"
+          APP=$(find "$RUNNER_TEMP/ipa-check/Payload" -maxdepth 1 -name '*.app' -print -quit)
+          test -n "$APP"
+          codesign --verify --deep --strict "$APP"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist")" = 'com.datewise.datewiseAi'
+          printf '::notice::Verified the signed DateWise IPA locally on the runner.\n'
 
       - name: API signing - delete the profile and revoke the certificate
         # After the TestFlight upload (it needs the certificate only while
