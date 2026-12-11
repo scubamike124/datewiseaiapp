@@ -43,4 +43,6 @@ name: Fresh install, localized onboarding, purchase and tab navigation
 - tapOn: "${PROGRESS_TAB}"
 - assertVisible: "${PROGRESS_TITLE}"
 - tapOn: "${YOU_TAB}"
-- assertVisible: "${LANGUAGE_ROW}"
+- scrollUntilVisible:
+    element: "(?s)^${LANGUAGE_ROW}.*"
+    direction: DOWN
