@@ -1,4 +1,4 @@
-name: Summarize DateWise simulator evidence
+name: Read DateWise StoreKit test progress
 on:
   workflow_dispatch:
 permissions:
@@ -11,16 +11,10 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
-      - name: Summarize the completed simulator runs
+      - name: Read recent StoreKit test progress
         shell: bash
         run: |
-          repo=scubamike124/datewiseaiapp
-          gh run download 48817598222 -R "$repo" -n storekit-e2e-results -D "$RUNNER_TEMP/storekit"
-          log=$(find "$RUNNER_TEMP/storekit" -name storekit-e2e.log -print -quit)
+          gh api repos/scubamike124/datewiseaiapp/actions/jobs/150106830381/logs > "$RUNNER_TEMP/storekit.log"
           while IFS= read -r row; do printf '::notice::%s\n' "${row//%/%25}"; done < <(
-            grep -E 'error:|\[storekit-e2e\]|Executed [0-9]+ test|\*\* TEST' "$log" | tail -n 8 | cut -c1-500
+            grep -E 'error:|\[storekit-e2e\]|Test Case .*StoreKitE2ETests|Executed [0-9]+ test|\*\* TEST|Xcode 26\.' "$RUNNER_TEMP/storekit.log" | tail -n 8 | cut -c1-500
           )
-          gh run download 48814544107 -R "$repo" -n ios-sim-release-e2e -D "$RUNNER_TEMP/release"
-          summary=$(find "$RUNNER_TEMP/release" -name summary.json -print -quit)
-          outcome=$(jq -c '[.. | objects | .result? // empty] | group_by(.) | map({result: .[0], count: length})' "$summary")
-          printf '::notice::Release simulator scenario results: %s\n' "$outcome"
