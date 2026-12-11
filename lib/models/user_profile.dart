@@ -27,9 +27,8 @@ T? _enumOrNull<T extends Enum>(List<T> values, Object? name) {
 }
 
 /// Keys the v1 app (1.0.x) stored in `dw_profile`: age, gender, city, who
-/// the user is interested in, dating goal and dating app. v2 never reads,
-/// sends or keeps them; [StorageService.loadProfile] removes them from
-/// storage on the first launch after the update.
+/// the user is interested in, dating goal and dating app. Storage retains them
+/// for compatibility. The coaching profile uses only the v2 fields.
 const legacyProfileKeys = ['gender', 'age', 'interestedIn', 'goal', 'app', 'city'];
 
 /// The v2 profile: only the coaching goals and the language (plus the Coach

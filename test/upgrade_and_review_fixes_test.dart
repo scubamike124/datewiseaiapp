@@ -235,19 +235,15 @@ Future<(AppState, StorageService, AIService)> _make(Map<String, Object> prefs, {
 
 void main() {
   group('upgrading from v1: legacy profile fields', () {
-    test('are purged from dw_profile on first load and never reach prompts or requests', () async {
+    test('stay on the device and never reach prompts or requests', () async {
       final prefs = {...v1Prefs(), 'dw_memory_on': true, 'dw_memory_text': 'I get nervous on first dates'};
       final (state, _, _) = await _make(prefs);
       final stored = await SharedPreferences.getInstance();
 
-      // Nothing v2 was left in the v1 profile, so it is removed entirely.
-      final raw = stored.getString('dw_profile');
-      for (final k in legacyProfileKeys) {
-        expect(raw == null || !(jsonDecode(raw) as Map).containsKey(k), isTrue, reason: k);
-      }
-      expect(raw, isNull);
-      expect(stored.getString('dw_analysis_cache'), isNull, reason: 'v1 photo caches are deleted');
-      expect(stored.getString('dw_batch_cache'), isNull);
+      expect(stored.getString('dw_profile'), prefs['dw_profile']);
+      final legacy = jsonDecode(stored.getString('dw_profile')!) as Map;
+      expect(stored.getString('dw_analysis_cache'), prefs['dw_analysis_cache']);
+      expect(stored.getString('dw_batch_cache'), prefs['dw_batch_cache']);
 
       // The request the app would send: system prompt + profile JSON.
       final backend = BackendAIService(endpoint: 'https://coach.example.com');
@@ -260,11 +256,14 @@ void main() {
       }
       expect(prompt, contains('I get nervous on first dates'), reason: 'memory is sent while ON');
 
-      // After the v2 onboarding, the stored profile holds only v2 fields.
       await state.completeOnboarding(
           goals: [CoachingGoal.dates], language: CoachLanguage.en, coachId: 'ava', adultConfirmed: true);
       final after = jsonDecode(stored.getString('dw_profile')!) as Map<String, dynamic>;
-      expect(after.keys.toSet(), {'goals', 'language'});
+      for (final key in legacyProfileKeys) {
+        expect(after[key], legacy[key], reason: key);
+      }
+      expect(after['goals'], ['dates']);
+      expect(after['language'], 'en');
       final payload = backend.buildPayload(history, AppState.aiTier, state.profileForCoach, state.selectedCoach);
       // Plus the crisis-line region (US, CA, MX or ES) when the device has one (compliance F1).
       expect((payload['profile'] as Map).keys.toSet().difference({'country'}), {'goals', 'language', 'memory'});
@@ -338,13 +337,14 @@ void main() {
   });
 
   group('v1 photo messages', () {
-    test('photo data is dropped from storage; the turn is kept as a placeholder for the model', () async {
-      final (state, _, _) = await _make({...v1Prefs(), 'dw_profile': '{"goals":["profile"],"language":"en"}'});
+    test('photos and critiques survive a save while requests use text placeholders', () async {
+      final (state, storage, _) = await _make({...v1Prefs(), 'dw_profile': '{"goals":["profile"],"language":"en"}'});
       final stored = await SharedPreferences.getInstance();
+      await storage.saveThreads(state.threads);
       final raw = stored.getString('dw_threads')!;
-      expect(raw, isNot(contains('imageBase64')));
-      expect(raw, isNot(contains('QUFBQUFBQUE=')));
-      expect(raw, isNot(contains('"analysis"')));
+      expect(raw, contains('imageBase64'));
+      expect(raw, contains('QUFBQUFBQUE='));
+      expect(raw, contains('"analysis"'));
       // The v1 thread ends on the user's message: it reloads with an
       // interrupted reply ("Try again"), which is never sent as history.
       final msgs = state.threads.single.messages;
@@ -356,6 +356,10 @@ void main() {
           .map((m) => m['content'])
           .toList();
       expect(sent, ['[shared a photo for review]', '[gave a photo critique]', 'Thanks, what about my bio?']);
+      await storage.clearConversations();
+      expect(stored.getString('dw_threads'), isNull);
+      expect(stored.getString('dw_analysis_cache'), isNull);
+      expect(stored.getString('dw_batch_cache'), isNull);
     });
 
     testWidgets('photo-only bubbles show a short note instead of an empty bubble', (tester) async {
