@@ -1,23 +1,19 @@
-name: Summarize DateWise simulator evidence
+name: Read DateWise photo analyzer diagnostics
 on:
   workflow_dispatch:
 permissions:
   actions: read
   contents: read
 jobs:
-  evidence:
+  diagnostics:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
-      - name: Summarize the completed simulator runs
-        shell: bash
+      - name: Read focused analyzer errors
         run: |
-          repo=scubamike124/datewiseaiapp
-          gh run download 48826603085 -R "$repo" -n storekit-e2e-results -D "$RUNNER_TEMP/storekit"
-          log=$(find "$RUNNER_TEMP/storekit" -name storekit-e2e.log -print -quit)
-          printf '::notice::StoreKit scenarios passed: %s\n' "$(grep -cF '[storekit-e2e] PASS:' "$log" || true)"
+          gh api repos/scubamike124/datewiseaiapp/actions/jobs/150175436243/logs > "$RUNNER_TEMP/analyzer.log"
           while IFS= read -r row; do printf '::notice::%s\n' "${row//%/%25}"; done < <(
-            grep -Ei '\[storekit-e2e\].*(FAIL|error)|failed -|Exception:|Timed out waiting|Expected:|Actual:' "$log" | cut -c1-450 | head -n 8
+            grep -Ei 'error •|error -' "$RUNNER_TEMP/analyzer.log" | tail -n 9 | cut -c1-450
           )
