@@ -357,17 +357,21 @@ void main() {
     const channel = MethodChannel('flutter_tts');
     late List<String> spoken;
     late List<Duration> pauses;
+    late List<String> selectedLocales;
     final voices = [
-      {'name': 'Ava', 'locale': 'en-US', 'gender': 'female', 'quality': 'enhanced', 'identifier': 'com.apple.voice.enhanced.en-US.Ava'},
+      v('Ava', 'en-US', gender: 'female', quality: 'enhanced'),
+      v('Paulina', 'es-MX', gender: 'female', quality: 'enhanced'),
     ];
 
     setUp(() {
       spoken = [];
       pauses = [];
+      selectedLocales = [];
       DeviceVoiceService.useAudioPath = false;
       DeviceVoiceService.pauseFor = (d) async => pauses.add(d);
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
         if (call.method == 'speak') spoken.add('${call.arguments}');
+        if (call.method == 'setVoice') selectedLocales.add(call.arguments['locale'] as String);
         return 1;
       });
     });
@@ -399,6 +403,19 @@ void main() {
       await native('speak.onComplete');
       expect(s.speaking.value, isFalse);
       expect(pauses, [SpeechText.sentencePause, SpeechText.sentencePause]);
+    });
+
+
+    test('a Spanish draft and English coaching note use the appropriate voices', () async {
+      final s = DeviceVoiceService.forTesting(FlutterTts(), voices);
+      await s.speak('¿Te gustaría tomar un café conmigo?\n\nThis makes your invitation clear.', Coaches.ava);
+      expect(selectedLocales, ['es-MX']);
+      expect(spoken, ['¿Te gustaría tomar un café conmigo?']);
+      await native('speak.onComplete');
+      expect(selectedLocales, ['es-MX', 'en-US']);
+      expect(spoken.last, 'This makes your invitation clear.');
+      expect(pauses, [SpeechText.paragraphPause]);
+      await native('speak.onComplete');
     });
 
     test('stop() during a reply stops the sequence', () async {

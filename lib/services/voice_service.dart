@@ -521,6 +521,21 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
         best(conversational);
   }
 
+  Future<Map<String, String>?> _selectVoice(Coach coach, CoachLanguage language, int gen) async {
+    final voice = _voiceFor(coach, language);
+    if (voice != null && voice['name'] != null && voice['locale'] != null) {
+      final selected = await _tts.setVoice({
+        'name': voice['name']!,
+        'locale': voice['locale']!,
+        if (voice['identifier'] != null) 'identifier': voice['identifier']!,
+      });
+      if (gen != _generation) return null;
+      if (selected != 0 && selected != false) return voice;
+    }
+    await _tts.setLanguage(language.locale);
+    return null;
+  }
+
   @override
   Future<void> speak(String text, Coach coach) async {
     final stripped = SpeechText.stripMarkup(text);
@@ -530,44 +545,44 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
     await _stopEngines();
     if (!_audioPathOn) await _prepareAudioSession();
     if (gen != _generation) return;
-    // Coaches answer in the user's language, so the voice follows the
-    // language of the text, not the coach's default.
-    final language = ReplyLanguage.detect(stripped, fallback: coach.language);
-    final clean = SpeechText.normalize(stripped, language);
+    final replyLanguage = ReplyLanguage.detect(stripped, fallback: coach.language);
+    final clean = stripped.split(RegExp(r'\n\s*\n')).map((paragraph) {
+      final language = ReplyLanguage.detect(paragraph, fallback: replyLanguage);
+      return SpeechText.normalize(paragraph, language);
+    }).join('\n\n');
     final chunks = SpeechText.chunks(clean);
     if (chunks.isEmpty) return;
-    var voice = _voiceFor(coach, language);
-    if (voice != null && voice['name'] != null && voice['locale'] != null) {
-      final selected = await _tts.setVoice({
-        'name': voice['name']!,
-        'locale': voice['locale']!,
-        if (voice['identifier'] != null) 'identifier': voice['identifier']!,
-      });
-      if (gen != _generation) return;
-      if (selected == 0 || selected == false) voice = null;
-    }
-    if (voice == null) await _tts.setLanguage(language.locale);
-    // The coach's own pitch and rate, whichever language they speak.
+    final language = ReplyLanguage.detect(chunks.first.text, fallback: replyLanguage);
+    final voice = await _selectVoice(coach, language, gen);
+    if (gen != _generation) return;
     final profile = CoachVoiceProfile.of(coach);
     await _tts.setPitch(profile.pitch);
     await _tts.setSpeechRate(profile.rate);
     if (gen != _generation) return;
-    // The first sentence starts now; the rest follow with a pause between.
-    // The Kokoro voice follows the language of the text, like the device voice does.
-    final kokoroVoice = CoachVoiceProfile.forLanguage(coach, language).kokoroVoice;
-    await _speakChunk(gen, chunks, 0, voice, language, profile, kokoroVoice);
-    if (chunks.length > 1) unawaited(_continueChunks(gen, chunks, voice, language, profile, kokoroVoice));
+    await _speakChunk(gen, chunks, 0, voice, language, profile, CoachVoiceProfile.forLanguage(coach, language).kokoroVoice);
+    if (chunks.length > 1) {
+      unawaited(_continueChunks(gen, chunks, coach, profile, voice, language));
+    }
   }
 
-  Future<void> _continueChunks(int gen, List<SpeechChunk> chunks, Map<String, String>? voice, CoachLanguage language,
-      CoachVoiceProfile profile, String kokoroVoice) async {
+  Future<void> _continueChunks(int gen, List<SpeechChunk> chunks, Coach coach, CoachVoiceProfile profile,
+      Map<String, String>? voice, CoachLanguage language) async {
+    var currentVoice = voice;
+    var currentLanguage = language;
     for (var i = 0; i < chunks.length - 1; i++) {
       final completer = _chunkDone;
       final ok = completer == null ? false : await completer.future;
       if (!ok || gen != _generation) return;
       await pauseFor(chunks[i].pause);
       if (gen != _generation) return;
-      await _speakChunk(gen, chunks, i + 1, voice, language, profile, kokoroVoice);
+      final nextLanguage = ReplyLanguage.detect(chunks[i + 1].text, fallback: currentLanguage);
+      if (nextLanguage != currentLanguage) {
+        currentVoice = await _selectVoice(coach, nextLanguage, gen);
+        if (gen != _generation) return;
+        currentLanguage = nextLanguage;
+      }
+      await _speakChunk(gen, chunks, i + 1, currentVoice, currentLanguage, profile,
+          CoachVoiceProfile.forLanguage(coach, currentLanguage).kokoroVoice);
     }
   }
 
