@@ -26,7 +26,6 @@ jobs:
         run: |
           result=0
           "$RUNNER_TEMP/datewise-asc/bin/python" tool/asc/subscription_check.py > "$RUNNER_TEMP/datewise-asc-report" || result=$?
-          while IFS= read -r line; do
-            printf '::notice::%s\n' "${line//%/%25}"
-          done < "$RUNNER_TEMP/datewise-asc-report"
+          report=$(jq -c -s '.[0]' "$RUNNER_TEMP/datewise-asc-report")
+          printf '::notice::%s\n' "${report//%/%25}"
           exit "$result"
