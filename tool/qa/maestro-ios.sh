@@ -22,9 +22,34 @@ run_flow() {
   local locale="$1"
   shift
   mkdir -p "$out/$locale"
-  MAESTRO_CLI_NO_ANALYTICS=true maestro --device "$sim" test \
+  if ! MAESTRO_CLI_NO_ANALYTICS=true maestro --device "$sim" test \
     --format junit --output "$out/$locale/junit.xml" \
-    --test-output-dir "$out/$locale" "$@" .maestro/ios-navigation.yaml
+    --test-output-dir "$out/$locale" "$@" .maestro/ios-navigation.yaml 2>&1 \
+    | tee "$out/$locale/maestro.log"; then
+    if [[ ${GITHUB_ACTIONS:-} == true ]]; then
+      python3 - "$out/$locale" <<'PYTHON'
+import pathlib
+import re
+import sys
+import xml.etree.ElementTree as ET
+
+result = pathlib.Path(sys.argv[1])
+report = result / "junit.xml"
+errors = []
+if report.exists():
+    for case in ET.parse(report).iter("testcase"):
+        for failure in case.findall("failure") + case.findall("error"):
+            errors.append(f"{case.get('name')}: {failure.get('message') or failure.text or 'Failed'}")
+if not errors:
+    output = (result / "maestro.log").read_text(errors="replace")
+    errors.append(re.sub(r"\x1b\[[0-9;]*m", "", output)[-900:])
+for error in errors:
+    escaped = error[:1200].replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+    print(f"::error title=Maestro ({result.name})::{escaped}")
+PYTHON
+    fi
+    return 1
+  fi
 }
 
 run_flow en \

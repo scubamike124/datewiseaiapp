@@ -20,6 +20,10 @@ on:
         description: Run the bilingual Maestro navigation suite after the Flutter scenarios
         type: boolean
         default: true
+      maestro_only:
+        description: Rerun only Maestro, without repeating the voice and avatar suite
+        type: boolean
+        default: false
   push:
     branches:
       - claude/ios-sim-e2e
@@ -28,7 +32,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ios-sim-release-e2e-${{ github.ref }}
+  group: ios-sim-release-e2e-${{ github.ref }}-${{ inputs.maestro_only }}
   cancel-in-progress: true
 
 env:
@@ -82,6 +86,7 @@ jobs:
           xcrun simctl bootstatus "$UDID" -b
 
       - name: flutter test integration_test/release_e2e_test.dart
+        if: ${{ !inputs.maestro_only }}
         run: |
           set -o pipefail
           OUT="$PWD/build/release-e2e"
@@ -128,7 +133,7 @@ jobs:
           exit 1
 
       - name: Collect evidence from the app's container
-        if: always()
+        if: always() && !inputs.maestro_only
         run: |
           OUT="$PWD/build/release-e2e"
           mkdir -p "$OUT/app-tmp"
@@ -137,7 +142,7 @@ jobs:
           ls -la "$OUT" "$OUT/app-tmp" | head -100
 
       - name: Scenario summary
-        if: always()
+        if: always() && !inputs.maestro_only
         run: |
           S=build/release-e2e/summary.json
           [ -f "$S" ] || S=build/release-e2e/app-tmp/summary.json
@@ -173,7 +178,7 @@ jobs:
           if-no-files-found: ignore
 
       - name: Install pinned Maestro
-        if: inputs.maestro
+        if: inputs.maestro || inputs.maestro_only
         run: |
           archive="$RUNNER_TEMP/maestro.zip"
           curl --fail --silent --show-error --location --proto '=https' \
@@ -184,13 +189,13 @@ jobs:
           echo "$RUNNER_TEMP/maestro/bin" >> "$GITHUB_PATH"
 
       - name: Maestro onboarding and navigation (English and Spanish)
-        if: inputs.maestro
+        if: inputs.maestro || inputs.maestro_only
         env:
           SIM_ID: ${{ steps.sim.outputs.udid }}
         run: tool/qa/maestro-ios.sh "$SIM_ID"
 
       - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
-        if: always() && inputs.maestro
+        if: always() && (inputs.maestro || inputs.maestro_only)
         with:
           name: ios-maestro
           path: build/maestro-ios
