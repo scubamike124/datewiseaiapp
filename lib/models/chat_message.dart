@@ -39,10 +39,12 @@ class ChatMessage {
   String text;
   final DateTime createdAt;
 
-  /// The message was a photo (or a photo critique) saved by v1. v2 does not
-  /// keep photos: the image data is dropped on load and the bubble shows a
-  /// short "no longer available" note when there is no text.
+  /// The message was a photo or a photo critique saved by v1.
   final bool hadPhoto;
+
+  // Round-trip existing photo data locally. Coach requests build their own
+  // text-only history and never serialize these fields.
+  final Map<String, dynamic> _legacyPhoto = {};
 
   /// True while the coach reply is still streaming in.
   bool isStreaming;
@@ -77,6 +79,7 @@ class ChatMessage {
   Map<String, dynamic> toJson() {
     final saved = isStreaming && status == MessageStatus.ok ? MessageStatus.interrupted : status;
     return {
+      ..._legacyPhoto,
       'id': id,
       'role': role.name,
       'text': text,
@@ -97,8 +100,6 @@ class ChatMessage {
         ),
         text: json['text'] as String? ?? '',
         createdAt: DateTime.tryParse(json['createdAt'] as String? ?? '') ?? DateTime(2026),
-        // v1 stored photos and photo critiques in the message; only the
-        // fact that there was one is kept.
         hadPhoto: json['hadPhoto'] == true ||
             json['imageBase64'] != null ||
             (json['imageBase64s'] is List && (json['imageBase64s'] as List).isNotEmpty) ||
@@ -113,7 +114,16 @@ class ChatMessage {
         failedStatus: json['failedStatus'] is int ? json['failedStatus'] as int : null,
         failedCode: _codeFrom(json['failedCode']),
         failure: ReplyFailure.values.where((f) => f.name == json['failure']).firstOrNull,
-      );
+      ).._legacyPhoto.addEntries(
+          json.entries.where((entry) => _legacyPhotoKeys.contains(entry.key)),
+        );
+
+  static const _legacyPhotoKeys = {
+    'imageBase64',
+    'imageBase64s',
+    'analysis',
+    'batchAnalysis',
+  };
 
   /// Only an upper-case code (as the backend sends) is kept from storage.
   static String? _codeFrom(Object? v) =>
