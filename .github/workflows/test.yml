@@ -25,8 +25,30 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
       - run: flutter pub get
       - run: flutter analyze --no-fatal-infos lib test
-      - run: flutter test
+      - name: Flutter tests with failure annotations
+        run: |
+          test_status=0
+          flutter test --machine > "$RUNNER_TEMP/datewise-tests.jsonl" || test_status=$?
+          python3 - "$RUNNER_TEMP/datewise-tests.jsonl" <<'PYTHON'
+          import json
+          import sys
+
+          names = {}
+          with open(sys.argv[1], encoding="utf-8") as events:
+              for line in events:
+                  try:
+                      event = json.loads(line)
+                  except ValueError:
+                      continue
+                  if event["type"] == "testStart":
+                      names[event["test"]["id"]] = event["test"]["name"]
+                  elif event["type"] == "error":
+                      message = f'{names.get(event["testID"], "flutter test")}: {event["error"]}'
+                      print("::error::" + message.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A"))
+          PYTHON
+          exit "$test_status"
       # The same web build deploy.yml publishes from main (no dart-defines), so a
       # web compile error shows up on the PR instead of on main.
       - name: Build web (same command as deploy.yml)
+        if: ${{ !cancelled() }}
         run: flutter build web --release --base-href "/${GITHUB_REPOSITORY#*/}/"
