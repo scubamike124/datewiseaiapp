@@ -223,7 +223,7 @@ Delete) does the same. The staging Worker can be deployed again any time with th
 ### Four-coach check within normal staging quota
 
 Run `node tool/live/live_chat_test.mjs --openers-only --dry-run` to estimate
-one opener per coach. The current plan reserves at most 438 neurons in total
+one opener per coach. The current plan reserves at most 445 neurons in total
 for Ava, Ethan, Sofía and Diego. This leaves Amber's allocation untouched.
 
 After confirming the deployed DateWise staging Worker enforces the normal
@@ -238,8 +238,8 @@ For a text-only personalization check, use `--staging-coach ava` in place of
 opener and one follow-up that includes the first response. The dry run bounds
 the follow-up using the staging input cap. The bounded preflight requires
 4,000 input tokens, 300 output tokens, and 1,000 daily neurons for staging and
-Sandbox. One coach pair reserves at most 281 neurons. After verifying available
-headroom, run three coach pairs within one allowance day (up to 843 neurons)
-and the last pair with one photo review on another day (up to 339 neurons).
+Sandbox. One coach pair reserves at most 283 neurons. After verifying available
+headroom, run Ava, Ethan and Sofía within one allowance day (up to 839 neurons)
+and Diego with one photo review on another day (up to 340 neurons).
 Use iPhone evidence for voice and lip synchronization in place of duplicate
 text tests when device access is available.

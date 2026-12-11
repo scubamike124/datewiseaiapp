@@ -6,8 +6,9 @@ existing record, product, and installation data.
 
 ## Internal build
 
-Staging signing was verified with build `50306` of `2.0.0`. That verification
-kept the IPA on the runner. For the eventual approved internal upload, use
+Staging signing was verified with build `50306` of `2.0.0` for the current
+merged staging app. The offline polish branch is newer. The signed IPA stayed
+on the runner. For the eventual approved internal upload, use
 the existing **iOS build** workflow with API signing, `coach_backend=staging`,
 and the default voice path. Check the build's Settings screen shows
 `datewise-coach-staging.scubamike124.workers.dev`. Keep this build in internal
