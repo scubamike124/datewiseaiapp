@@ -1,4 +1,4 @@
-name: Read DateWise photo analyzer diagnostics
+name: Read DateWise failed test
 on:
   workflow_dispatch:
 permissions:
@@ -11,9 +11,9 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
-      - name: Read focused analyzer errors
+      - name: Read existing Flutter failure
         run: |
-          gh api repos/scubamike124/datewiseaiapp/actions/jobs/150175436243/logs > "$RUNNER_TEMP/analyzer.log"
+          gh run view 48857490138 --attempt 1 --log-failed -R scubamike124/datewiseaiapp > "$RUNNER_TEMP/flutter-log.txt"
           while IFS= read -r row; do printf '::notice::%s\n' "${row//%/%25}"; done < <(
-            grep -Ei 'error •|error -' "$RUNNER_TEMP/analyzer.log" | tail -n 9 | cut -c1-450
+            tr '\r' '\n' < "$RUNNER_TEMP/flutter-log.txt" | grep -E '\[E\]|Expected:|Actual:|Which:' | tail -n 10 | cut -c1-450
           )
