@@ -34,8 +34,8 @@ run_flow en \
   -e 'CHOOSE_COACH=Chat with Ava' -e 'RESTORE=Restore purchases' \
   -e 'SUBSCRIBE=Subscribe for .+' -e COACH_NAME=Ava \
   -e 'HOME_TAB=Home tab' -e 'COACHES_TAB=Coaches tab' -e 'CHAT_TAB=Chat tab' \
-  -e 'PROGRESS_TAB=Progress tab' -e 'YOU_TAB=You tab' -e 'PLAN=Your plan this week' \
-  -e 'CHAT_PROMPT=Write to Ava.*' -e PROGRESS_TITLE=Progress -e LANGUAGE_ROW=Language
+  -e 'PROGRESS_TAB=Progress tab' -e 'YOU_TAB=You tab' -e 'PLAN=YOUR PLAN THIS WEEK' \
+  -e 'CHAT_PROMPT=Message Ava.*' -e PROGRESS_TITLE=Progress -e LANGUAGE_ROW=Language
 run_flow es \
   -e LANGUAGE=Español -e 'LANGUAGE_TITLE=Elige tu idioma' \
   -e CONTINUE=Continuar -e 'AGE_TITLE=DateWise es solo para adultos\.' \
@@ -43,5 +43,5 @@ run_flow es \
   -e 'CHOOSE_COACH=Chatear con Sofía' -e 'RESTORE=Restaurar compras' \
   -e 'SUBSCRIBE=Suscribirme por .+' -e COACH_NAME=Sofía \
   -e 'HOME_TAB=Pestaña Inicio' -e 'COACHES_TAB=Pestaña Coaches' -e 'CHAT_TAB=Pestaña Chat' \
-  -e 'PROGRESS_TAB=Pestaña Progreso' -e 'YOU_TAB=Pestaña Tú' -e 'PLAN=Tu plan de esta semana' \
+  -e 'PROGRESS_TAB=Pestaña Progreso' -e 'YOU_TAB=Pestaña Tú' -e 'PLAN=TU PLAN DE ESTA SEMANA' \
   -e 'CHAT_PROMPT=Escríbele a Sofía.*' -e PROGRESS_TITLE=Progreso -e LANGUAGE_ROW=Idioma
