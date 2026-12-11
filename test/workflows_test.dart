@@ -74,11 +74,14 @@ void main() {
   });
 
   test('build numbers: pubspec 100, CI 100 + run number, checklist agrees', () {
-    expect(File('pubspec.yaml').readAsStringSync(), contains('\nversion: 2.0.0+100\n'));
+    final pubspec = File('pubspec.yaml').readAsStringSync();
+    final version = RegExp(r'^version: (\d+\.\d+\.\d+)\+100$', multiLine: true)
+        .firstMatch(pubspec);
+    expect(version, isNotNull);
     expect(File('.github/workflows/ios-build.yml').readAsStringSync(), contains(r'BUILD_NUMBER=$((100 + GITHUB_RUN_NUMBER))'));
     final checklist = File('docs/appstore/checklist.md').readAsStringSync();
     expect(checklist, contains('build **100**'));
-    expect(checklist, contains('`version: 2.0.0+100`'));
+    expect(checklist, contains('`${version!.group(0)}`'));
     expect(checklist, isNot(contains('2.0.0+4')));
   });
 
