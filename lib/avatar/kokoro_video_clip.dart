@@ -30,14 +30,19 @@ class VideoPlayerClipPlayer implements KokoroClipPlayer {
     final c = _controller;
     if (c == null) return;
     final v = c.value;
-    final now = v.isPlaying;
-    final ended = v.position >= v.duration && v.duration > Duration.zero && !now;
-    if (now != _last) {
-      _last = now;
-      if (!_playing.isClosed) _playing.add(now);
-    } else if (ended && _last) {
+    if (v.hasError) {
+      c.removeListener(_onValue);
+      _playing.addError(StateError('Kokoro clip playback failed'));
+      return;
+    }
+    // play() sets isPlaying optimistically. Wait for the media clock to
+    // move before starting the jaw or timing first playback.
+    if (!_last && v.isPlaying && !v.isBuffering && v.position > Duration.zero) {
+      _last = true;
+      _playing.add(true);
+    } else if (_last && v.isCompleted) {
       _last = false;
-      if (!_playing.isClosed) _playing.add(false);
+      _playing.add(false);
     }
   }
 

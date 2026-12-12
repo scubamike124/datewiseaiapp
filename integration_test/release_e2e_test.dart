@@ -41,6 +41,7 @@ import 'package:datewise_ai/screens/shell.dart';
 import 'package:datewise_ai/services/ai_service.dart';
 import 'package:datewise_ai/services/mock_ai_service.dart';
 import 'package:datewise_ai/services/speech_service.dart';
+import 'package:datewise_ai/services/speech_text.dart';
 import 'package:datewise_ai/services/storage_service.dart';
 import 'package:datewise_ai/services/store_service.dart';
 import 'package:datewise_ai/services/voice_service.dart';
@@ -436,6 +437,49 @@ void main() {
       if (problems.isNotEmpty) fail(problems.join('; '));
     });
   }
+
+  _scenario('voice samples: render the production device-TTS settings for all four coaches', (t, r) async {
+    const lines = {
+      'ava': 'You already have a good start. Try this: I’d love to hear the story behind that photo.',
+      'ethan': 'Keep it simple. Coffee on Saturday sounds good to me. Does two work for you?',
+      'sofia': 'Qué gusto que te animaste. Tu idea de un café está muy bien. Dilo con tus propias palabras.',
+      'diego': 'Se vale querer algo claro. Puedes decir: me gustó conocerte y quiero saber si buscamos lo mismo.',
+    };
+    final tts = FlutterTts();
+    await tts.awaitSynthCompletion(true);
+    final directory = Directory(_appOut())..createSync(recursive: true);
+    for (final coach in Coaches.all) {
+      final language = coach.language;
+      final voice = DeviceVoiceService.pickVoiceDistinct(_voices, coach, language);
+      final selected = voice == null ? 0 : await tts.setVoice({
+        'name': voice['name']!,
+        'locale': voice['locale']!,
+        if (voice['identifier'] != null) 'identifier': voice['identifier']!,
+      });
+      if (selected == 0 || selected == false) await tts.setLanguage(language.locale);
+      final profile = CoachVoiceProfile.of(coach);
+      await tts.setPitch(profile.pitch);
+      await tts.setSpeechRate(profile.rate);
+
+      final name = 'device-tts-${coach.id}.caf';
+      final path = '${directory.path}/$name';
+      final file = File(path);
+      if (file.existsSync()) file.deleteSync();
+      final clock = Stopwatch()..start();
+      final text = SpeechText.clean(lines[coach.id]!, language);
+      await tts.synthesizeToFile(text, path, true).timeout(const Duration(seconds: 20));
+      clock.stop();
+
+      expect(file.existsSync(), isTrue, reason: 'missing $name');
+      expect(file.lengthSync(), greaterThan(4096), reason: 'silent or truncated $name');
+      r[coach.id] = {
+        'file': name,
+        'voice': selected == 0 || selected == false ? 'system language default' : _describe(voice),
+        'renderMs': clock.elapsedMilliseconds,
+        'bytes': file.lengthSync(),
+      };
+    }
+  });
 }
 
 // ---------------------------------------------------------------------------

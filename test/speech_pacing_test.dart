@@ -233,12 +233,13 @@ void main() {
       ];
       expect(pick(voices, Coaches.ethan), 'Daniel');
       expect(pick(voices, Coaches.ava), 'Samantha', reason: 'the first locale still wins among real voices');
-      // Only novelty voices of his gender: one of them, rather than no voice at all.
+      // Without a matching conversational voice, choose another real voice.
       final noveltyOnly = voices.where((x) => x['name'] != 'Daniel').toList();
-      expect(pick(noveltyOnly, Coaches.ethan), anyOf('Fred', 'Ralph'));
+      expect(pick(noveltyOnly, Coaches.ethan), 'Samantha');
+      expect(pick(noveltyOnly.where((voice) => voice['gender'] == 'male').toList(), Coaches.ethan), isNull);
     });
 
-    test('es-MX over any other Spanish, even a better-quality es-ES; es-ES only as a last resort', () {
+    test('enhanced Latin American Spanish can beat the default; es-ES stays a last resort', () {
       final voices = [
         v('Mónica', 'es-ES', gender: 'female', quality: 'premium'),
         v('Paulina', 'es-MX', gender: 'female'),
@@ -246,7 +247,7 @@ void main() {
         v('Jorge', 'es-ES', gender: 'male', quality: 'enhanced'),
         v('Juan', 'es-MX', gender: 'male'),
       ];
-      expect(DeviceVoiceService.pickVoice(voices, Coaches.sofia)!['locale'], 'es-MX');
+      expect(DeviceVoiceService.pickVoice(voices, Coaches.sofia)!['locale'], 'es-US');
       expect(DeviceVoiceService.pickVoice(voices, Coaches.diego)!['locale'], 'es-MX');
       final noMx = voices.where((x) => x['locale'] != 'es-MX').toList();
       expect(DeviceVoiceService.pickVoice(noMx, Coaches.sofia)!['locale'], 'es-US');
@@ -356,17 +357,21 @@ void main() {
     const channel = MethodChannel('flutter_tts');
     late List<String> spoken;
     late List<Duration> pauses;
+    late List<String> selectedLocales;
     final voices = [
-      {'name': 'Ava', 'locale': 'en-US', 'gender': 'female', 'quality': 'enhanced', 'identifier': 'com.apple.voice.enhanced.en-US.Ava'},
+      v('Ava', 'en-US', gender: 'female', quality: 'enhanced'),
+      v('Paulina', 'es-MX', gender: 'female', quality: 'enhanced'),
     ];
 
     setUp(() {
       spoken = [];
       pauses = [];
+      selectedLocales = [];
       DeviceVoiceService.useAudioPath = false;
       DeviceVoiceService.pauseFor = (d) async => pauses.add(d);
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
         if (call.method == 'speak') spoken.add('${call.arguments}');
+        if (call.method == 'setVoice') selectedLocales.add(call.arguments['locale'] as String);
         return 1;
       });
     });
@@ -398,6 +403,19 @@ void main() {
       await native('speak.onComplete');
       expect(s.speaking.value, isFalse);
       expect(pauses, [SpeechText.sentencePause, SpeechText.sentencePause]);
+    });
+
+
+    test('a Spanish draft and English coaching note use the appropriate voices', () async {
+      final s = DeviceVoiceService.forTesting(FlutterTts(), voices);
+      await s.speak('¿Te gustaría tomar un café conmigo?\n\nThis makes your invitation clear.', Coaches.ava);
+      expect(selectedLocales, ['es-MX']);
+      expect(spoken, ['¿Te gustaría tomar un café conmigo?']);
+      await native('speak.onComplete');
+      expect(selectedLocales, ['es-MX', 'en-US']);
+      expect(spoken.last, 'This makes your invitation clear.');
+      expect(pauses, [SpeechText.paragraphPause]);
+      await native('speak.onComplete');
     });
 
     test('stop() during a reply stops the sequence', () async {

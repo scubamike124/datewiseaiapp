@@ -15,6 +15,15 @@ name: iOS simulator release E2E
 # measurements (mouth shapes, audio levels, blinks, voices, launched URLs).
 on:
   workflow_dispatch:
+    inputs:
+      maestro:
+        description: Run the bilingual Maestro navigation suite after the Flutter scenarios
+        type: boolean
+        default: true
+      maestro_only:
+        description: Rerun only Maestro, without repeating the voice and avatar suite
+        type: boolean
+        default: false
   push:
     branches:
       - claude/ios-sim-e2e
@@ -23,7 +32,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ios-sim-release-e2e-${{ github.ref }}
+  group: ios-sim-release-e2e-${{ github.ref }}-${{ inputs.maestro_only }}
   cancel-in-progress: true
 
 env:
@@ -33,7 +42,7 @@ jobs:
   release-e2e:
     name: Release E2E (iOS simulator)
     runs-on: macos-latest
-    timeout-minutes: 40
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
@@ -77,6 +86,7 @@ jobs:
           xcrun simctl bootstatus "$UDID" -b
 
       - name: flutter test integration_test/release_e2e_test.dart
+        if: ${{ !inputs.maestro_only }}
         run: |
           set -o pipefail
           OUT="$PWD/build/release-e2e"
@@ -123,7 +133,7 @@ jobs:
           exit 1
 
       - name: Collect evidence from the app's container
-        if: always()
+        if: always() && !inputs.maestro_only
         run: |
           OUT="$PWD/build/release-e2e"
           mkdir -p "$OUT/app-tmp"
@@ -132,7 +142,7 @@ jobs:
           ls -la "$OUT" "$OUT/app-tmp" | head -100
 
       - name: Scenario summary
-        if: always()
+        if: always() && !inputs.maestro_only
         run: |
           S=build/release-e2e/summary.json
           [ -f "$S" ] || S=build/release-e2e/app-tmp/summary.json
@@ -164,5 +174,30 @@ jobs:
         with:
           name: ios-sim-release-e2e
           path: build/release-e2e
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - name: Install pinned Maestro
+        if: inputs.maestro || inputs.maestro_only
+        run: |
+          archive="$RUNNER_TEMP/maestro.zip"
+          curl --fail --silent --show-error --location --proto '=https' \
+            https://github.com/mobile-dev-inc/Maestro/releases/download/cli-2.13.0/maestro.zip \
+            --output "$archive"
+          printf '%s  %s\n' ccc536679ed35e3a84b7e9e5c364f2371204c291fb331fec8c00e3e496dda5ff "$archive" | shasum -a 256 --check
+          unzip -q "$archive" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/maestro/bin" >> "$GITHUB_PATH"
+
+      - name: Maestro onboarding and navigation (English and Spanish)
+        if: inputs.maestro || inputs.maestro_only
+        env:
+          SIM_ID: ${{ steps.sim.outputs.udid }}
+        run: tool/qa/maestro-ios.sh "$SIM_ID"
+
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        if: always() && (inputs.maestro || inputs.maestro_only)
+        with:
+          name: ios-maestro
+          path: build/maestro-ios
           retention-days: 7
           if-no-files-found: ignore

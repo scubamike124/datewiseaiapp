@@ -7,6 +7,7 @@ import 'package:http/testing.dart';
 
 import 'package:datewise_ai/avatar/kokoro_audio_backend.dart';
 import 'package:datewise_ai/avatar/speech_audio.dart';
+import 'package:datewise_ai/services/coach_usage.dart';
 
 class _FakePlayer implements KokoroClipPlayer {
   final _playing = StreamController<bool>.broadcast();
@@ -70,6 +71,28 @@ void main() {
     expect(events[4], isA<SpeechAudioDone>());
     expect((events[4] as SpeechAudioDone).interrupted, isFalse);
     expect(events.whereType<SpeechAudioMarker>(), isEmpty, reason: 'estimated word times are never sent');
+  });
+
+  test('prefetch reuses a single authenticated render for matching speech', () async {
+    EntitlementToken.update('test-entitlement');
+    addTearDown(() => EntitlementToken.update(null));
+    final player = _FakePlayer();
+    var requests = 0;
+    final backend = KokoroSpeechAudioBackend(
+      baseUrl: base,
+      player: player,
+      client: MockClient((request) async {
+        requests++;
+        expect(request.headers['x-datewise-entitlement'], 'test-entitlement');
+        expect(jsonDecode(request.body)['lang'], 'es');
+        return http.Response(jsonEncode({'timeline': _timeline(), 'audio_url': '/clips/a.wav'}), 200);
+      }),
+    );
+    addTearDown(backend.dispose);
+    backend.prefetch('Hola.', 'ef_dora', 'es-MX', .45);
+    await backend.speak(text: 'Hola.', voice: 'ef_dora', language: 'es-MX', rate: .45, pitch: 1);
+    expect(requests, 1);
+    expect(player.plays, 1);
   });
 
   test('a bad status from the speech service is an error event, nothing is played', () async {

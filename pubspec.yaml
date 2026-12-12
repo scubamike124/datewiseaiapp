@@ -18,7 +18,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # of the product and file versions while build-number is used as the build suffix.
 # Build 100: CI TestFlight uploads use 100 + the run number (101 and up), so a
 # manual upload of this build never collides with one (docs/appstore/checklist.md, step 19).
-version: 2.0.0+100
+version: 2.0.1+100
 
 environment:
   sdk: ^3.7.0

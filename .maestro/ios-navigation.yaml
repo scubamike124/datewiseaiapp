@@ -1,0 +1,48 @@
+appId: com.datewise.datewiseAi
+name: Fresh install, localized onboarding, purchase and tab navigation
+---
+- launchApp:
+    clearState: true
+- scrollUntilVisible:
+    element: "Get started|Empezar|Comenzar"
+    direction: DOWN
+- tapOn: "Get started|Empezar|Comenzar"
+- tapOn: "A stronger profile|Un perfil más atractivo"
+- tapOn: "Continue|Continuar"
+- tapOn: "(?s)^${LANGUAGE}.*"
+- assertVisible: "${LANGUAGE_TITLE}"
+- tapOn: "${CONTINUE}"
+- assertVisible: "${AGE_TITLE}"
+- tapOn: "${CONTINUE}"
+- assertVisible: "${AGE_TITLE}"
+- tapOn: "${AGE_CONFIRM}"
+- tapOn: "${CONTINUE}"
+- assertVisible: "${COACH_TITLE}"
+- scrollUntilVisible:
+    element: "${CHOOSE_COACH}"
+    direction: DOWN
+- tapOn: "${CHOOSE_COACH}"
+- scrollUntilVisible:
+    element: "${RESTORE}"
+    direction: DOWN
+- scrollUntilVisible:
+    element: "${SUBSCRIBE}"
+    direction: UP
+- tapOn: "${SUBSCRIBE}"
+- extendedWaitUntil:
+    visible: "${CHAT_TAB}"
+    timeout: 15000
+- tapOn: "${HOME_TAB}"
+- scrollUntilVisible:
+    element: "${PLAN}"
+    direction: DOWN
+- tapOn: "${COACHES_TAB}"
+- assertVisible: "${COACH_NAME}"
+- tapOn: "${CHAT_TAB}"
+- assertVisible: "${CHAT_PROMPT}"
+- tapOn: "${PROGRESS_TAB}"
+- assertVisible: "${PROGRESS_TITLE}"
+- tapOn: "${YOU_TAB}"
+- scrollUntilVisible:
+    element: "(?s)^${LANGUAGE_ROW}.*"
+    direction: DOWN

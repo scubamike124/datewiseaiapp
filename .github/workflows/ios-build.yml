@@ -55,6 +55,14 @@ on:
         description: 'TestFlight device test of the talking avatar''s native audio path (DW_AVATAR_AUDIO_PATH). Leave off for a build meant for App Store review.'
         type: boolean
         default: false
+      require_kokoro:
+        description: 'Require a healthy HTTPS Kokoro renderer for the signed staging avatar build.'
+        type: boolean
+        default: false
+      kokoro_sandbox_bootstrap:
+        description: 'Internal-only TestFlight build for the first real on-device Sandbox purchase.'
+        type: boolean
+        default: false
       coach_backend:
         description: 'Coach backend of a signed build. "staging" = the isolated staging Worker, for the iPhone end-to-end demo only (build number +50000; never submit it for App Store review). See docs/qa/IPHONE_E2E_DEMO.md.'
         type: choice
@@ -90,10 +98,65 @@ concurrency:
   cancel-in-progress: true
 
 env:
+  KOKORO_TRIAL_ORIGIN: https://datewise-kokoro-trial-staging.up.railway.app
   FLUTTER_VERSION: '3.47.9'
 
 jobs:
+  hosted-kokoro:
+    name: Hosted Kokoro verification
+    if: github.event_name == 'workflow_dispatch' && inputs.require_kokoro
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Verify Railway synthesis with StoreKit Sandbox
+        env:
+          SPEECH_URL: ${{ env.KOKORO_TRIAL_ORIGIN }}
+          KOKORO_TEST_ENTITLEMENT: ${{ secrets.DW_TEST_JWS }}
+          AVATAR: ${{ inputs.avatar_audio_path }}
+          BACKEND: ${{ inputs.coach_backend }}
+          BOOTSTRAP: ${{ inputs.kokoro_sandbox_bootstrap }}
+          SIGNED: ${{ inputs.signed_build }}
+          UPLOAD: ${{ inputs.upload_testflight }}
+          OWNER_ACCESS: ${{ inputs.owner_access }}
+        run: |
+          if [[ "$AVATAR" != true || "$BACKEND" != staging ||
+                "$SPEECH_URL" != https://datewise-kokoro-trial-staging.up.railway.app ]]; then
+            echo "::error::Hosted verification requires the isolated DateWise Railway origin and staging avatar settings."
+            exit 1
+          fi
+          curl --proto '=https' --fail --silent --show-error --max-time 20 "$SPEECH_URL/health" |
+            jq -e '.ready == true' >/dev/null
+          code=$(curl --proto '=https' --silent --show-error --max-time 10 \
+            --output /dev/null --write-out '%{http_code}' \
+            -H 'Content-Type: application/json' \
+            -d '{"voice":"af_bella","lang":"en-us","speed":0.92,"text":"Hello."}' "$SPEECH_URL/v1/speech")
+          if [[ "$code" != 403 ]]; then
+            echo "::error::Expected HTTP 403 without entitlement, received $code."
+            exit 1
+          fi
+          echo "Railway health and unauthenticated rejection passed."
+          if [[ "$BOOTSTRAP" == true ]]; then
+            if [[ "$SIGNED" != true || "$UPLOAD" != true || "$OWNER_ACCESS" == true ]]; then
+              echo "::error::Sandbox bootstrap requires signed internal upload with owner access disabled."
+              exit 1
+            fi
+            echo "Live entitlement verification is pending the first on-device Sandbox purchase."
+            exit 0
+          fi
+          if [[ -z "$KOKORO_TEST_ENTITLEMENT" ]]; then
+            echo "::error::The DateWise DW_TEST_JWS Sandbox secret is unavailable to this workflow."
+            exit 1
+          fi
+          python3 backend/kokoro/smoke.py "$SPEECH_URL"
+
+  sandbox-bootstrap-tests:
+    if: github.event_name == 'workflow_dispatch' && inputs.kokoro_sandbox_bootstrap
+    uses: ./.github/workflows/test.yml
+
   unsigned:
+    needs: hosted-kokoro
+    if: always() && !inputs.kokoro_sandbox_bootstrap && (needs.hosted-kokoro.result == 'skipped' || needs.hosted-kokoro.result == 'success')
     name: Unsigned release build (no codesign)
     # Standard Intel runner for required PR checks when the arm64 pool is saturated.
     runs-on: ${{ github.event_name == 'pull_request' && 'macos-26-intel' || 'macos-latest' }}
@@ -205,12 +268,35 @@ jobs:
 
   signed-testflight:
     name: Signed IPA / TestFlight (manual, needs secrets)
-    if: github.event_name == 'workflow_dispatch' && inputs.signed_build
+    needs: [hosted-kokoro, sandbox-bootstrap-tests]
+    if: >-
+      always() && !cancelled() && github.event_name == 'workflow_dispatch' && inputs.signed_build &&
+      (needs.hosted-kokoro.result == 'skipped' || needs.hosted-kokoro.result == 'success') &&
+      (needs.sandbox-bootstrap-tests.result == 'skipped' || needs.sandbox-bootstrap-tests.result == 'success')
     runs-on: macos-latest
     timeout-minutes: 60
     # No secrets at job level: each step gets only the secrets it uses. The
     # check below sees only whether each secret is set ("true"/"false").
     steps:
+      - name: Validate Kokoro TestFlight inputs
+        if: inputs.kokoro_sandbox_bootstrap || inputs.require_kokoro
+        env:
+          AVATAR: ${{ inputs.avatar_audio_path }}
+          BACKEND: ${{ inputs.coach_backend }}
+          REQUIRED: ${{ inputs.require_kokoro }}
+          SPEECH_URL: ${{ env.KOKORO_TRIAL_ORIGIN }}
+        run: |
+          if [[ "$REQUIRED" != true || "$AVATAR" != true || "$BACKEND" != staging ]]; then
+            echo "::error::Kokoro verification requires a signed staging build with avatar audio enabled."
+            exit 1
+          fi
+          if [[ ! "$SPEECH_URL" =~ ^https://[a-zA-Z0-9.-]+/?$ ]]; then
+            echo "::error::Set DW_KOKORO_SPEECH_URL to the verified HTTPS renderer origin."
+            exit 1
+          fi
+          curl --proto '=https' --fail --silent --show-error --max-time 10 "${SPEECH_URL%/}/health" |
+            jq -e '.ready == true' >/dev/null
+
       - name: Check signing secrets
         id: secrets
         env:
@@ -408,13 +494,22 @@ jobs:
           sed -i '' 's/^          //' "$RUNNER_TEMP/ExportOptions.plist"
           plutil -lint "$RUNNER_TEMP/ExportOptions.plist"
 
+      - name: Restrict Sandbox bootstrap to internal TestFlight
+        if: steps.secrets.outputs.ready == 'true' && inputs.kokoro_sandbox_bootstrap
+        run: |
+          xcodebuild -help > "$RUNNER_TEMP/xcodebuild-help.txt" 2>&1
+          grep -q testFlightInternalTestingOnly "$RUNNER_TEMP/xcodebuild-help.txt"
+          /usr/libexec/PlistBuddy -c 'Add :testFlightInternalTestingOnly bool true' "$RUNNER_TEMP/ExportOptions.plist"
+          plutil -lint "$RUNNER_TEMP/ExportOptions.plist"
+
       - name: flutter build ipa
         if: steps.secrets.outputs.ready == 'true'
         env:
+          REQUIRE_KOKORO: ${{ inputs.require_kokoro }}
           AVATAR_AUDIO_PATH: ${{ inputs.avatar_audio_path && 'true' || 'false' }}
           # Server-rendered Kokoro speech (https only, checked in the app). Empty unless the audio-path test build is
           # ticked and the repository variable is set; empty means the app uses the native path or the device voice.
-          KOKORO_SPEECH_URL: ${{ inputs.avatar_audio_path && vars.DW_KOKORO_SPEECH_URL || '' }}
+          KOKORO_SPEECH_URL: ${{ inputs.avatar_audio_path && (inputs.require_kokoro && env.KOKORO_TRIAL_ORIGIN || vars.DW_KOKORO_SPEECH_URL) || '' }}
           COACH_BACKEND: ${{ inputs.coach_backend }}
           OWNER_ACCESS: ${{ inputs.owner_access && 'true' || 'false' }}
           SIGNING: ${{ inputs.signing }}
@@ -425,7 +520,7 @@ jobs:
           # section 9); production builds pass no define and keep
           # AIConfig.productionUrl.
           STAGING_COACH_URL="https://datewise-coach-staging.scubamike124.workers.dev"
-          DEFINES=(--dart-define=DW_AVATAR_AUDIO_PATH="$AVATAR_AUDIO_PATH" --dart-define=DW_KOKORO_SPEECH_URL="$KOKORO_SPEECH_URL")
+          DEFINES=(--dart-define=DW_REQUIRE_KOKORO="$REQUIRE_KOKORO" --dart-define=DW_AVATAR_AUDIO_PATH="$AVATAR_AUDIO_PATH" --dart-define=DW_KOKORO_SPEECH_URL="$KOKORO_SPEECH_URL")
           if [ "$OWNER_ACCESS" = "true" ]; then DEFINES+=(--dart-define=DW_OWNER_ACCESS=true); fi
           case "$COACH_BACKEND" in
             production|"") COACH_BACKEND=production ;;

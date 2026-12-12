@@ -19,6 +19,14 @@ test('a valid request is accepted', () => {
   assert.equal(validateSpeechRequest(good).ok, true);
 });
 
+test('each fixed voice can be used in both supported languages', () => {
+  for (const voice of Object.keys(KOKORO_VOICES)) {
+    for (const lang of ['en-us', 'es']) {
+      assert.equal(validateSpeechRequest({ ...good, voice, lang }).ok, true);
+    }
+  }
+});
+
 test('invalid bodies are refused with a reason', () => {
   const bad = [
     null,
@@ -26,8 +34,7 @@ test('invalid bodies are refused with a reason', () => {
     { ...good, text: '   ' },
     { ...good, text: 'x'.repeat(1001) },
     { ...good, voice: 'af_unknown' },
-    { ...good, voice: 'ef_dora' }, // Spanish voice with an English lang
-    { ...good, lang: 'es' },
+    { ...good, lang: 'fr' },
     { ...good, speed: 0 },
     { ...good, speed: 2 },
     { ...good, speed: 'fast' },

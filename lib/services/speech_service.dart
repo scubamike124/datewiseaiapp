@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:speech_to_text/speech_to_text.dart';
@@ -132,6 +134,7 @@ class DeviceSpeechService implements SpeechService {
   /// True once the current session reported "listening": an end status
   /// before that belongs to an earlier session and is ignored.
   bool _sessionListening = false;
+  Completer<void>? _finalResult;
 
   static SpeechService create() {
     if (kIsWeb ||
@@ -244,6 +247,7 @@ class DeviceSpeechService implements SpeechService {
   }) async {
     if (!await ensureReady()) return _denied ? SpeechStart.denied : SpeechStart.unsupported;
     _words = '';
+    _finalResult = Completer<void>();
     _onUnsupported = onUnsupported;
     _onEnded = onEnded;
     _sessionListening = false;
@@ -258,15 +262,20 @@ class DeviceSpeechService implements SpeechService {
         onResult: (r) {
           _words = r.recognizedWords;
           onWords(_words);
+          final result = _finalResult;
+          if (r.finalResult && result != null && !result.isCompleted) result.complete();
         },
         listenOptions: SpeechListenOptions(
-          localeId: locale.replaceAll('-', '_'),
+          localeId: defaultTargetPlatform == TargetPlatform.iOS ? locale : locale.replaceAll('-', '_'),
           partialResults: true,
-          onDevice: true,
+          // iOS lists server-capable locales alongside on-device locales.
+          // Let Apple select the available mode for the requested language.
+          // Android keeps its existing offline recognition preference.
+          onDevice: defaultTargetPlatform != TargetPlatform.iOS,
           cancelOnError: true,
           listenMode: ListenMode.dictation,
           listenFor: const Duration(seconds: 60),
-          pauseFor: const Duration(seconds: 6),
+          pauseFor: const Duration(milliseconds: 950),
         ),
       );
     } on ListenFailedException {
@@ -309,8 +318,7 @@ class DeviceSpeechService implements SpeechService {
     _onEnded = null;
     if (_stt.isListening) {
       await _stt.stop();
-      // Give the recognizer a moment to deliver its final result.
-      await Future<void>.delayed(const Duration(milliseconds: 350));
+      await _finalResult?.future.timeout(const Duration(milliseconds: 250), onTimeout: () {});
     }
     _onUnsupported = null;
     // The words belong to this session only: a stop without a session (a quick tap) must never return the last one's.

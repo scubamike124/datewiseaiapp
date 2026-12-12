@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../models/coach.dart';
 import '../services/speech_service.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
@@ -86,7 +87,11 @@ class HomeScreen extends StatelessWidget {
                         colors: [Color(0xFF000000), Color(0x00000000)],
                         stops: [0.55, 0.92],
                       ).createShader(rect),
-                      child: CoachImage(coach: coach, semanticLabel: l.coachPortrait(coach.name)),
+                      child: CoachImage(
+                        key: const ValueKey('home-featured-portrait'),
+                        coach: Coaches.featured,
+                        semanticLabel: l.coachPortrait(Coaches.featured.name),
+                      ),
                     ),
                   ),
                 ),

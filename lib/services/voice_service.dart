@@ -12,6 +12,7 @@ import '../avatar/speech_audio.dart';
 import '../models/coach.dart';
 import 'reply_language.dart';
 import 'speech_text.dart';
+import 'voice_timing.dart';
 
 /// Reads coach text aloud with the device's own text-to-speech voices
 /// (flutter_tts, MIT). Nothing is sent to a server.
@@ -65,8 +66,8 @@ class CoachVoiceProfile {
   final double rate;
 
   /// The server-rendered Kokoro voice of this coach (the Kokoro path sends
-  /// this name, never an Apple voice identifier). Spanish coaches use the
-  /// Spanish Kokoro voices, so the phonemes match the Spanish text.
+  /// this name, never an Apple voice identifier). The preset stays the same
+  /// in both languages. The renderer selects the phonemizer.
   final String kokoroVoice;
 
   static const _enFemale = ['Ava', 'Samantha', 'Allison', 'Susan', 'Zoe', 'Nicky', 'Joelle', 'Noelle'];
@@ -173,9 +174,13 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
   /// up and speaking through flutter_tts instead.
   static Duration audioStartTimeout = const Duration(seconds: 3);
 
-  /// The Kokoro path renders the whole reply on the server before it plays, so its start
-  /// timeout is much longer than [audioStartTimeout]. It also bounds a request that never answers.
-  static Duration kokoroStartTimeout = const Duration(seconds: 20);
+  /// Kokoro renders each chunk before playback. Bound server and startup latency
+  /// so a stalled service does not make the conversation wait indefinitely.
+  static Duration kokoroStartTimeout = const Duration(seconds: 5);
+  @visibleForTesting
+  static Duration kokoroRetryDelay = const Duration(seconds: 30);
+  final Stopwatch _kokoroBackoff = Stopwatch();
+  int _kokoroFallbackGeneration = -1;
   Timer? _audioWatchdog;
 
   /// How long after the end of the audio received so far (plus the output latency) the native path may stay silent
@@ -202,6 +207,24 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
   bool _audioEverStarted = false;
 
   final SpeechAudioBackend? _audio;
+  final kokoroFailures = ValueNotifier<int>(0);
+  static const requireKokoro = bool.fromEnvironment('DW_REQUIRE_KOKORO');
+
+  void resetKokoroPrefetch() {
+    final audio = _audio;
+    if (audio is KokoroSpeechAudioBackend) audio.clearPrefetch();
+  }
+
+  void prefetchKokoro(String text, Coach coach) {
+    final audio = _audio;
+    if (audio is! KokoroSpeechAudioBackend || !_audioPathOn) return;
+    final (chunks, replyLanguage) = _speechChunks(text, coach);
+    // Wait for the next chunk so a streamed fragment is never rendered.
+    if (chunks.length < 2 || !RegExp(r'[.!?…]["”’)]?$').hasMatch(chunks.first.text)) return;
+    final profile = CoachVoiceProfile.of(coach);
+    final language = ReplyLanguage.detect(chunks.first.text, fallback: replyLanguage);
+    audio.prefetch(chunks.first.text, profile.kokoroVoice, language.locale, profile.rate);
+  }
   StreamSubscription<SpeechAudioEvent>? _audioSub;
   bool _audioFailed = false;
 
@@ -210,7 +233,20 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
   Future<void> Function()? _fallback;
   int _audioGeneration = -1;
 
-  bool get _audioPathOn => useAudioPath && _audio != null && !_audioFailed;
+  bool get _audioPathOn =>
+      useAudioPath &&
+      _audio != null &&
+      !_audioFailed &&
+      (_audio is! KokoroSpeechAudioBackend ||
+          (_kokoroFallbackGeneration != _generation &&
+              (!_kokoroBackoff.isRunning || _kokoroBackoff.elapsed >= kokoroRetryDelay)));
+
+  void _backOffKokoro() {
+    _kokoroFallbackGeneration = _generation;
+    _kokoroBackoff
+      ..reset()
+      ..start();
+  }
 
   /// Stops listening to the native audio path (tests; the app keeps one
   /// service while it runs).
@@ -219,6 +255,7 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
     _audioWatchdog?.cancel();
     _audioEndWatchdog?.cancel();
     await _audioSub?.cancel();
+    kokoroFailures.dispose();
     final audio = _audio;
     if (audio is KokoroSpeechAudioBackend) await audio.dispose();
   }
@@ -312,6 +349,10 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
         _fallback = null;
         _chunkEnded(ok: !interrupted);
       case SpeechAudioError(:final started):
+        if (_audio is KokoroSpeechAudioBackend && started) {
+          VoiceTiming.mark('kokoro_playback_error');
+          kokoroFailures.value++;
+        }
         _audioFailure(replay: !started);
     }
   }
@@ -436,7 +477,7 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
   ///     es-US, es-ES); within a locale, Premium > Enhanced > default
   ///     quality, then known names;
   ///  2. any voice in those locales not known to be the other gender;
-  ///  3. any voice in those locales (pitch then keeps the coaches apart).
+  ///  3. any conversational voice in those locales. Never select a novelty voice.
   /// Null when no voice matches the language (the default voice is used).
   /// [language] (default: the coach's own) is the language of the text: a
   /// coach answering in the other language gets a same-gender voice of it.
@@ -504,80 +545,124 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
     }
 
     bool free(Map<String, String> v) => !avoid.contains(v['identifier'] ?? '${v['name']}|${v['locale']}');
-    // The old novelty voices (Fred, Albert...) only as a last resort: a real voice of the coach's gender in a later
-    // locale (en-GB Daniel) beats one in the first locale. Seen on the iOS simulator, which has no other en-US male
-    // voice: Ethan spoke as Fred.
-    bool real(Map<String, String> v) => quality(v) > 0;
-    return best((v) => genderMatch(v) == true && real(v) && free(v)) ??
-        best((v) => genderMatch(v) == true && real(v)) ??
-        best((v) => genderMatch(v) == true && free(v)) ??
-        best((v) => genderMatch(v) == true) ??
-        best((v) => genderMatch(v) == null && free(v)) ??
-        best((v) => genderMatch(v) == null) ??
-        best((_) => true);
+    bool conversational(Map<String, String> v) => quality(v) > 0;
+    // A downloaded voice in a compatible accent beats a compact voice.
+    // Keep Latin American Spanish ahead of es-ES in this preference pass.
+    bool preferredQuality(Map<String, String> v) {
+      if (quality(v) < 3) return false;
+      return profile.locales.first.startsWith('en') || !inLocale(v, 'es-ES');
+    }
+
+    return best((v) => genderMatch(v) == true && preferredQuality(v) && free(v)) ??
+        best((v) => genderMatch(v) == true && conversational(v) && free(v)) ??
+        best((v) => genderMatch(v) == true && preferredQuality(v)) ??
+        best((v) => genderMatch(v) == true && conversational(v)) ??
+        best((v) => genderMatch(v) == null && conversational(v) && free(v)) ??
+        best((v) => genderMatch(v) == null && conversational(v)) ??
+        best(conversational);
   }
 
-  @override
-  Future<void> speak(String text, Coach coach) async {
-    final stripped = SpeechText.stripMarkup(text);
-    if (stripped.isEmpty) return;
-    final gen = ++_generation;
-    _releaseChunk();
-    await _stopEngines();
-    if (!_audioPathOn) await _prepareAudioSession();
-    if (gen != _generation) return;
-    // Coaches answer in the user's language, so the voice follows the
-    // language of the text, not the coach's default.
-    final language = ReplyLanguage.detect(stripped, fallback: coach.language);
-    final clean = SpeechText.normalize(stripped, language);
-    final chunks = SpeechText.chunks(clean);
-    if (chunks.isEmpty) return;
+  Future<Map<String, String>?> _selectVoice(Coach coach, CoachLanguage language, int gen) async {
     final voice = _voiceFor(coach, language);
     if (voice != null && voice['name'] != null && voice['locale'] != null) {
-      await _tts.setVoice({
+      final selected = await _tts.setVoice({
         'name': voice['name']!,
         'locale': voice['locale']!,
         if (voice['identifier'] != null) 'identifier': voice['identifier']!,
       });
-    } else {
-      await _tts.setLanguage(language.locale);
+      if (gen != _generation) return null;
+      if (selected != 0 && selected != false) return voice;
     }
-    // The coach's own pitch and rate, whichever language they speak.
-    final profile = CoachVoiceProfile.of(coach);
-    await _tts.setPitch(profile.pitch);
-    await _tts.setSpeechRate(profile.rate);
-    if (gen != _generation) return;
-    // The first sentence starts now; the rest follow with a pause between.
-    // The Kokoro voice follows the language of the text, like the device voice does.
-    final kokoroVoice = CoachVoiceProfile.forLanguage(coach, language).kokoroVoice;
-    await _speakChunk(gen, chunks, 0, voice, language, profile, kokoroVoice);
-    if (chunks.length > 1) unawaited(_continueChunks(gen, chunks, voice, language, profile, kokoroVoice));
+    await _tts.setLanguage(language.locale);
+    return null;
   }
 
-  Future<void> _continueChunks(int gen, List<SpeechChunk> chunks, Map<String, String>? voice, CoachLanguage language,
-      CoachVoiceProfile profile, String kokoroVoice) async {
+  (List<SpeechChunk>, CoachLanguage) _speechChunks(String text, Coach coach) {
+    final stripped = SpeechText.stripMarkup(text);
+    final replyLanguage = ReplyLanguage.detect(stripped, fallback: coach.language);
+    final clean = stripped.split(RegExp(r'\n\s*\n')).map((paragraph) {
+      final language = ReplyLanguage.detect(paragraph, fallback: replyLanguage);
+      return SpeechText.normalize(paragraph, language);
+    }).join('\n\n');
+    final chunks = SpeechText.chunks(clean);
+    return (chunks, replyLanguage);
+  }
+
+  @override
+  Future<void> speak(String text, Coach coach) async {
+    final (chunks, replyLanguage) = _speechChunks(text, coach);
+    if (chunks.isEmpty) return;
+    final gen = ++_generation;
+    _releaseChunk();
+    await _stopEngines();
+    if (!_audioPathOn || _audio is KokoroSpeechAudioBackend) await _prepareAudioSession();
+    if (gen != _generation) return;
+    final language = ReplyLanguage.detect(chunks.first.text, fallback: replyLanguage);
+    final voice = _audioPathOn && _audio is KokoroSpeechAudioBackend
+        ? null
+        : await _selectVoice(coach, language, gen);
+    if (gen != _generation) return;
+    final profile = CoachVoiceProfile.of(coach);
+    if (!_audioPathOn || _audio is! KokoroSpeechAudioBackend) {
+      await _tts.setPitch(profile.pitch);
+      await _tts.setSpeechRate(profile.rate);
+    }
+    if (gen != _generation) return;
+    await _speakChunk(gen, chunks, 0, voice, language, profile, coach);
+    if (chunks.length > 1) {
+      unawaited(_continueChunks(gen, chunks, coach, profile, voice, language));
+    }
+  }
+
+  Future<void> _continueChunks(int gen, List<SpeechChunk> chunks, Coach coach, CoachVoiceProfile profile,
+      Map<String, String>? voice, CoachLanguage language) async {
+    var currentVoice = voice;
+    var currentLanguage = language;
     for (var i = 0; i < chunks.length - 1; i++) {
       final completer = _chunkDone;
       final ok = completer == null ? false : await completer.future;
       if (!ok || gen != _generation) return;
       await pauseFor(chunks[i].pause);
       if (gen != _generation) return;
-      await _speakChunk(gen, chunks, i + 1, voice, language, profile, kokoroVoice);
+      final nextLanguage = ReplyLanguage.detect(chunks[i + 1].text, fallback: currentLanguage);
+      if (nextLanguage != currentLanguage) {
+        currentVoice = _audioPathOn && _audio is KokoroSpeechAudioBackend
+            ? null
+            : await _selectVoice(coach, nextLanguage, gen);
+        if (gen != _generation) return;
+        currentLanguage = nextLanguage;
+      }
+      await _speakChunk(gen, chunks, i + 1, currentVoice, currentLanguage, profile, coach);
     }
   }
 
   /// Starts chunk [i] (returns once it has been handed to the synthesizer;
   /// its end arrives through [_chunkEnded]).
   Future<void> _speakChunk(int gen, List<SpeechChunk> chunks, int i, Map<String, String>? voice, CoachLanguage language,
-      CoachVoiceProfile profile, String kokoroVoice) async {
+      CoachVoiceProfile profile, Coach coach) async {
     final text = chunks[i].text;
     _lastChunk = i == chunks.length - 1;
     _chunkDone = Completer<bool>();
     lipSync.begin(text, language, rate: profile.rate);
     Future<void> viaTts() async {
       if (gen != _generation) return;
+      if (requireKokoro && _audio is KokoroSpeechAudioBackend) {
+        VoiceTiming.mark('kokoro_unavailable');
+        kokoroFailures.value++;
+        _chunkEnded(ok: false);
+        return;
+      }
+      if (_audio is KokoroSpeechAudioBackend) {
+        VoiceTiming.mark('system_voice_fallback');
+        await _selectVoice(coach, language, gen);
+        await _tts.setPitch(profile.pitch);
+        await _tts.setSpeechRate(profile.rate);
+      }
       await _prepareAudioSession();
       if (gen != _generation) return;
+      // Canceled neural audio may have already sent its loudness timeline.
+      // Apple speech needs a fresh plan tied to Apple's own word callbacks.
+      lipSync.begin(text, language, rate: profile.rate);
       _ttsGeneration = gen;
       await _tts.speak(text);
     }
@@ -602,7 +687,7 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
       try {
         await audio.speak(
           text: text,
-          voice: isKokoro ? kokoroVoice : voice?['identifier'],
+          voice: isKokoro ? profile.kokoroVoice : voice?['identifier'],
           language: voice?['locale'] ?? language.locale,
           rate: profile.rate,
           pitch: profile.pitch,
@@ -611,8 +696,13 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
       } catch (_) {
         // No native channel (MissingPluginException) or it refused: use
         // flutter_tts from now on.
+        if (gen != _generation) return;
         _audioWatchdog?.cancel();
-        _audioFailed = true;
+        if (isKokoro) {
+          _backOffKokoro();
+        } else {
+          _audioFailed = true;
+        }
         _fallback = null;
       }
     }
@@ -623,12 +713,16 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
   /// nothing was heard yet) speak the same reply through flutter_tts. After
   /// an error the native path stays off for the session; after a start
   /// timeout only this reply falls back, unless it happens twice in a row.
+  /// Kokoro outages fall back for the current reply and retry only on a later
+  /// reply after the cooldown, independently of the native engine state.
   void _audioFailure({required bool replay, bool timeout = false}) {
     _audioWatchdog?.cancel();
     _audioEndWatchdog?.cancel();
     // Late events of this attempt (a "start" after the timeout) are ignored.
     _audioGeneration = -1;
-    if (timeout) {
+    if (_audio is KokoroSpeechAudioBackend) {
+      _backOffKokoro();
+    } else if (timeout) {
       _startTimeouts++;
       if (_startTimeouts >= (_audioEverStarted ? maxStartTimeouts : maxColdStartTimeouts)) _audioFailed = true;
     } else {
