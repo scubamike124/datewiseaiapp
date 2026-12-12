@@ -121,7 +121,7 @@ void micTests() {
     expect(_users(app), ['Where should we go for dinner']);
   });
 
-  testWidgets('what was heard is sent even when the recognizer never reports its final result, and the mic is released', (t) async {
+  testWidgets('an unfinished transcript stays in the composer and the mic is released', (t) async {
     final speech = _Speech(stuckStop: true);
     final app = await pumpApp(t, tab: AppTab.chat, speech: speech, prefs: onboardedPrefs());
     await t.pumpAndSettle();
@@ -129,7 +129,8 @@ void micTests() {
     await _hold(t, const Duration(seconds: 2));
     await settleReply(t, app.state);
 
-    expect(_users(app), ['Where should we go for dinner']);
+    expect(_users(app), anyOf(isNull, isEmpty));
+    expect(t.widget<TextField>(find.byKey(const ValueKey('composer'))).controller!.text, 'Where should we go for dinner');
     expect(speech.cancels, greaterThanOrEqualTo(1), reason: 'the recognizer is canceled, releasing the microphone');
   });
 

@@ -1,5 +1,5 @@
 // Full-app QA sweep (v2), voice: recognition that ends by itself (timeout,
-// no match) leaves "Listening…" with a gentle note; a denied permission says
+// no match) leaves "Recording…" with a gentle note; a denied permission says
 // so (never "not available on this device") and offers Open Settings; and
 // the denial paths: initialize false or hasPermission false hides voice,
 // a recheck on resume restores it, the snackbars, initialize throwing,
@@ -95,6 +95,7 @@ class _Speech implements SpeechService {
   void Function(String)? onEnded;
   void Function(String)? onWords;
   int starts = 0, stops = 0, cancels = 0;
+  String stopWords = '';
 
   @override
   Future<bool> ensureReady() async {
@@ -136,7 +137,7 @@ class _Speech implements SpeechService {
   @override
   Future<String> stop() async {
     stops++;
-    return '';
+    return stopWords;
   }
 
   @override
@@ -376,7 +377,7 @@ void main() {
       await t.pump();
       expect(find.text(_permissionNeeded), findsOneWidget);
       expect(find.byKey(const ValueKey('voice-open-settings')), findsOneWidget);
-      expect(find.text('Listening…'), findsNothing);
+      expect(find.text('Recording…'), findsNothing);
       await t.pump();
       expect(speech.stops, 0);
       await t.pumpAndSettle(const Duration(seconds: 5));
@@ -393,7 +394,7 @@ void main() {
       await t.pump();
       expect(speech.stops, 0);
       expect(find.text(_permissionNeeded), findsOneWidget);
-      expect(find.text('Listening…'), findsNothing);
+      expect(find.text('Recording…'), findsNothing);
       await t.pumpAndSettle(const Duration(seconds: 5));
     });
 
@@ -401,10 +402,10 @@ void main() {
       final speech = await _openVoice(t, _Speech());
       await t.tap(_talk);
       await t.pump();
-      expect(find.text('Listening…'), findsOneWidget);
+      expect(find.text('Recording…'), findsOneWidget);
       speech.onUnsupported!();
       await t.pump();
-      expect(find.text('Listening…'), findsNothing);
+      expect(find.text('Recording…'), findsNothing);
       expect(find.textContaining("Voice isn't available for this language"), findsOneWidget);
       expect(speech.cancels, greaterThanOrEqualTo(1));
       await t.pump();
@@ -412,34 +413,33 @@ void main() {
       await t.pumpAndSettle(const Duration(seconds: 5));
     });
 
-    testWidgets('timeout or no match while listening: "Listening…" ends with a gentle note and sends nothing', (t) async {
-      final speech = await _openVoice(t, _Speech());
-      await t.tap(_talk);
-      await t.pump();
-      expect(find.text('Listening…'), findsOneWidget);
-      speech.onEnded!('');
-      await t.pump();
-      expect(find.text('Listening…'), findsNothing);
-      expect(find.text("I didn't catch that. Tap the microphone and try again."), findsOneWidget);
-      await t.pump();
-      expect(speech.stops, 0);
-      expect(find.byKey(const ValueKey('stop')), findsNothing);
-      await t.pumpAndSettle(const Duration(seconds: 5));
-    });
-
-    testWidgets('recognition that ends by itself after words sends them', (t) async {
+    testWidgets('recording spans 65 seconds and submits only on the second tap', (t) async {
       final speech = _Speech();
-      await pumpApp(t, prefs: onboardedPrefs(), tab: AppTab.chat, speech: speech);
+      final app = await pumpApp(t, prefs: onboardedPrefs(), tab: AppTab.chat, speech: speech);
       await t.pumpAndSettle();
       await t.tap(find.byKey(const ValueKey('voice-mode')));
       await t.pumpAndSettle();
       await t.tap(_talk);
       await t.pump();
-      speech.onEnded!('Help me reply to her');
+      await t.pump(const Duration(seconds: 8));
+      speech.onEnded!('');
       await t.pump();
-      await t.pump(const Duration(milliseconds: 50));
-      expect(find.text('Help me reply to her'), findsWidgets);
+      await t.pump(const Duration(seconds: 22));
+      speech.onWords!('I met somebody');
+      await t.pump();
+      expect(find.text('Recording…'), findsOneWidget);
+      speech.onEnded!('I met somebody yesterday.');
+      await t.pump();
+      await t.pump(const Duration(seconds: 35));
+      expect(speech.starts, 3);
+      expect(app.state.activeThread?.messages.where((m) => m.isUser), anyOf(isNull, isEmpty));
+      expect(find.text('Recording…'), findsOneWidget);
+      speech.stopWords = 'How should I follow up?';
+      await t.tap(_talk);
       await t.pumpAndSettle(const Duration(seconds: 10));
+      expect(app.state.activeThread!.messages.where((m) => m.isUser).map((m) => m.text),
+          ['I met somebody yesterday. How should I follow up?']);
+      expect(find.text('Recording…'), findsNothing);
     });
 
     testWidgets('a transcript that arrives while a reply streams goes into the composer, not lost', (t) async {
@@ -452,12 +452,13 @@ void main() {
       await t.pumpAndSettle();
       await t.tap(_talk);
       await t.pump();
-      expect(find.text('Listening…'), findsOneWidget);
+      expect(find.text('Recording…'), findsOneWidget);
       // A reply starts streaming meanwhile (for example a quick prompt).
       unawaited(app.state.sendMessage('Give me a strong opener'));
       await t.pump();
       expect(app.state.isResponding, isTrue);
-      speech.onEnded!('Ask her out for coffee');
+      speech.stopWords = 'Ask her out for coffee';
+      await t.tap(_talk);
       await t.pump();
       await t.pump();
       expect(find.byKey(const ValueKey('voice-kept-in-composer')), findsOneWidget);
@@ -491,13 +492,13 @@ void main() {
       final speech = await _openVoice(t, _Speech());
       await t.tap(_talk);
       await t.pump();
-      expect(find.text('Listening…'), findsOneWidget);
+      expect(find.text('Recording…'), findsOneWidget);
       speech
         ..available = false
         ..denied = true;
       speech.onEnded!('');
       await t.pump();
-      expect(find.text('Listening…'), findsNothing);
+      expect(find.text('Recording…'), findsNothing);
       expect(find.text(_permissionNeeded), findsOneWidget);
       expect(find.text("I didn't catch that. Tap the microphone and try again."), findsNothing);
       await t.pumpAndSettle(const Duration(seconds: 6));
@@ -520,12 +521,12 @@ void main() {
       final speech = await _openVoice(t, _Speech());
       await t.tap(_talk);
       await t.pump();
-      expect(find.text('Listening…'), findsOneWidget);
+      expect(find.text('Recording…'), findsOneWidget);
       await t.tap(_talk);
       await t.pump();
       await t.pump();
       expect(speech.stops, 1);
-      expect(find.text('Listening…'), findsNothing);
+      expect(find.text('Recording…'), findsNothing);
       expect(find.byKey(const ValueKey('voice-no-speech')), findsOneWidget);
       expect(find.text("I didn't catch that. Tap the microphone and try again."), findsOneWidget);
       await t.pumpAndSettle(const Duration(seconds: 6));
@@ -552,7 +553,7 @@ void main() {
       await t.pumpAndSettle();
       await t.tap(_talk);
       await t.pump();
-      expect(find.text('Listening…'), findsOneWidget);
+      expect(find.text('Recording…'), findsOneWidget);
       speech.onWords!('Ask her out for coffee');
       await t.pump();
       // The earlier "Not now" does not outlive the subscription: the lapse
@@ -588,7 +589,7 @@ void main() {
       await t.pumpAndSettle();
       await t.tap(_talk);
       await t.pump();
-      expect(find.text('Listening…'), findsOneWidget);
+      expect(find.text('Recording…'), findsOneWidget);
       speech.onWords!('Should I text her');
       await t.pump();
       // The paywall was not closed this session: it replaces the tabs.
@@ -600,7 +601,7 @@ void main() {
       // A late result from the recognizer is ignored (nothing listens behind the paywall).
       speech.onEnded?.call('Should I text her tonight');
       await t.pumpAndSettle();
-      expect(find.text('Listening…'), findsNothing);
+      expect(find.text('Recording…'), findsNothing);
       expect(app.state.activeThread?.messages.where((m) => m.isUser), anyOf(isNull, isEmpty), reason: 'nothing sent');
       await t.ensureVisible(find.byKey(const ValueKey('paywall-subscribe')));
       await t.pumpAndSettle();

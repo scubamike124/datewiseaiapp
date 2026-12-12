@@ -797,8 +797,14 @@ abstract class AppLocalizations {
   /// No description provided for @listening.
   ///
   /// In en, this message translates to:
-  /// **'Listening…'**
+  /// **'Recording…'**
   String get listening;
+
+  /// No description provided for @voiceRecordingIncomplete.
+  ///
+  /// In en, this message translates to:
+  /// **'Recording could not finish. Check your message and try again.'**
+  String get voiceRecordingIncomplete;
 
   /// No description provided for @typeInstead.
   ///

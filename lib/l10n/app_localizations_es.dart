@@ -425,7 +425,11 @@ class AppLocalizationsEs extends AppLocalizations {
   String get stopReply => 'Detener respuesta';
 
   @override
-  String get listening => 'Escuchando…';
+  String get listening => 'Grabando…';
+
+  @override
+  String get voiceRecordingIncomplete =>
+      'No se pudo finalizar la grabación. Revisa tu mensaje e inténtalo de nuevo.';
 
   @override
   String get typeInstead => 'Escribir en lugar de hablar';

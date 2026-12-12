@@ -569,7 +569,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('voice-mic')));
       await tester.pump();
       expect(speech.starts, 1);
-      expect(find.text('Listening…'), findsOneWidget, reason: 'listening shows before start completes');
+      expect(find.text('Recording…'), findsOneWidget, reason: 'listening shows before start completes');
       await tester.tap(find.byKey(const ValueKey('voice-mic'))); // finish requested during startup
       await tester.pump();
       expect(speech.stops, 0);

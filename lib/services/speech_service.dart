@@ -7,7 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../models/coach.dart';
 
-/// How a hold-to-talk start ended.
+/// How a recording start ended.
 enum SpeechStart {
   /// Listening.
   started,
@@ -20,7 +20,7 @@ enum SpeechStart {
   unsupported,
 }
 
-/// Hold-to-talk speech recognition, on the device (speech_to_text, BSD-3).
+/// Tap-to-record speech recognition using the platform recognizer.
 abstract class SpeechService {
   /// False on web, in tests, or when the user denied microphone or speech
   /// permission: the chat then shows text input only.
@@ -118,13 +118,19 @@ class NoSpeechService implements SpeechService {
 }
 
 class DeviceSpeechService implements SpeechService {
-  DeviceSpeechService._() : _stt = SpeechToText();
+  DeviceSpeechService._()
+      : _stt = SpeechToText(),
+        _continuousIos = defaultTargetPlatform == TargetPlatform.iOS;
 
   /// For tests: a service around a fake recognizer.
   @visibleForTesting
-  DeviceSpeechService.withRecognizer(SpeechToText recognizer) : _stt = recognizer;
+  DeviceSpeechService.withRecognizer(SpeechToText recognizer)
+      : _stt = recognizer,
+        _continuousIos = false;
 
   final SpeechToText _stt;
+  final bool _continuousIos;
+  static const _dictation = MethodChannel('datewise/continuous_dictation');
   bool _ready = false;
   bool _denied = false;
   String _words = '';
@@ -206,7 +212,7 @@ class DeviceSpeechService implements SpeechService {
           if (status == SpeechToText.listeningStatus) {
             _sessionListening = true;
           } else if (_sessionListening &&
-              (status == SpeechToText.doneStatus || status == SpeechToText.notListeningStatus)) {
+              status == SpeechToText.doneStatus) {
             _endedBySelf();
           }
         },
@@ -257,6 +263,21 @@ class DeviceSpeechService implements SpeechService {
       _locales = const [];
     }
     final locale = SpeechService.pickLocale(_locales!, [localeId, ...fallbackLocales]);
+    if (_continuousIos) {
+      _dictation.setMethodCallHandler((call) async {
+        if (call.method == 'words') onWords(call.arguments as String);
+        if (call.method == 'interrupted') onUnsupported?.call();
+      });
+      try {
+        if (await _dictation.invokeMethod<bool>('start', locale.replaceAll('_', '-')) == true) {
+          return SpeechStart.started;
+        }
+      } on PlatformException {
+        // The input route disappeared or Apple speech could not start.
+      }
+      _dictation.setMethodCallHandler(null);
+      return SpeechStart.unsupported;
+    }
     try {
       await _stt.listen(
         onResult: (r) {
@@ -275,7 +296,7 @@ class DeviceSpeechService implements SpeechService {
           cancelOnError: true,
           listenMode: ListenMode.dictation,
           listenFor: const Duration(seconds: 60),
-          pauseFor: const Duration(milliseconds: 950),
+          pauseFor: const Duration(seconds: 10),
         ),
       );
     } on ListenFailedException {
@@ -314,6 +335,13 @@ class DeviceSpeechService implements SpeechService {
 
   @override
   Future<String> stop() async {
+    if (_continuousIos) {
+      try {
+        return (await _dictation.invokeMethod<String>('stop')) ?? '';
+      } finally {
+        _dictation.setMethodCallHandler(null);
+      }
+    }
     // Stopping on purpose is not an end "by itself".
     _onEnded = null;
     if (_stt.isListening) {
@@ -329,6 +357,11 @@ class DeviceSpeechService implements SpeechService {
 
   @override
   Future<void> cancel() async {
+    if (_continuousIos) {
+      _dictation.setMethodCallHandler(null);
+      await _dictation.invokeMethod<void>('cancel');
+      return;
+    }
     _words = '';
     await _cancelRecognizer();
   }

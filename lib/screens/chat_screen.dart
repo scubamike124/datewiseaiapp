@@ -63,6 +63,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   bool _voiceMode = false;
   bool _listening = false;
   String _partial = '';
+  bool _segmentEnded = false;
+  final _recordedSegments = <String>[];
+  String _recordedText([String last = '']) =>
+      [..._recordedSegments, if (last.trim().isNotEmpty) last.trim()].join(' ');
   CoachLanguage? _micLanguage;
   Future<void>? _captureCancellation;
 
@@ -163,7 +167,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     // my data" (no longer onboarded), which must leave nothing behind.
     if (_state.onboarded && !_state.canChat) {
       final draft = _input.text.trimRight();
-      final words = _listening ? _partial.trim() : '';
+      final words = _listening ? _recordedText(_partial) : '';
       _state.keepDraft(draft.isEmpty || words.isEmpty ? '$draft$words' : '$draft $words');
     }
     _state.cancelReply();
@@ -400,6 +404,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     if (_listening || _starting || _captureCancellation != null || _state.isResponding || !_state.canChat) return;
     final gen = ++_listenGen;
     _keepListening = true;
+    _recordedSegments.clear();
     setState(() {
       _listening = true;
       _partial = '';
@@ -417,25 +422,33 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       _starting = false;
       return;
     }
+    _starting = false;
+    VoiceTiming.start();
+    _voice.warmUp();
+    await _recognizeSegment(gen);
+  }
+
+  Future<void> _recognizeSegment(int gen) async {
+    if (!mounted || gen != _listenGen) return;
+    _starting = true;
+    _segmentEnded = false;
     // The coach's language, or the other one if the user's last message was
     // in it; each with its regional fallbacks (es-MX → es-US → es-ES → es).
     final micLanguage = _micLanguage ?? ReplyLanguage.forMic(_state.selectedCoach, _state.activeThread?.messages ?? const []);
     final locales = SpeechService.localesFor(micLanguage);
-    VoiceTiming.start();
-    // The renderer loads its voice while the user talks and the coach thinks.
-    _voice.warmUp();
+    final ended = Completer<String>();
     final result = await _speech.start(
       localeId: locales.first,
       fallbackLocales: locales.sublist(1),
       onWords: (w) {
         if (w.isNotEmpty && gen == _listenGen) VoiceTiming.mark('transcription_first_partial');
-        if (mounted && gen == _listenGen) setState(() => _partial = w);
+        if (mounted && gen == _listenGen && !ended.isCompleted) setState(() => _partial = w);
       },
       onUnsupported: () {
         if (mounted && gen == _listenGen) _listenFailed(SpeechStart.unsupported);
       },
       onEnded: (words) {
-        if (mounted && gen == _listenGen) _listenEnded(words);
+        if (!ended.isCompleted) ended.complete(words);
       },
     );
     if (!mounted || gen != _listenGen) {
@@ -452,44 +465,42 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       _listenFailed(result);
       return;
     }
-    if (!_keepListening) await _finishListening(gen);
+    if (!_keepListening) {
+      await _finishListening(gen);
+      return;
+    }
+    unawaited(ended.future.then((words) async {
+      if (!mounted || gen != _listenGen || !_keepListening) return;
+      if (_speech.permissionDenied) {
+        _listenFailed(SpeechStart.denied);
+        return;
+      }
+      _segmentEnded = true;
+      if (words.trim().isNotEmpty) _recordedSegments.add(words.trim());
+      setState(() => _partial = '');
+      // The platform may end a dictation segment during a pause. A
+      // recognizer boundary does not end or submit the user's recording.
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+      if (_keepListening) await _recognizeSegment(gen);
+    }));
   }
 
   void _listenFailed(SpeechStart why) {
+    final draft = _recordedText(_partial);
     _listenGen++;
     _keepListening = false;
     _cancelCapture();
+    _recordedSegments.clear();
+    if (draft.isNotEmpty) _keepTranscript(draft, note: false);
     setState(() {
       _listening = false;
       _partial = '';
+      if (draft.isNotEmpty) _voiceMode = false;
     });
     if (why == SpeechStart.denied) {
       _showPermissionNeeded();
     } else {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(_speechNotice.voiceLanguageUnsupported)));
-    }
-  }
-
-  /// Recognition ended by itself (silence timeout, no match): what was
-  /// heard is sent; nothing heard leaves "Listening…" with a gentle note.
-  /// A permission error ends it as a denial (Open Settings).
-  void _listenEnded(String words) {
-    VoiceTiming.mark('speech_auto_end');
-    VoiceTiming.mark('transcription_ready');
-    final text = words.trim().isNotEmpty ? words : _partial;
-    _listenGen++;
-    _keepListening = false;
-    _cancelCapture();
-    setState(() {
-      _listening = false;
-      _partial = '';
-    });
-    if (text.trim().isNotEmpty) {
-      _send(text, fromVoice: true);
-    } else if (_speech.permissionDenied) {
-      _showPermissionNeeded();
-    } else {
-      _showNoSpeech();
     }
   }
 
@@ -524,24 +535,29 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     if (!_listening || gen != _listenGen) return;
     final mine = ++_listenGen;
     VoiceTiming.mark('speech_released');
-    // A recognizer that never reports its result must not swallow what was said: after [stopWait] what was heard so
-    // far is used, and recognition is canceled.
-    final words = await _speech.stop().timeout(stopWait, onTimeout: () {
-      if (mine == _listenGen) _cancelCapture();
-      return '';
-    });
-    // The session was ended meanwhile (voice closed, data deleted, a new press): nothing is sent or shown.
+    String? words;
+    try {
+      words = _segmentEnded ? '' : await _speech.stop().timeout(stopWait);
+    } catch (_) {
+      if (mine == _listenGen) unawaited(_cancelCapture());
+    }
     if (!mounted || mine != _listenGen) return;
     VoiceTiming.mark('transcription_ready');
-    final text = words.isNotEmpty ? words : _partial;
+    final text = _recordedText(words ?? _partial);
+    _recordedSegments.clear();
+    if (words == null && text.isNotEmpty) _keepTranscript(text, note: false);
     setState(() {
       _listening = false;
       _partial = '';
+      if (words == null && text.isNotEmpty) _voiceMode = false;
     });
-    if (text.trim().isNotEmpty) {
+    if (words == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(_speechNotice.voiceRecordingIncomplete)),
+      );
+    } else if (text.isNotEmpty) {
       await _send(text, fromVoice: true);
     } else {
-      // Released having said nothing: the same gentle note as a timeout.
       _showNoSpeech();
     }
   }
@@ -871,7 +887,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                 child: _voiceMode
                     ? _VoiceDock(
                         listening: _listening,
-                        partial: _partial,
+                        partial: _recordedText(_partial),
                         busy: state.isResponding,
                         canStop: _listening || speaking || state.isResponding,
                         onToggle: _toggleListening,
@@ -1459,11 +1475,12 @@ class _VoiceDock extends StatelessWidget {
           if (listening)
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
-              child: Text(
-                partial.isEmpty ? l.listening : partial,
-                textAlign: TextAlign.center,
-                maxLines: 3,
-                overflow: TextOverflow.ellipsis,
+              child: Column(
+                children: [
+                  Text(l.listening, style: const TextStyle(fontWeight: FontWeight.bold)),
+                  if (partial.isNotEmpty)
+                    Text(partial, textAlign: TextAlign.center, maxLines: 3, overflow: TextOverflow.ellipsis),
+                ],
               ),
             ),
           Row(
@@ -1475,7 +1492,7 @@ class _VoiceDock extends StatelessWidget {
                 key: const ValueKey('voice-mic'),
                 icon: listening ? Icons.graphic_eq_rounded : Icons.mic_rounded,
                 tooltip: listening ? l.tapToSend : l.tapToTalk,
-                onPressed: busy ? null : onToggle,
+                onPressed: busy && !listening ? null : onToggle,
                 size: 64,
                 iconSize: 30,
                 filled: true,

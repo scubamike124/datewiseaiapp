@@ -415,7 +415,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get stopReply => 'Stop reply';
 
   @override
-  String get listening => 'Listening…';
+  String get listening => 'Recording…';
+
+  @override
+  String get voiceRecordingIncomplete =>
+      'Recording could not finish. Check your message and try again.';
 
   @override
   String get typeInstead => 'Type instead';
