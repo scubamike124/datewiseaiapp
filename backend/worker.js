@@ -19,7 +19,7 @@
  * (1.0.2): its chat and photo coach keep their chat-v6 behaviour, in the
  * anonymous caps and their budget slice, while LEGACY_CLIENTS=1. See docs/business/AI_COST_MODEL.md.
  */
-import { admit, estimateTokens, fitToInputBudget, guardConfig, guardError, handleAppleNotification, ownerRoute, meterStream, meteredAi, neuronsFor, readBodyCapped, upstreamErrorDetail, stagingGuardStatus, claimStagingTurn, GUARD_VERSION } from './cost_guard.js';
+import { admit, estimateTokens, fitToInputBudget, guardConfig, guardError, handleAppleNotification, ownerRoute, meterStream, meteredAi, neuronsFor, readBodyCapped, upstreamErrorDetail, logStagingProviderFailure, stagingGuardStatus, claimStagingTurn, GUARD_VERSION } from './cost_guard.js';
 import { sha256Hex } from './apple_jws.js';
 import { cleanClientText, coachMessages, resolveCoachId } from './coach_prompts.js';
 export { UsageGuard } from './cost_guard.js';
@@ -728,9 +728,7 @@ async function handleChat(request, env, ctx, body, stagingProbe = false) {
   try {
     stream = await runChatStream(env, modelMessages, modelMaxOut);
   } catch (e) {
-    if (env.BOUNDED_STAGING_QA === '1') {
-      console.log(JSON.stringify({ event: 'usage', kind: 'chat', phase: 'provider', outcome: 'WORKERS_AI_ERROR' }));
-    }
+    logStagingProviderFailure(env);
     ctx?.waitUntil?.(ticket.finish(env.BOUNDED_STAGING_QA === '1' ? ticket.reserveNeurons : 0, { refund: true }));
     return json({ error: 'Workers AI error', detail: upstreamErrorDetail(e) }, 502);
   }

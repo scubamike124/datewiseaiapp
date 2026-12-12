@@ -563,6 +563,12 @@ function logUsage(fields) {
   }
 }
 
+export function logStagingProviderFailure(env) {
+  if (env.BOUNDED_STAGING_QA === '1') {
+    logUsage({ kind: 'chat', phase: 'provider', outcome: 'WORKERS_AI_ERROR' });
+  }
+}
+
 // --- opt-in bounded fail-open (Durable Object throwing) ---------------------------
 // Off unless FAIL_OPEN_PER_SUBSCRIBER and FAIL_OPEN_PER_ISOLATE are both > 0.
 // When a Durable Object call throws (never when the binding is missing), a
