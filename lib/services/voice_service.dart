@@ -644,13 +644,15 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
       return;
     }
     if (reply == null || reply.key != key) {
-      // Nothing of this reply can be spoken yet: wait for its first complete sentence.
-      if (!done && SpeechText.streamingPrefix(text).trim().isEmpty) return;
+      // Nothing of this reply can be spoken yet (no complete sentence, or only an emoji, a link or a stage
+      // direction): wait. The reply starts with its first speakable chunk, so later text is never left unread.
+      final next = _ReplySpeech(coach, _generation + 1, key);
+      _addText(next, text, done: done);
+      if (next.chunks.isEmpty) return;
       _reply?.cancel();
-      reply = _ReplySpeech(coach, ++_generation, key);
-      _reply = reply;
-      _addText(reply, text, done: done);
-      await _startReply(reply);
+      _generation = next.gen;
+      _reply = next;
+      await _startReply(next);
       return;
     }
     final before = reply.chunks.length;
@@ -663,7 +665,8 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
 
   /// Adds the part of [text] (the whole reply so far) that is complete and not yet queued to [reply].
   void _addText(_ReplySpeech reply, String text, {required bool done}) {
-    final ready = done ? text : SpeechText.streamingPrefix(text);
+    // The same normalization for the text so far and the final text, so they line up (startsWith below).
+    final ready = done ? SpeechText.speakable(text) : SpeechText.streamingPrefix(text);
     if (ready.length > reply.consumed && ready.startsWith(reply.source)) {
       final piece = ready.substring(reply.consumed);
       final coach = reply.coach;

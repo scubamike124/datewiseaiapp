@@ -97,6 +97,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   const channel = MethodChannel('flutter_tts');
   late List<String> ttsCalls;
+  late List<String> ttsSpoken;
   final deviceVoices = [
     {'name': 'Ava', 'locale': 'en-US', 'gender': 'female', 'quality': 'enhanced', 'identifier': 'en.Ava'},
     {'name': 'Paulina', 'locale': 'es-MX', 'gender': 'female', 'quality': 'enhanced', 'identifier': 'es.Paulina'},
@@ -104,11 +105,13 @@ void main() {
 
   setUp(() {
     ttsCalls = [];
+    ttsSpoken = [];
     DeviceVoiceService.useAudioPath = true;
     DeviceVoiceService.pauseFor = (_) async {};
     EntitlementToken.update('test-entitlement');
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
       ttsCalls.add(call.method);
+      if (call.method == 'speak') ttsSpoken.add('${call.arguments}');
       return 1;
     });
   });
@@ -271,6 +274,146 @@ void main() {
       await _until(() => renderer.requests.length > asked);
       expect(renderer.requests.last['text'], 'A new reply.');
       await voice.stop();
+    });
+  });
+
+  /// Streams [reply] in pieces of [size] characters (so pieces split inside words, "OPTIONS" and line breaks), then
+  /// sends the final text as is ([finalText], default [reply]).
+  Future<void> streamPieces(DeviceVoiceService voice, String reply, Coach coach,
+      {int size = 3, String? finalText, Object key = 'p1'}) async {
+    for (var end = size; end < reply.length; end += size) {
+      await voice.speakStreaming(reply.substring(0, end), coach, done: false, key: key);
+      await Future<void>.delayed(const Duration(milliseconds: 1));
+    }
+    await voice.speakStreaming(finalText ?? reply, coach, done: true, key: key);
+  }
+
+  Future<List<String>> spokenBy(_Renderer renderer, _TimedPlayer player) async {
+    await _until(() => renderer.requests.isNotEmpty && player.ends.length == renderer.requests.length);
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+    await _until(() => player.ends.length == renderer.requests.length);
+    return [for (final r in renderer.requests) r['text'] as String];
+  }
+
+  group('review fixes', () {
+    const optionsReply = 'Great question. Try this.\n\nOPTIONS: Safe | "That trail looks unreal. Where was it?" || '
+        'Playful | "Hi."\n';
+
+    test('B1: the OPTIONS line is never spoken, even with a line break after it and pieces split inside it', () async {
+      expect(SpeechText.streamingPrefix(optionsReply), 'Great question.');
+      expect(SpeechText.streamingPrefix('$optionsReply More text. And more'), 'Great question.');
+      expect(SpeechText.streamingPrefix('Great question. Try this.\nOPT'), 'Great question.');
+      expect(SpeechText.speakable(optionsReply), 'Great question. Try this.');
+      for (final size in [1, 2, 3, 7, 11]) {
+        final (voice, renderer, player, _) =
+            kokoro(render: const Duration(milliseconds: 2), clip: const Duration(milliseconds: 2));
+        await streamPieces(voice, optionsReply, Coaches.ava, size: size);
+        final spoken = await spokenBy(renderer, player);
+        expect(spoken, ['Great question.', 'Try this.'], reason: 'pieces of $size');
+        await voice.stop();
+      }
+    });
+
+    test('B2: a reply that starts with nothing speakable is still read from its first speakable sentence', () async {
+      for (final start in ['😀😀', 'https://example.com/trail', '(laughs)', '---']) {
+        final (voice, renderer, player, _) =
+            kokoro(render: const Duration(milliseconds: 2), clip: const Duration(milliseconds: 2));
+        await streamPieces(voice, '$start\n\nHello there. How are you today? Fine.', Coaches.ava, size: 4);
+        expect(await spokenBy(renderer, player), ['Hello there.', 'How are you today?', 'Fine.'], reason: start);
+        await voice.stop();
+      }
+      // Nothing speakable at all: nothing is asked for, and nothing waits forever.
+      final (voice, renderer, _, _) = kokoro();
+      await streamPieces(voice, '😀 🎉', Coaches.ava, size: 1);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(renderer.requests, isEmpty);
+      expect(voice.speaking.value, isFalse);
+    });
+
+    test('N4: carriage returns in the final text do not drop the end of a streamed reply', () async {
+      final (voice, renderer, player, _) =
+          kokoro(render: const Duration(milliseconds: 2), clip: const Duration(milliseconds: 2));
+      const reply = 'First line here.\r\n\r\nSecond line here. Third one ends it.';
+      await streamPieces(voice, reply, Coaches.ava, size: 5);
+      expect(await spokenBy(renderer, player), ['First line here.', 'Second line here.', 'Third one ends it.']);
+      await voice.stop();
+    });
+
+    test('N3: a prefetched render that failed is asked for again, not treated as a failure', () async {
+      final clock = Stopwatch()..start();
+      final player = _TimedPlayer(clock);
+      var calls = 0;
+      final backend = KokoroSpeechAudioBackend(
+        baseUrl: Uri.parse('https://speech.example.test'),
+        player: player,
+        client: MockClient((request) async {
+          calls++;
+          if (calls == 1) return http.Response('{"error":"speech_unavailable"}', 503);
+          return http.Response(
+              jsonEncode({
+                'timeline': {
+                  'fps': 25,
+                  'sentences': [
+                    {'text': 'x', 'start_s': 0.0, 'duration_s': 0.1, 'mouth': [0.3]},
+                  ],
+                },
+                'audio_url': '/clips/a.wav',
+              }),
+              200);
+        }),
+      );
+      addTearDown(backend.dispose);
+      backend.prefetch('Hola.', 'ef_dora', 'es-MX', .45);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      await backend.speak(text: 'Hola.', voice: 'ef_dora', language: 'es-MX', rate: .45, pitch: 1);
+      expect(calls, 2);
+      expect(player.plays, hasLength(1));
+    });
+
+    test('N5: the Apple voice reads a streamed reply in order, each sentence once, like the complete reply', () async {
+      DeviceVoiceService.useAudioPath = false;
+      Future<void> native(String method) async {
+        const codec = StandardMethodCodec();
+        await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .handlePlatformMessage('flutter_tts', codec.encodeMethodCall(MethodCall(method)), (_) {});
+        await Future<void>.delayed(Duration.zero);
+      }
+
+      Future<List<String>> finish() async {
+        for (var i = 0; i < 20; i++) {
+          await native('speak.onComplete');
+          await Future<void>.delayed(const Duration(milliseconds: 2));
+        }
+        final out = [...ttsSpoken];
+        ttsSpoken.clear();
+        return out;
+      }
+
+      const replies = [
+        "That's a great question. When you open with something specific, it shows you read it. Keep it light.",
+        '¡Qué buena pregunta! ¿Ya le escribiste algo? Prueba con algo sencillo.\n\nOPTIONS: Borrador | "¡Hola! ¿Qué tal?"',
+      ];
+      for (final reply in replies) {
+        final coach = reply.startsWith('¡') ? Coaches.sofia : Coaches.ava;
+        final whole = DeviceVoiceService.forTesting(FlutterTts(), deviceVoices);
+        await whole.speak(parseReply(reply).body, coach);
+        final expected = await finish();
+        await whole.stop();
+
+        final streamed = DeviceVoiceService.forTesting(FlutterTts(), deviceVoices);
+        // The Apple voice finishes each sentence while the reply is still arriving.
+        final words = reply.split(' ');
+        for (var i = 1; i <= words.length; i++) {
+          await streamed.speakStreaming(words.take(i).join(' '), coach, done: false, key: 'a');
+          await native('speak.onComplete');
+        }
+        await streamed.speakStreaming(parseReply(reply).body, coach, done: true, key: 'a');
+        final got = await finish();
+        expect(got, expected);
+        expect(got.toSet(), hasLength(got.length), reason: 'no sentence twice');
+        expect(got.join(' '), isNot(contains('Borrador')));
+        await streamed.stop();
+      }
     });
   });
 

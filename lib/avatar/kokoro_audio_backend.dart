@@ -116,8 +116,13 @@ class KokoroSpeechAudioBackend implements SpeechAudioBackend {
     // The request goes out before anything is awaited, so a sentence asked for ahead of time right after this call is
     // rendered after this one (the renderer works in arrival order).
     final key = (text: text, voice: voice, lang: lang, speed: speed, token: token);
-    final pending = _prefetched.remove(key) ??
+    Future<http.Response?> renderNow() =>
         _render(text, voice, lang, speed, token).then<http.Response?>((r) => r, onError: (Object _) => null);
+    final prefetched = _prefetched.remove(key);
+    // A prefetch that failed (no answer, or not 200: busy, budget, timeout) is asked for again, not played as is.
+    final pending = prefetched == null
+        ? renderNow()
+        : prefetched.then((r) => r != null && r.statusCode == 200 ? Future.value(r) : renderNow());
     await _playingSub?.cancel();
     _playingSub = null;
     try {

@@ -1,4 +1,5 @@
 import '../models/coach.dart';
+import '../models/reply_options.dart';
 
 /// One piece of a reply that is spoken as its own utterance, and the silence
 /// that follows it.
@@ -165,6 +166,9 @@ class SpeechText {
   /// never spoken) is held back. Empty when no sentence is complete yet.
   static String streamingPrefix(String partial) {
     var t = partial.replaceAll('\r', '');
+    // Nothing from the OPTIONS line on is ever spoken, whatever follows it (parseReply cuts there too).
+    final marker = replyOptionsMarker.firstMatch(t);
+    if (marker != null) t = t.substring(0, marker.start);
     final lastLine = t.lastIndexOf('\n');
     if (lastLine >= 0) {
       final tail = t.substring(lastLine + 1).trimLeft().toUpperCase();
@@ -174,6 +178,14 @@ class SpeechText {
     }
     final boundary = _streamBoundary.allMatches(t).lastOrNull;
     return boundary == null ? '' : t.substring(0, boundary.start);
+  }
+
+  /// [text] as the streaming speech reads it: no carriage returns, and nothing from the first OPTIONS line on.
+  /// [streamingPrefix] is always a prefix of this, so a streamed reply and its final text line up.
+  static String speakable(String text) {
+    final t = text.replaceAll('\r', '');
+    final marker = replyOptionsMarker.firstMatch(t);
+    return marker == null ? t : t.substring(0, marker.start).trimRight();
   }
 
   /// The silence between two pieces of a streamed reply, from the raw text that separates them ([gap], the

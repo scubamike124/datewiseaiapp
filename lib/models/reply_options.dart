@@ -15,10 +15,11 @@ class ParsedReply {
   final List<ReplyOption> options;
 }
 
-final RegExp _marker = RegExp(r'(^|\n)\s*OPTIONS\s*:', caseSensitive: false);
+/// The start of the OPTIONS line (shared with the streaming speech, which must never read it aloud).
+final RegExp replyOptionsMarker = RegExp(r'(^|\n)\s*OPTIONS\s*:', caseSensitive: false);
 
 ParsedReply parseReply(String text) {
-  final match = _marker.allMatches(text).lastOrNull;
+  final match = replyOptionsMarker.allMatches(text).lastOrNull;
   if (match == null) return ParsedReply(text, const []);
   final body = text.substring(0, match.start).trimRight();
   final raw = text.substring(match.end).trim();
