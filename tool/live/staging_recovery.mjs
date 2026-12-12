@@ -20,8 +20,23 @@ async function run() {
   if (!/^https:\/\/datewise-coach-staging\.[a-z0-9-]+\.workers\.dev$/.test(origin) ||
       !/^\d{13}\.[0-9a-f]{64}$/.test(credential)) throw new Error('Staging origin or probe credential unavailable');
   const guardOnly = process.env.DW_STAGING_GUARD_ONLY !== 'false';
-  const check = await request('/__staging/guard');
-  const status = await check.json();
+  // `wrangler secret put` publishes a new Worker version; for a few seconds
+  // the previous version (without the credential) still answers 404 NOT_FOUND.
+  let check;
+  let status = {};
+  for (let attempt = 0; attempt < 12; attempt++) {
+    check = await request('/__staging/guard');
+    try {
+      status = await check.json();
+    } catch {
+      status = {};
+    }
+    if (!(check.status === 404 && status.code === 'NOT_FOUND')) break;
+    await new Promise((resolve) => setTimeout(resolve, 5000));
+  }
+  const safeCode = /^[A-Z_]{1,40}$/.test(status.code ?? '') ? status.code : 'NONE';
+  const safeModel = status.model === model ? 'expected' : (typeof status.model === 'string' ? 'other' : 'none');
+  console.log(`Staging guard check: HTTP ${check.status}, code ${safeCode}, model ${safeModel}, AI binding ${status.aiBinding === true}, remaining ${Number.isSafeInteger(status.remaining) ? status.remaining : 'unknown'}`);
   const knownStatuses = ['READY', 'GUARD_UNAVAILABLE', 'SERVICE_BUDGET_EXHAUSTED', 'INSUFFICIENT_TEST_HEADROOM'];
   if (guardOnly && knownStatuses.includes(status.code) && status.model === model) {
     const remaining = Number.isSafeInteger(status.remaining) ? status.remaining : 'unknown';

@@ -951,6 +951,19 @@ class AppLocalizationsEn extends AppLocalizations {
       'Coaching is busy right now. Please try again later.';
 
   @override
+  String coachLimitBudgetUsedUpAt(String time) {
+    return 'Today\'s coaching allowance is used up. Your coach will be back at $time.';
+  }
+
+  @override
+  String get coachLimitBudgetUsedUp =>
+      'Today\'s coaching allowance is used up. Please try again later.';
+
+  @override
+  String get coachLimitServiceProblem =>
+      'Your coach\'s service is having a problem right now. We\'re on it. Please try again in a minute.';
+
+  @override
   String get coachLimitSubscriptionInactive =>
       'Your DateWise Premium subscription isn\'t active. Renew it to keep chatting.';
 

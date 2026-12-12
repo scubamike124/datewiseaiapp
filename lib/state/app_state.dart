@@ -597,6 +597,9 @@ class AppState extends ChangeNotifier {
                 coachMsg.status = MessageStatus.failed;
                 coachMsg.failedStatus = e is CoachUnavailableException ? e.statusCode : null;
                 coachMsg.failedCode = e is CoachUnavailableException ? e.code : null;
+                final retryAfter = e is CoachUnavailableException ? e.retryAfter : null;
+                coachMsg.failedRetryAt =
+                    retryAfter != null && retryAfter > 0 ? DateTime.now().add(Duration(seconds: retryAfter)) : null;
                 coachMsg.failure = replyFailureFor(e);
                 // The server knows about a refund, revocation or expiry before the device may: re-read the
                 // entitlement now, so the composer locks and Settings stops saying "Active" (UI review M2).

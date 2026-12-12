@@ -974,6 +974,19 @@ class AppLocalizationsEs extends AppLocalizations {
       'Hay mucha demanda de coaching en este momento. Inténtalo más tarde.';
 
   @override
+  String coachLimitBudgetUsedUpAt(String time) {
+    return 'Se agotó el cupo de coaching de hoy. Tu coach volverá a las $time.';
+  }
+
+  @override
+  String get coachLimitBudgetUsedUp =>
+      'Se agotó el cupo de coaching de hoy. Inténtalo más tarde.';
+
+  @override
+  String get coachLimitServiceProblem =>
+      'El servicio de tu coach tiene un problema en este momento. Ya estamos trabajando en ello. Inténtalo de nuevo en un minuto.';
+
+  @override
   String get coachLimitSubscriptionInactive =>
       'Tu suscripción a DateWise Premium no está activa. Renuévala para seguir chateando.';
 

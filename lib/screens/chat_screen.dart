@@ -1189,6 +1189,7 @@ class _Bubble extends StatelessWidget {
                               status: message.status,
                               failure: message.failure,
                               code: message.failedCode,
+                              retryAt: message.failedRetryAt,
                               onRetry: onRetry,
                               showPaywallAction: showPaywallAction,
                             )
@@ -1617,6 +1618,7 @@ class _FailedReply extends StatelessWidget {
       required this.onRetry,
       this.failure,
       this.code,
+      this.retryAt,
       this.showPaywallAction = false});
   final String partial;
 
@@ -1626,6 +1628,9 @@ class _FailedReply extends StatelessWidget {
 
   /// The backend's refusal code (chat-v7); a known one shows its limit notice.
   final String? code;
+
+  /// When the refusal ends, if the backend said (see [coachLimitMessage]).
+  final DateTime? retryAt;
   final VoidCallback? onRetry;
 
   /// Only on the newest reply, like "Try again".
@@ -1657,7 +1662,7 @@ class _FailedReply extends StatelessWidget {
                 switch (status) {
                   MessageStatus.stopped => l.chatErrorStopped,
                   MessageStatus.interrupted => l.chatErrorInterrupted,
-                  _ => coachLimitMessage(l, code) ??
+                  _ => coachLimitMessage(l, code, retryAt: retryAt) ??
                       switch (failure) {
                         ReplyFailure.busy => l.chatErrorBusy,
                         ReplyFailure.offline => l.chatErrorOffline,

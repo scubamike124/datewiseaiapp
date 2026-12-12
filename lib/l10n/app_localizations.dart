@@ -1597,6 +1597,24 @@ abstract class AppLocalizations {
   /// **'Coaching is busy right now. Please try again later.'**
   String get coachLimitBusy;
 
+  /// Chat notice: SERVICE_BUDGET_EXHAUSTED with the local time the allowance refills.
+  ///
+  /// In en, this message translates to:
+  /// **'Today\'s coaching allowance is used up. Your coach will be back at {time}.'**
+  String coachLimitBudgetUsedUpAt(String time);
+
+  /// Chat notice: SERVICE_BUDGET_EXHAUSTED when the refill time is unknown.
+  ///
+  /// In en, this message translates to:
+  /// **'Today\'s coaching allowance is used up. Please try again later.'**
+  String get coachLimitBudgetUsedUp;
+
+  /// Chat notice: GUARD_UNAVAILABLE (the usage service failed).
+  ///
+  /// In en, this message translates to:
+  /// **'Your coach\'s service is having a problem right now. We\'re on it. Please try again in a minute.'**
+  String get coachLimitServiceProblem;
+
   /// Chat notice: SUBSCRIPTION_EXPIRED or SUBSCRIPTION_REQUIRED.
   ///
   /// In en, this message translates to:
