@@ -16,7 +16,9 @@ RUN mkdir -p /app/models /data \
 COPY --chmod=0644 backend/apple_jws.js backend/cost_guard.js backend/kokoro_speech.mjs backend/owner_access.js backend/
 COPY --chmod=0644 backend/kokoro/server.mjs backend/kokoro/render.py backend/kokoro/
 RUN chmod 0755 /app/backend /app/backend/kokoro
-USER node
+COPY --chmod=0755 backend/kokoro/entrypoint.sh /usr/local/bin/datewise-kokoro-entrypoint
+USER root
+ENTRYPOINT ["/usr/local/bin/datewise-kokoro-entrypoint"]
 ENV KOKORO_MODEL=/app/models/model.onnx KOKORO_VOICES=/app/models/voices.bin \
     KOKORO_PYTHON=/opt/kokoro/bin/python KOKORO_BIND=0.0.0.0 KOKORO_USAGE_DB=/data/speech.sqlite
 CMD ["node", "backend/kokoro/server.mjs"]
