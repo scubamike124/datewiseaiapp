@@ -37,6 +37,14 @@ try {
     throw new Error('Existing App Store Connect API credentials are unavailable');
   }
   const token = appleToken({ keyId: ASC_KEY_ID, issuer: ASC_ISSUER_ID, privateKey: ASC_KEY_P8 });
+  try {
+    const identifiers = await list('/v1/bundleIds', token, { 'filter[identifier]': bundle });
+    const registered = identifiers.some((item) => item.attributes?.identifier === bundle);
+    console.log('::notice title=Apple catalog::Bundle ID visible to this key: ' + registered);
+  } catch (error) {
+    const status = /^Apple catalog lookup returned HTTP (\d+)$/.exec(error.message)?.[1];
+    console.log('::notice title=Apple catalog::Bundle ID lookup unavailable' + (status ? ' (HTTP ' + status + ')' : ''));
+  }
   const apps = await list('/v1/apps', token, { 'filter[bundleId]': bundle });
   const app = apps.find((item) => item.attributes?.bundleId === bundle && /^\d+$/.test(item.id));
   if (app) console.log('::notice title=Apple catalog::App record found for ' + bundle);
