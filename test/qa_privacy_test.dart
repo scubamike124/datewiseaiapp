@@ -324,15 +324,19 @@ void main() {
     final worker = File('backend/worker.js').readAsStringSync();
     final wrangler = File('backend/wrangler.toml').readAsStringSync();
 
-    test('no logging, no storage bindings, no third-party calls', () {
+    test('no raw logging, conversation storage or outbound third-party calls', () {
       expect(RegExp(r'console\.(log|info|warn|error|debug)').hasMatch(worker), isFalse);
       final bindings = RegExp(r'env\.([A-Z_][A-Z0-9_]*)').allMatches(worker).map((m) => m[1]).toSet();
-      // The two flags are plain text variables. AI is the only service binding.
-      expect(bindings, {'AI', 'ALLOW_AGREE', 'BOUNDED_STAGING_QA'}, reason: 'only the Workers AI binding and its two plain text flags');
+      expect(bindings, {'AI', 'ALLOW_AGREE', 'BOUNDED_STAGING_QA', 'STAGING_PROBE_TOKEN'});
+      expect(worker, contains('logStagingProviderFailure(env);'), reason: 'only categorical provider outcomes');
       expect(RegExp(r'\bfetch\(\s*["`h]').hasMatch(worker), isFalse, reason: 'no outbound fetch to another service');
-      for (final k in ['kv_namespaces', 'd1_databases', 'r2_buckets', 'queues', 'analytics_engine', 'logpush', 'observability']) {
+      for (final k in ['kv_namespaces', 'd1_databases', 'r2_buckets', 'queues', 'analytics_engine', 'logpush']) {
         expect(wrangler.contains(k), isFalse, reason: k);
       }
+      final observations = RegExp(r'^\[.*observability.*\]$', multiLine: true)
+          .allMatches(wrangler).map((match) => match[0]);
+      expect(observations, ['[env.staging.observability.logs]']);
+      expect(wrangler, contains('[env.staging.observability.logs]\nenabled = true\ninvocation_logs = false\npersist = false'));
     });
 
     test('chat-v7 cost guard: every chat request passes admit() before the model', () {

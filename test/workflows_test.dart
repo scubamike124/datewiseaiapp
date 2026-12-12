@@ -435,6 +435,12 @@ void main() {
     });
 
     test('--env staging appears only on staging paths', () {
+      final probe = deployJob.substring(
+        deployJob.indexOf('- name: Check the staging guard and optionally verify ten live replies and audio'),
+        deployJob.indexOf('- name: Print the rollback point'),
+      );
+      expect(probe, contains("if: needs.check.outputs.target == 'chat-v7-staging'"));
+      expect(probe, contains(r'^https://datewise-coach-staging\.'));
       for (final line in s.split('\n').where((l) => l.contains('--env staging'))) {
         final t = line.trim();
         final ok = t.startsWith('#') ||
@@ -445,6 +451,9 @@ void main() {
             t == 'args=(); [ "\$CF_ENV" = "staging" ] && args=(--env staging)' ||
             t.startsWith('chat-v7-staging)    cf_env=staging;') ||
             t.contains('secret list --env staging') ||
+            (probe.contains(line) &&
+                (t.contains('secret put STAGING_PROBE_TOKEN --env staging') ||
+                    t.contains('secret delete STAGING_PROBE_TOKEN --env staging'))) ||
             t.startsWith("command: \${{ format('deploy{0}{1}', needs.check.outputs.target == 'chat-v7-staging' && ' --env staging' || ''");
         expect(ok, isTrue, reason: line);
       }
