@@ -566,6 +566,9 @@ class AppLocalizationsEn extends AppLocalizations {
       'Double-tap to start talking, then double-tap again to send';
 
   @override
+  String get coachPlaybackUnavailable => 'The coach’s audio is unavailable right now. You can read the reply here.';
+
+  @override
   String get voiceRecognitionUnavailable =>
       'Speech recognition isn\'t available on this device right now. You can type your message instead.';
 

@@ -506,6 +506,7 @@ jobs:
       - name: flutter build ipa
         if: steps.secrets.outputs.ready == 'true'
         env:
+          REQUIRE_KOKORO: ${{ inputs.require_kokoro }}
           AVATAR_AUDIO_PATH: ${{ inputs.avatar_audio_path && 'true' || 'false' }}
           # Server-rendered Kokoro speech (https only, checked in the app). Empty unless the audio-path test build is
           # ticked and the repository variable is set; empty means the app uses the native path or the device voice.
@@ -520,7 +521,7 @@ jobs:
           # section 9); production builds pass no define and keep
           # AIConfig.productionUrl.
           STAGING_COACH_URL="https://datewise-coach-staging.scubamike124.workers.dev"
-          DEFINES=(--dart-define=DW_AVATAR_AUDIO_PATH="$AVATAR_AUDIO_PATH" --dart-define=DW_KOKORO_SPEECH_URL="$KOKORO_SPEECH_URL")
+          DEFINES=(--dart-define=DW_REQUIRE_KOKORO="$REQUIRE_KOKORO" --dart-define=DW_AVATAR_AUDIO_PATH="$AVATAR_AUDIO_PATH" --dart-define=DW_KOKORO_SPEECH_URL="$KOKORO_SPEECH_URL")
           if [ "$OWNER_ACCESS" = "true" ]; then DEFINES+=(--dart-define=DW_OWNER_ACCESS=true); fi
           case "$COACH_BACKEND" in
             production|"") COACH_BACKEND=production ;;

@@ -1027,6 +1027,12 @@ abstract class AppLocalizations {
   /// **'Double-tap to start talking, then double-tap again to send'**
   String get tapToTalkHint;
 
+  /// No description provided for @coachPlaybackUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'The coach’s audio is unavailable right now. You can read the reply here.'**
+  String get coachPlaybackUnavailable;
+
   /// No description provided for @voiceRecognitionUnavailable.
   ///
   /// In en, this message translates to:

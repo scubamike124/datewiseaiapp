@@ -587,6 +587,9 @@ class AppLocalizationsEs extends AppLocalizations {
       'Toca dos veces para empezar a hablar y vuelve a tocar dos veces para enviar';
 
   @override
+  String get coachPlaybackUnavailable => 'El audio del coach no está disponible en este momento. Puedes leer la respuesta aquí.';
+
+  @override
   String get voiceRecognitionUnavailable =>
       'El reconocimiento de voz no está disponible en este dispositivo por ahora. Puedes escribir tu mensaje.';
 

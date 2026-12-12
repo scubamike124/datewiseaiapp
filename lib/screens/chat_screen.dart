@@ -18,6 +18,7 @@ import '../services/reply_language.dart';
 import '../services/speech_service.dart';
 import '../services/store_service.dart';
 import '../services/voice_service.dart';
+import '../services/voice_timing.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../widgets/coach_text.dart';
@@ -111,6 +112,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     _state = context.read<AppState>();
     _voice = context.read<VoiceService>();
     _speech = context.read<SpeechService>();
+    final voice = _voice;
+    if (voice is DeviceVoiceService) voice.kokoroFailures.addListener(_showPlaybackUnavailable);
     _dataEpoch = _state.dataEpoch;
     _state.addListener(_onState);
     // Opening the keyboard shows the newest message right above it.
@@ -176,6 +179,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     _ticker?.cancel();
     _justSentTimer?.cancel();
     _listenGen++;
+    final voice = _voice;
+    if (voice is DeviceVoiceService) voice.kokoroFailures.removeListener(_showPlaybackUnavailable);
     _voice.stop();
     _speech.cancel();
     _input.dispose();
@@ -202,10 +207,21 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       if (_listening && mounted) setState(() => _listening = false);
     }
     final responding = _state.isResponding;
+    if (responding && _voiceMode && _readAloud) {
+      final voice = _voice;
+      final last = _state.activeThread?.messages.lastOrNull;
+      if (last != null && !last.isUser && last.text.trim().isNotEmpty) {
+        VoiceTiming.mark('ai_first_text');
+        if (voice is DeviceVoiceService) {
+          voice.prefetchKokoro(parseReply(last.text).body, _state.selectedCoach);
+        }
+      }
+    }
     if (_wasResponding && !responding && _voiceMode && _readAloud) {
       final last = _state.activeThread?.messages.lastOrNull;
       // Only a complete reply is read aloud, never a failed or stopped one.
       if (last != null && !last.isUser && last.status == MessageStatus.ok && last.text.trim().isNotEmpty) {
+        VoiceTiming.mark('ai_reply_ready');
         _voice.speak(parseReply(last.text).body, _state.selectedCoach);
       }
     }
@@ -260,6 +276,9 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       if (mounted && fromVoice) _keepTranscript(text, note: false);
       return;
     }
+    final voice = _voice;
+    if (voice is DeviceVoiceService) voice.resetKokoroPrefetch();
+    if (fromVoice) VoiceTiming.mark('coach_send');
     final sent = await _state.sendMessage(text, onAccepted: () {
       if (fromComposer && mounted && _input.text == text) _input.clear();
       _justSent = true;
@@ -323,13 +342,28 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     return EdgeInsets.fromLTRB(15, 5, 15, 10 + lift);
   }
 
+  void _showPlaybackUnavailable() {
+    if (!mounted || !widget.active) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      behavior: SnackBarBehavior.floating,
+      margin: _aboveDock(),
+      content: Text(_speechNotice.coachPlaybackUnavailable),
+    ));
+  }
+
+  // Voice notices follow the language being recognized, including when a
+  // Spanish coach is selected in an English interface.
+  AppLocalizations get _speechNotice => lookupAppLocalizations(AppLocales.of(
+        ReplyLanguage.forMic(_state.selectedCoach, _state.activeThread?.messages ?? const []),
+      ));
+
   /// "I didn't catch that": listening ended with nothing heard.
   void _showNoSpeech() {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
       key: const ValueKey('voice-no-speech'),
       behavior: SnackBarBehavior.floating,
       margin: _aboveDock(),
-      content: Text(context.l10n.voiceNoSpeech),
+      content: Text(_speechNotice.voiceNoSpeech),
     ));
   }
 
@@ -342,7 +376,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         // Still "available" means permission is fine but the recognizer is
         // not (e.g. Siri & Dictation off): say so, not "permission needed".
         if (_speech.available) {
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(context.l10n.voiceRecognitionUnavailable)));
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(_speechNotice.voiceRecognitionUnavailable)));
         } else {
           _showPermissionNeeded();
         }
@@ -405,10 +439,12 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     // in it; each with its regional fallbacks (es-MX → es-US → es-ES → es).
     final micLanguage = ReplyLanguage.forMic(_state.selectedCoach, _state.activeThread?.messages ?? const []);
     final locales = SpeechService.localesFor(micLanguage);
+    VoiceTiming.start();
     final result = await _speech.start(
       localeId: locales.first,
       fallbackLocales: locales.sublist(1),
       onWords: (w) {
+        if (w.isNotEmpty && gen == _listenGen) VoiceTiming.mark('transcription_first_partial');
         if (mounted && gen == _listenGen) setState(() => _partial = w);
       },
       onUnsupported: () {
@@ -442,7 +478,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     if (why == SpeechStart.denied) {
       _showPermissionNeeded();
     } else {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(context.l10n.voiceLanguageUnsupported)));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(_speechNotice.voiceLanguageUnsupported)));
     }
   }
 
@@ -450,6 +486,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   /// heard is sent; nothing heard leaves "Listening…" with a gentle note.
   /// A permission error ends it as a denial (Open Settings).
   void _listenEnded(String words) {
+    VoiceTiming.mark('speech_auto_end');
+    VoiceTiming.mark('transcription_ready');
     final text = words.trim().isNotEmpty ? words : _partial;
     _listenGen++;
     _holding = false;
@@ -470,7 +508,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   /// Microphone or speech permission denied: says so, with "Open Settings"
   /// where the system allows it.
   void _showPermissionNeeded() {
-    final l = context.l10n;
+    final l = _speechNotice;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
       key: const ValueKey('voice-permission-snackbar'),
       persist: false,
@@ -507,6 +545,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   Future<void> _finishListening(int gen) async {
     if (!_listening || gen != _listenGen) return;
     final mine = ++_listenGen;
+    VoiceTiming.mark('speech_released');
     // A recognizer that never reports its result must not swallow what was said: after [stopWait] what was heard so
     // far is used, and recognition is canceled.
     final words = await _speech.stop().timeout(stopWait, onTimeout: () {
@@ -515,6 +554,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     });
     // The session was ended meanwhile (voice closed, data deleted, a new press): nothing is sent or shown.
     if (!mounted || mine != _listenGen) return;
+    VoiceTiming.mark('transcription_ready');
     final text = words.isNotEmpty ? words : _partial;
     setState(() {
       _listening = false;
