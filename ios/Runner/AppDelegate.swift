@@ -411,7 +411,7 @@ private final class ContinuousDictationChannel {
       defer { lock.unlock() }
       if let request {
         request.append(buffer)
-      } else if holding {
+      } else if holding && buffer.frameLength > 0 {
         guard pending.count < 160, let copy = AVAudioPCMBuffer(
           pcmFormat: buffer.format, frameCapacity: buffer.frameLength
         ) else {
@@ -473,7 +473,7 @@ private final class ContinuousDictationChannel {
       guard engine != nil, stopReply == nil else { reply(""); return }
       stopReply = reply
       stopInput()
-      for segment in segments where !segment.complete { segment.request.endAudio() }
+      if !rotating { segments.last?.request.endAudio() }
       finishIfReady()
     case "cancel":
       let pending = stopReply
@@ -519,14 +519,20 @@ private final class ContinuousDictationChannel {
     for (name, object) in [
       (UIApplication.didEnterBackgroundNotification, nil),
       (AVAudioSession.interruptionNotification, nil),
+      (AVAudioSession.routeChangeNotification, nil),
       (.AVAudioEngineConfigurationChange, inputEngine)
     ] as [(Notification.Name, AnyObject?)] {
-      observers.append(center.addObserver(forName: name, object: object, queue: .main) { [weak self] notice in
+      observers.append(center.addObserver(forName: name, object: object, queue: .main) { [weak self, weak inputEngine] notice in
+        guard let self, let inputEngine, self.engine === inputEngine else { return }
         if notice.name == AVAudioSession.interruptionNotification,
            notice.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt != AVAudioSession.InterruptionType.began.rawValue {
           return
         }
-        self?.fail()
+        if notice.name == AVAudioSession.routeChangeNotification,
+           notice.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt != AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue {
+          return
+        }
+        self.fail()
       })
     }
   }
