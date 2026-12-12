@@ -340,6 +340,7 @@ export class UsageGuard {
       reserve: () => this.reserve(body),
       settle: () => this.settle(body),
       budget: () => this.budget(body),
+      'budget-remaining': () => this.budgetRemaining(body),
       'budget-settle': () => this.budgetSettle(body),
       'set-revoked': () => this.setRevoked(body),
       'sub-event': () => this.subEvent(body),
@@ -477,6 +478,17 @@ export class UsageGuard {
     return { ok: true, activeUntil: Math.max(renewed, grace), via: grace > renewed ? 'grace' : 'renewal' };
   }
 
+  async budgetRemaining({ now, daily, monthly, sandboxDaily }) {
+    const s = (await this.storage.get('g')) || {};
+    const today = s.day === dayKey(now);
+    const thisMonth = s.month === monthKey(now);
+    return Math.max(0, Math.min(
+      daily - (today ? s.spent || 0 : 0),
+      sandboxDaily - (today ? s.sbxSpent || 0 : 0),
+      monthly > 0 ? monthly - (thisMonth ? s.monthSpent || 0 : 0) : Infinity,
+    ));
+  }
+
   async budget({ now, neurons, daily, monthly, anon, anonDaily, sandbox, sandboxDaily }) {
     const s = (await this.storage.get('g')) || {};
     const day = dayKey(now);
@@ -595,14 +607,38 @@ async function failOpenAllowed(env, cfg, key, now) {
  * Returns { response } to send as-is, or { ticket } with headers to add and
  * finish(actualNeurons, { refund }) to call once when the work is done.
  */
-export async function admit(request, env, cors, { kind, model, inTokens, outTokens, neurons, requireToken = false }) {
+export async function stagingGuardStatus(env, needed) {
   const cfg = guardConfig(env);
+  try {
+    const remaining = await callDo(env, 'global', 'budget-remaining', {
+      now: Date.now(), daily: cfg.DAILY_NEURON_BUDGET,
+      monthly: cfg.MONTHLY_NEURON_BUDGET, sandboxDaily: cfg.SANDBOX_NEURON_BUDGET,
+    });
+    if (!Number.isSafeInteger(remaining) || remaining < 0) throw new Error('Invalid budget response');
+    return { code: remaining >= needed ? 'READY' : 'SERVICE_BUDGET_EXHAUSTED', remaining };
+  } catch {
+    return { code: 'GUARD_UNAVAILABLE' };
+  }
+}
+
+export async function admit(request, env, cors, { kind, model, inTokens, outTokens, neurons, requireToken = false, stagingProbe = false }) {
+  const cfg = guardConfig(env);
+  // Staging diagnostics contain only categorical fields and aggregate budget
+  // counts. The existing production log schema is maintained.
+  const usage = (fields) => {
+    if (env.BOUNDED_STAGING_QA === '1') {
+      const { kind, outcome, scope, phase, reserve, neurons } = fields;
+      logUsage({ kind, outcome, scope, phase, reserve, neurons });
+    } else {
+      logUsage(fields);
+    }
+  };
   const now = Date.now();
   const hasGuard = Boolean(env.USAGE_GUARD && typeof env.USAGE_GUARD.idFromName === 'function');
   const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
   const netKey = await anonKey(cfg, ip);
   if (!(await ipAllowed(env, cfg, netKey.slice(5, 37), now))) {
-    logUsage({ kind, outcome: 'RATE_LIMITED', scope: 'ip' });
+    usage({ kind, outcome: 'RATE_LIMITED', scope: 'ip' });
     return { response: guardError('RATE_LIMITED', cors, { retryAfter: 60 }) };
   }
 
@@ -622,7 +658,10 @@ export async function admit(request, env, cors, { kind, model, inTokens, outToke
   // normal limits. Absent, invalid, expired or disabled: the request is judged as before, by the JWS.
   const ownerTok = request.headers.get('X-DateWise-Owner');
   const owner = ownerTok ? await verifyOwnerToken(ownerTok, env, now) : null;
-  if (owner) {
+  if (stagingProbe && env.BOUNDED_STAGING_QA === '1' && kind === 'chat') {
+    key = await subscriberKey(cfg, { environment: 'Sandbox', originalTransactionId: 'staging-coach-fixture-v1' });
+    limits = { ...base, daily: Math.min(cfg.SANDBOX_DAILY_LIMIT, 10), monthly: cfg.MONTHLY_MESSAGE_LIMIT };
+  } else if (owner) {
     key = await ownerKey(cfg, owner.deviceId);
     limits = { ...base, daily: cfg.DAILY_MESSAGE_LIMIT, monthly: cfg.MONTHLY_MESSAGE_LIMIT };
   } else if (jws) {
@@ -653,7 +692,7 @@ export async function admit(request, env, cors, { kind, model, inTokens, outToke
           /* best effort */
         }
       }
-      logUsage({ kind, outcome: r.code, reason: r.reason });
+      usage({ kind, outcome: r.code, reason: r.reason });
       return { response: guardError(r.code, cors) };
     }
     verified = r.tx;
@@ -664,31 +703,31 @@ export async function admit(request, env, cors, { kind, model, inTokens, outToke
   } else if (requireToken || cfg.REQUIRE_SUBSCRIPTION) {
     // v2 chat always needs a subscription; REQUIRE_SUBSCRIPTION=1 also refuses
     // the token-less v1 (legacy) chat and photo requests.
-    logUsage({ kind, outcome: 'SUBSCRIPTION_REQUIRED' });
+    usage({ kind, outcome: 'SUBSCRIPTION_REQUIRED' });
     return { response: guardError('SUBSCRIPTION_REQUIRED', cors) };
   } else {
     key = netKey;
     limits = { ...base, daily: cfg.ANON_DAILY_LIMIT, monthly: cfg.ANON_MONTHLY_LIMIT };
   }
-  const anon = !jws && !owner;
-  const sandbox = verified?.environment === 'Sandbox';
+  const anon = !jws && !owner && !stagingProbe;
+  const sandbox = stagingProbe || verified?.environment === 'Sandbox';
   const who = cfg.SALT_SET ? key.slice(0, key.indexOf(':') + 13) : undefined;
   const reserveNeurons = neurons ?? neuronsFor(model, inTokens, outTokens);
 
-  const closed = () => {
-    logUsage({ kind, who, outcome: 'GUARD_UNAVAILABLE' });
+  const closed = (phase) => {
+    usage({ kind, who, outcome: 'GUARD_UNAVAILABLE', phase });
     return { response: guardError('GUARD_UNAVAILABLE', cors, { retryAfter: 30 }) };
   };
   // A Durable Object call threw: a verified Production subscriber may get the
   // opt-in bounded allowance (see failOpenAllowed); everyone else is refused.
-  const unavailable = async () => {
+  const unavailable = async (phase) => {
     if (verified && !sandbox && (await failOpenAllowed(env, cfg, key, now))) {
-      logUsage({ kind, who, outcome: 'fail_open', reserve: reserveNeurons });
+      usage({ kind, who, outcome: 'fail_open', reserve: reserveNeurons });
       let done = false;
       const finish = async (actualNeurons, { refund = false } = {}) => {
         if (done) return;
         done = true;
-        logUsage({ kind, who, outcome: refund ? 'fail_open_failed' : 'fail_open_ok', neurons: Math.max(0, Math.ceil(actualNeurons)) });
+        usage({ kind, who, outcome: refund ? 'fail_open_failed' : 'fail_open_ok', neurons: Math.max(0, Math.ceil(actualNeurons)) });
       };
       // degraded: the caller applies the legacy per-request caps before the model runs.
       return {
@@ -703,19 +742,19 @@ export async function admit(request, env, cors, { kind, model, inTokens, outToke
         },
       };
     }
-    return closed();
+    return closed(phase);
   };
   // No binding is a configuration error, not an outage: always fail closed.
-  if (!hasGuard) return closed();
+  if (!hasGuard) return closed('binding');
 
   let sub;
   try {
     sub = await callDo(env, key, 'reserve', { now, txHash: tx, limits });
   } catch {
-    return await unavailable();
+    return await unavailable('subscriber');
   }
   if (!sub.ok) {
-    logUsage({ kind, who, outcome: sub.code });
+    usage({ kind, who, outcome: sub.code });
     return { response: guardError(sub.code, cors, { resetAt: sub.resetAt, retryAfter: sub.retryAfter }) };
   }
   const releaseSub = (refund) =>
@@ -735,11 +774,11 @@ export async function admit(request, env, cors, { kind, model, inTokens, outToke
     });
   } catch {
     await releaseSub(true);
-    return await unavailable();
+    return await unavailable('budget');
   }
   if (!budget.ok) {
     await releaseSub(true);
-    logUsage({ kind, who, outcome: 'SERVICE_BUDGET_EXHAUSTED', reserve: reserveNeurons, anon });
+    usage({ kind, who, outcome: 'SERVICE_BUDGET_EXHAUSTED', reserve: reserveNeurons, anon });
     return { response: guardError('SERVICE_BUDGET_EXHAUSTED', cors, { retryAfter: budget.retryAfter }) };
   }
 
@@ -759,7 +798,7 @@ export async function admit(request, env, cors, { kind, model, inTokens, outToke
       releaseSub(refund),
       callDo(env, 'global', 'budget-settle', { day: budget.day, reserved: reserveNeurons, actual, anon, sandbox }).catch(() => {}),
     ]);
-    logUsage({
+    usage({
       kind,
       who,
       outcome: refund ? 'failed' : 'ok',
