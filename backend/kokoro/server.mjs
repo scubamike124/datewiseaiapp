@@ -37,66 +37,127 @@ const reserve = ledger.prepare(`
 `);
 
 const python = process.env.KOKORO_PYTHON ?? 'python3';
-const idleMs = Number(process.env.KOKORO_ENGINE_IDLE_MS ?? 45_000);
-if (!Number.isSafeInteger(idleMs) || idleMs < 1_000 || idleMs > 300_000) {
-  throw new Error('Invalid renderer idle timeout');
+function setting(name, fallback, min, max) {
+  const value = Number(process.env[name] ?? fallback);
+  if (!Number.isSafeInteger(value) || value < min || value > max) throw new Error(`Invalid ${name}`);
+  return value;
 }
+// Build 55319 unloaded the engine after 45 s, so most conversation turns paid a cold start (Python, ONNX Runtime and
+// the model) inside a four-second deadline, which then killed the engine and made the next turn cold again. The engine
+// now stays loaded while the service is awake (Railway still sleeps the whole service when it is idle), startup has its
+// own deadline, and the render deadline grows with the text instead of a flat four seconds (a 150-character sentence,
+// the longest chunk the app sends, took 4.2 s on a 4-core machine).
+const idleMs = setting('KOKORO_ENGINE_IDLE_MS', 300_000, 1_000, 900_000);
+const startupMs = setting('KOKORO_STARTUP_TIMEOUT_MS', 20_000, 100, 60_000);
+const renderBaseMs = setting('KOKORO_RENDER_BASE_MS', 3_000, 100, 20_000);
+const renderPerCharMs = setting('KOKORO_RENDER_MS_PER_CHAR', 40, 0, 200);
+// One render runs; up to this many more wait (the app asks for the next sentence while the current one plays).
+const maxQueued = setting('KOKORO_MAX_QUEUED', 2, 0, 8);
+const renderDeadlineMs = chars => Math.min(20_000, renderBaseMs + renderPerCharMs * chars);
 for (const path of [KOKORO_MODEL, KOKORO_VOICES]) accessSync(path, constants.R_OK);
 
 let engine;
 let idleTimer;
-let pending;
+let queued = 0;
+let tail = Promise.resolve();
+
 function stopEngine() {
-  const child = engine;
-  engine = undefined;
-  child?.kill('SIGKILL');
+  engine?.fail(new Error('renderer stopped'));
 }
 
-function startEngine(request) {
+/** Starts the warm engine once; later calls return the same one. `ready` settles when the model is loaded. */
+function startEngine() {
+  if (engine) return engine;
   const child = spawn(python, [
     fileURLToPath(new URL('./render.py', import.meta.url)), KOKORO_MODEL, KOKORO_VOICES,
   ], { stdio: ['pipe', 'pipe', 'ignore'] });
-  engine = child;
-  const stopped = () => {
-    if (engine !== child) return;
-    stopEngine();
-    pending?.reject(new Error('renderer stopped'));
+  let markReady;
+  let markFailed;
+  const current = {
+    child,
+    isReady: false,
+    pending: undefined,
+    ready: new Promise((resolve, reject) => { markReady = resolve; markFailed = reject; }),
+    fail(error) {
+      if (engine === current) engine = undefined;
+      clearTimeout(startTimer);
+      child.kill('SIGKILL');
+      markFailed(error);
+      current.pending?.reject(error);
+      current.pending = undefined;
+    },
   };
+  current.ready.catch(() => {});
+  const startTimer = setTimeout(() => current.fail(new Error('renderer start timed out')), startupMs);
+  startTimer.unref();
+  const stopped = () => current.fail(new Error('renderer stopped'));
   child.on('error', stopped);
   child.stdin.on('error', stopped);
   child.on('exit', stopped);
-
   createInterface({ input: child.stdout }).on('line', line => {
-    if (engine !== child || !pending) return;
+    if (engine !== current) return;
+    let reply;
     try {
-      const reply = JSON.parse(line);
-      if (reply.ready === true) child.stdin.write(JSON.stringify(request) + '\n');
-      else if (reply.error) pending.reject(new Error('renderer failed'));
-      else pending.resolve(reply);
+      reply = JSON.parse(line);
     } catch {
-      pending.reject(new Error('renderer sent invalid data'));
+      current.fail(new Error('renderer sent invalid data'));
+      return;
     }
+    if (reply.ready === true) {
+      clearTimeout(startTimer);
+      current.isReady = true;
+      markReady();
+      return;
+    }
+    const pending = current.pending;
+    current.pending = undefined;
+    if (!pending) return;
+    if (reply.error) pending.reject(new Error('renderer failed'));
+    else pending.resolve(reply);
+  });
+  engine = current;
+  return current;
+}
+
+function scheduleIdle() {
+  clearTimeout(idleTimer);
+  if (queued === 0) idleTimer = setTimeout(stopEngine, idleMs).unref();
+}
+
+async function renderOnEngine(request) {
+  const current = startEngine();
+  await current.ready;
+  if (engine !== current) throw new Error('renderer stopped');
+  return await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => current.fail(new Error('renderer timed out')), renderDeadlineMs(request.text.length));
+    current.pending = {
+      resolve: value => { clearTimeout(timer); resolve(value); },
+      reject: error => { clearTimeout(timer); reject(error); },
+    };
+    current.child.stdin.write(JSON.stringify(request) + '\n');
   });
 }
 
-async function render(request) {
+/** Runs renders one at a time, in arrival order (each caller holds a slot from [admitRender]). */
+function render(request) {
   clearTimeout(idleTimer);
-  let timer;
-  try {
-    return await new Promise((resolve, reject) => {
-      pending = { resolve, reject };
-      timer = setTimeout(() => {
-        stopEngine();
-        reject(new Error('renderer timed out'));
-      }, 4_000);
-      if (engine) engine.stdin.write(JSON.stringify(request) + '\n');
-      else startEngine(request);
-    });
-  } finally {
-    pending = undefined;
-    clearTimeout(timer);
-    idleTimer = setTimeout(stopEngine, idleMs).unref();
-  }
+  const job = () => renderOnEngine(request);
+  const run = tail.then(job, job);
+  tail = run.then(() => {}, () => {});
+  return run;
+}
+
+/** Takes a render slot (one running plus [maxQueued] waiting), or returns false when none is free. */
+function admitRender() {
+  if (queued > maxQueued) return false;
+  queued++;
+  clearTimeout(idleTimer);
+  return true;
+}
+
+function releaseRender() {
+  queued--;
+  scheduleIdle();
 }
 
 const clips = new Map();
@@ -106,7 +167,6 @@ function prune() {
 }
 const entitlementConfig = guardConfig({ ALLOW_SANDBOX: '1', EXPIRY_LEEWAY_MINUTES: '0' });
 const maxBody = 8_192;
-let rendering = false;
 
 function send(res, status, body) {
   res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
@@ -149,11 +209,12 @@ const server = http.createServer(async (req, res) => {
       serveClip(req, res, clip);
       return;
     }
-    if (req.url !== '/v1/speech' || req.method !== 'POST') {
+    const warm = req.url === '/v1/warm' && req.method === 'POST';
+    if (!warm && (req.url !== '/v1/speech' || req.method !== 'POST')) {
       send(res, 404, { error: 'not_found' });
       return;
     }
-    if (budget === 0 || rendering) {
+    if (budget === 0 || (!warm && queued > maxQueued)) {
       send(res, 503, { error: 'speech_unavailable' });
       return;
     }
@@ -168,6 +229,14 @@ const server = http.createServer(async (req, res) => {
         return;
       }
     }
+    if (warm) {
+      // Loads the model ahead of the first sentence (the app calls this when the user starts talking), so the
+      // reply does not wait for a cold start. Nothing is rendered or charged; only subscribers can call it.
+      const current = startEngine();
+      scheduleIdle();
+      send(res, current.isReady ? 200 : 202, { ready: current.isReady });
+      return;
+    }
     const chunks = [];
     let size = 0;
     for await (const chunk of req) {
@@ -178,11 +247,10 @@ const server = http.createServer(async (req, res) => {
       }
       chunks.push(chunk);
     }
-    if (rendering) {
+    if (!admitRender()) {
       send(res, 503, { error: 'speech_unavailable' });
       return;
     }
-    rendering = true;
     let budgetExceeded = false;
     try {
       const result = await handleSpeech({
@@ -212,7 +280,7 @@ const server = http.createServer(async (req, res) => {
       } });
       send(res, budgetExceeded ? 429 : result.status, budgetExceeded ? { error: 'speech_limit' } : result.json);
     } finally {
-      rendering = false;
+      releaseRender();
     }
   } catch {
     if (!res.headersSent) send(res, 503, { error: 'speech_unavailable' });
