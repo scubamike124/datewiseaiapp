@@ -80,6 +80,12 @@ jobs:
             echo "::notice title=DateWise $label::$values and unauthenticated POST: $status $code"
             [[ "$status" == 403 && "$code" == SUBSCRIPTION_REQUIRED ]]
           }
+          for page in privacy-policy terms-of-service support.html; do
+            status=$(curl --proto '=https' --silent --show-error --max-time 15 \
+              --output "$RUNNER_TEMP/datewise-public-page.html" --write-out '%{http_code}' \
+              "https://datewise-legal.lovable.app/$page")
+            echo "::notice title=DateWise Lovable page::$page HTTP $status"
+          done
           probe_coach staging https://datewise-coach-staging.scubamike124.workers.dev
           production=$(curl --proto '=https' -fsS --max-time 15 'https://datewise-photo-coach.scubamike124.workers.dev/?version')
           echo "::notice title=DateWise production version::$(jq -c '{version,limits}' <<< "$production")"
