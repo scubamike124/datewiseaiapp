@@ -1,6 +1,6 @@
 """App Store Connect API signing for .github/workflows/ios-build.yml (signing: api).
 
-Two commands, run on the macOS runner with PyJWT and cryptography in a venv
+Commands with PyJWT and cryptography in a venv
 (the same approach as tool/asc/verify_asc.py on claude/asc-verify):
 
   create   POST a new Apple Distribution certificate for a CSR made on the
@@ -10,6 +10,9 @@ Two commands, run on the macOS runner with PyJWT and cryptography in a venv
            soon as Apple returns it, so cleanup can undo a partial run.
   cleanup  DELETE the profile, and revoke (DELETE) the certificate when
            REVOKE_CERT is "true", using the ids in STATE_FILE.
+
+  internal-access  Verify a processed DateWise internal-only build, and link
+                   it to the existing iPhone demo internal group if needed.
 
 Only ids, types and HTTP status / Apple error codes are printed. The .p8, the
 token, the CSR, the certificate and the profile contents are never printed.
@@ -185,11 +188,209 @@ def cleanup():
         fail("Cleanup incomplete, remove by hand in Certificates, Identifiers & Profiles: " + "; ".join(problems))
 
 
+def next_build_number():
+    floor = os.environ.get("DATEWISE_BUILD_FLOOR", "")
+    if not re.fullmatch(r"[5-9][0-9]{4}", floor):
+        fail("Expected an internal staging build floor from 50000 to 99999.")
+    path = "/v1/builds"
+    params = {"filter[app]": "6780110141", "filter[preReleaseVersion.platform]": "IOS",
+              "fields[builds]": "version", "limit": "200"}
+    highest = int(floor) - 1
+    seen = set()
+    while True:
+        status, body = call("GET", path, params=params)
+        if status != 200 or not isinstance(body.get("data"), list):
+            fail(f"Could not read DateWise iOS build numbers (HTTP {status} {codes(body)}).")
+        for row in body["data"]:
+            uploaded = row.get("attributes", {}).get("version", "")
+            if not isinstance(uploaded, str) or not re.fullmatch(r"[0-9]+(?:\.[0-9]+){0,2}", uploaded):
+                fail("App Store Connect returned an unrecognized DateWise iOS build number.")
+            highest = max(highest, int(uploaded.split(".", 1)[0]))
+        next_url = (body.get("links") or {}).get("next")
+        if not next_url:
+            break
+        cursor = urllib.parse.urlsplit(next_url)
+        if (cursor.scheme, cursor.netloc, cursor.path) != ("https", "api.appstoreconnect.apple.com", path) or next_url in seen:
+            fail("App Store Connect returned an unexpected build pagination link.")
+        seen.add(next_url)
+        params = urllib.parse.parse_qsl(cursor.query)
+    if highest >= 99999:
+        fail("DateWise has exhausted the five-digit internal build range.")
+    print(highest + 1)
+
+
+def internal_access():
+    number = os.environ.get("DATEWISE_INTERNAL_BUILD", "")
+    if not re.fullmatch(r"[5-9][0-9]{4}", number):
+        fail("Expected a DateWise staging build number from 50000 to 99999.")
+
+    version = os.environ.get("DATEWISE_INTERNAL_VERSION", "")
+    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
+        fail("Expected the DateWise marketing version from pubspec.yaml.")
+
+    app_id = "6780110141"
+    query = {
+        "filter[app]": app_id,
+        "filter[version]": number,
+        "filter[preReleaseVersion.platform]": "IOS",
+        "filter[preReleaseVersion.version]": version,
+        "fields[builds]": "version,processingState,expired,buildAudienceType",
+        "limit": "2",
+    }
+
+    def api(method, path, accepted, **kwargs):
+        status, body = call(method, path, **kwargs)
+        if status not in accepted:
+            fail(f"{method} {path}: HTTP {status} {codes(body)}.")
+        return body
+
+    for attempt in range(36):
+        builds = api("GET", "/v1/builds", (200,), params=query).get("data", [])
+        if len(builds) > 1:
+            fail(f"Ambiguous iOS build {number}.")
+        if builds:
+            build = builds[0]
+            attrs = build.get("attributes", {})
+            if attrs.get("version") != number or attrs.get("expired") is True:
+                fail(f"iOS build {number} is expired or mismatched.")
+            if attrs.get("processingState") == "VALID":
+                if attrs.get("buildAudienceType") != "INTERNAL_ONLY" or attrs.get("expired") is not False:
+                    fail(f"iOS build {number} is not confirmed internal-only and unexpired.")
+                build_path = urllib.parse.quote(build["id"], safe="")
+                details = api("GET", f"/v1/builds/{build_path}/buildBetaDetail", (200,)).get("data", {})
+                beta_state = details.get("attributes", {}).get("internalBuildState")
+                if beta_state in ("READY_FOR_BETA_TESTING", "IN_BETA_TESTING"):
+                    break
+                if beta_state != "PROCESSING":
+                    fail(f"iOS build {number} is not ready for internal testing ({beta_state}).")
+            elif attrs.get("processingState") != "PROCESSING":
+                fail(f"Apple could not process iOS build {number}.")
+        if attempt < 35:
+            time.sleep(30)
+    else:
+        fail(f"Apple has not finished processing iOS build {number}.")
+
+    reference = os.environ.get("DATEWISE_INTERNAL_REFERENCE", "0")
+    if reference not in ("", "0"):
+        if not re.fullmatch(r"[0-9]{1,5}", reference) or int(reference) >= int(number):
+            fail("Expected a reference build older than the internal candidate.")
+        previous = api("GET", "/v1/builds", (200,), params={
+            **query, "filter[version]": reference,
+        }).get("data", [])
+        if len(previous) != 1 or previous[0].get("attributes", {}).get("version") != reference:
+            fail(f"Could not identify the previous DateWise iOS build {reference}.")
+
+        def group_builds(row_id):
+            path = f"/v1/betaGroups/{row_id}/relationships/builds"
+            body = api("GET", path, (200,), params={"limit": "200"})
+            if (body.get("links") or {}).get("next"):
+                fail("Internal group build history could not be verified in one page.")
+            return {row["id"] for row in body.get("data", [])}
+
+        groups = api("GET", "/v1/betaGroups", (200,), params={
+            "filter[app]": app_id, "filter[isInternalGroup]": "true",
+            "fields[betaGroups]": "name,isInternalGroup,hasAccessToAllBuilds", "limit": "50",
+        })
+        if (groups.get("links") or {}).get("next"):
+            fail("Internal tester groups could not be verified in one page.")
+        prior_id = previous[0]["id"]
+        build_id = build["id"]
+        previous_access = []
+        for row in groups.get("data", []):
+            attrs = row.get("attributes", {})
+            if attrs.get("isInternalGroup") is not True:
+                continue
+            row_id = urllib.parse.quote(row["id"], safe="")
+            all_builds = attrs.get("hasAccessToAllBuilds") is True
+            related = set() if all_builds else group_builds(row_id)
+            if not all_builds and prior_id not in related:
+                continue
+            enrolled = api("GET", f"/v1/betaGroups/{row_id}/relationships/betaTesters", (200,),
+                           params={"limit": "1"}).get("data", [])
+            if enrolled:
+                previous_access.append((row_id, all_builds or build_id in related))
+
+        if previous_access and all(enabled for _, enabled in previous_access):
+            print(f"DateWise iOS build {number} is available to every enrolled internal group that has build {reference}.")
+            return
+        if len(previous_access) != 1:
+            fail(f"Could not identify a unique enrolled internal group for the previous build {reference}.")
+        row_id, _ = previous_access[0]
+        api("POST", f"/v1/betaGroups/{row_id}/relationships/builds", (204,), body={
+            "data": [{"type": "builds", "id": build_id}],
+        })
+        for _ in range(4):
+            if build_id in group_builds(row_id):
+                print(f"DateWise iOS build {number} is available to the same enrolled internal group as build {reference}.")
+                return
+            time.sleep(2)
+        fail(f"Could not verify access to build {number} for the existing enrolled internal group.")
+
+    groups = api("GET", "/v1/betaGroups", (200,), params={
+        "filter[app]": app_id, "filter[name]": "iPhone demo", "filter[isInternalGroup]": "true",
+        "fields[betaGroups]": "name,isInternalGroup,hasAccessToAllBuilds", "limit": "2",
+    }).get("data", [])
+    if len(groups) != 1:
+        # Report existing access when an internal group already includes the build.
+        # Never assign a build to another group by guessing who is enrolled.
+        internal_groups = api("GET", "/v1/betaGroups", (200,), params={
+            "filter[app]": app_id, "filter[isInternalGroup]": "true",
+            "fields[betaGroups]": "name,isInternalGroup,hasAccessToAllBuilds", "limit": "50",
+        }).get("data", [])
+        available = False
+        for row in internal_groups:
+            flags = row.get("attributes", {})
+            if flags.get("isInternalGroup") is not True:
+                continue
+            row_id = urllib.parse.quote(row["id"], safe="")
+            if flags.get("hasAccessToAllBuilds") is not True:
+                related = api("GET", f"/v1/betaGroups/{row_id}/relationships/builds", (200,),
+                              params={"limit": "200"})
+                if not any(item.get("id") == build["id"] for item in related.get("data", [])):
+                    continue
+            testers = api("GET", f"/v1/betaGroups/{row_id}/relationships/betaTesters", (200,),
+                          params={"limit": "1"}).get("data", [])
+            available = available or bool(testers)
+        if available:
+            print(f"DateWise iOS build {number} is processed and already available to enrolled internal testers.")
+            return
+        fail(f"DateWise iOS build {number} is processed and internal-only. No existing iPhone demo group or enrolled group access could be confirmed.")
+    group = groups[0]
+    attrs = group.get("attributes", {})
+    if attrs.get("isInternalGroup") is not True or attrs.get("name") != "iPhone demo":
+        fail("The iPhone demo group is not confirmed internal.")
+
+    group_id = urllib.parse.quote(group["id"], safe="")
+    build_id = build["id"]
+    testers = api("GET", f"/v1/betaGroups/{group_id}/relationships/betaTesters", (200,),
+                  params={"limit": "1"}).get("data", [])
+    if not testers:
+        fail("The iPhone demo internal group has no enrolled testers.")
+    if attrs.get("hasAccessToAllBuilds") is not True:
+        linked_query = {**query, "filter[betaGroups]": group["id"]}
+
+        def linked():
+            rows = api("GET", "/v1/builds", (200,), params=linked_query).get("data", [])
+            return any(row.get("id") == build_id for row in rows)
+
+        if not linked():
+            api("POST", f"/v1/betaGroups/{group_id}/relationships/builds", (204,), body={
+                "data": [{"type": "builds", "id": build_id}],
+            })
+            if not linked():
+                fail(f"Could not verify iPhone demo group access to build {number}.")
+    print(f"DateWise iOS build {number} is processed and available to the existing iPhone demo internal group.")
+
+
 if __name__ == "__main__":
     cmd = sys.argv[1] if len(sys.argv) > 1 else ""
     if cmd == "create":
         create()
     elif cmd == "cleanup":
         cleanup()
+    elif cmd == "internal-access":
+        internal_access()
+    elif cmd == "next-build":
+        next_build_number()
     else:
-        fail("usage: api_signing.py create|cleanup")
+        fail("usage: api_signing.py create|cleanup|internal-access|next-build")

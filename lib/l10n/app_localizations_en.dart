@@ -403,10 +403,23 @@ class AppLocalizationsEn extends AppLocalizations {
   String get send => 'Send';
 
   @override
+  String get voiceRecognitionLanguage => 'Microphone language';
+
+  @override
+  String get voiceLanguageAutomatic => 'Automatic';
+
+  @override
+  String get voiceStop => 'Stop';
+
+  @override
   String get stopReply => 'Stop reply';
 
   @override
-  String get listening => 'Listening…';
+  String get listening => 'Recording…';
+
+  @override
+  String get voiceRecordingIncomplete =>
+      'Recording could not finish. Check your message and try again.';
 
   @override
   String get typeInstead => 'Type instead';
@@ -559,6 +572,9 @@ class AppLocalizationsEn extends AppLocalizations {
       'Monthly subscription at the price shown by the App Store. Payment is charged to your Apple Account at confirmation of purchase. The subscription renews automatically every month at that price unless you cancel it at least 24 hours before the end of the current period. Cancel any time in Settings › [your name] › Subscriptions.';
 
   @override
+  String get tapToTalk => 'Tap to talk';
+
+  @override
   String get tapToSend => 'Stop and send';
 
   @override
@@ -566,7 +582,8 @@ class AppLocalizationsEn extends AppLocalizations {
       'Double-tap to start talking, then double-tap again to send';
 
   @override
-  String get coachPlaybackUnavailable => 'The coach’s audio is unavailable right now. You can read the reply here.';
+  String get coachPlaybackUnavailable =>
+      'The coach’s audio is unavailable right now. You can read the reply here.';
 
   @override
   String get voiceRecognitionUnavailable =>
@@ -987,7 +1004,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get voiceNoSpeech =>
-      'I didn\'t catch that. Hold the button and try again.';
+      'I didn\'t catch that. Tap the microphone and try again.';
 
   @override
   String get voiceKeptInComposer =>
@@ -1020,7 +1037,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get voiceQualityTitle => 'Get more natural voices';
 
   @override
-  String get voiceQualityBody => 'If your coach uses a system voice, Premium or Enhanced voices are optional. Find them in Settings › Accessibility › Spoken Content › Voices.';
+  String get voiceQualityBody =>
+      'If your coach uses a system voice, Premium or Enhanced voices are optional. Find them in Settings › Accessibility › Spoken Content › Voices.';
 
   @override
   String get voiceQualityDone => 'Got it';

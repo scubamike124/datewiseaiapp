@@ -392,6 +392,8 @@ class CoachImage extends StatelessWidget {
             allowUpscaling: false,
           );
     return Image(
+      // Prevent a previous coach's face from appearing under the new name.
+      key: ValueKey(coach.id),
       image: provider,
       fit: BoxFit.cover,
       alignment: alignment ?? (avatar ? coach.avatarFocus : coach.heroFocus),

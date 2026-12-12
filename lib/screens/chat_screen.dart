@@ -1,12 +1,9 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
-import '../avatar/coach_stage_avatar.dart';
-import '../avatar/lip_sync.dart';
 import '../models/chat_message.dart';
 import '../models/coach.dart';
 import '../models/reply_options.dart';
@@ -24,7 +21,6 @@ import '../theme/app_theme.dart';
 import '../widgets/coach_text.dart';
 import '../widgets/dw.dart';
 import '../widgets/find_table_link.dart';
-import '../widgets/subtitle_chunk.dart';
 import 'get_help_screen.dart';
 import 'paywall_screen.dart';
 import 'photo_coach_screen.dart';
@@ -32,8 +28,8 @@ import 'shell.dart';
 import '../l10n/l10n.dart';
 
 /// Chat with the selected coach: real AI replies streamed from the backend,
-/// saved on the device per coach. Voice mode (hold to talk, replies read
-/// aloud, captions) appears only where on-device speech recognition works.
+/// saved on the device per coach. Voice mode reads replies aloud and
+/// uses the same conversation as the text composer.
 class ChatScreen extends StatefulWidget {
   const ChatScreen({super.key, this.active = true});
 
@@ -65,12 +61,14 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   }
 
   bool _voiceMode = false;
-  bool _captions = true;
-  bool _readAloud = true;
   bool _listening = false;
   String _partial = '';
-  DateTime? _voiceStarted;
-  Timer? _ticker;
+  bool _segmentEnded = false;
+  final _recordedSegments = <String>[];
+  String _recordedText([String last = '']) =>
+      [..._recordedSegments, if (last.trim().isNotEmpty) last.trim()].join(' ');
+  CoachLanguage? _micLanguage;
+  Future<void>? _captureCancellation;
 
   /// True for [stopGuard] after a message is accepted: the gold button turns into Stop at once, and the second tap of
   /// a quick double tap on Send must not stop the reply it just asked for.
@@ -84,9 +82,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   }
   bool _wasResponding = false;
 
-  /// True between pointer-down and pointer-up on the talk button, so a
-  /// release that arrives while recognition is still starting stops it.
-  bool _holding = false;
+  /// False after a second tap, including while recognition is still starting.
+  bool _keepListening = false;
 
   /// True while recognition is starting (its result not back yet).
   bool _starting = false;
@@ -155,7 +152,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   }
 
   // The keyboard opening or closing: the Scaffold hides it from the body's
-  // MediaQuery, so the voice stage is rebuilt from here.
+  // MediaQuery, so the dock and usage notice are rebuilt here.
   @override
   void didChangeMetrics() {
     if (mounted) setState(() {});
@@ -170,19 +167,18 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     // my data" (no longer onboarded), which must leave nothing behind.
     if (_state.onboarded && !_state.canChat) {
       final draft = _input.text.trimRight();
-      final words = _listening ? _partial.trim() : '';
+      final words = _listening ? _recordedText(_partial) : '';
       _state.keepDraft(draft.isEmpty || words.isEmpty ? '$draft$words' : '$draft $words');
     }
     _state.cancelReply();
     _state.removeListener(_onState);
     _lifecycle.dispose();
-    _ticker?.cancel();
     _justSentTimer?.cancel();
     _listenGen++;
     final voice = _voice;
     if (voice is DeviceVoiceService) voice.kokoroFailures.removeListener(_showPlaybackUnavailable);
     _voice.stop();
-    _speech.cancel();
+    _cancelCapture();
     _input.dispose();
     _focus.dispose();
     _scroll.dispose();
@@ -201,13 +197,13 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       // what was heard so far.
       final wasListening = _listening || _starting;
       _listenGen++;
-      _holding = false;
-      if (wasListening) _speech.cancel();
+      _keepListening = false;
+      if (wasListening) _cancelCapture();
       _partial = '';
       if (_listening && mounted) setState(() => _listening = false);
     }
     final responding = _state.isResponding;
-    if (responding && _voiceMode && _readAloud) {
+    if (responding && _voiceMode) {
       final last = _state.activeThread?.messages.lastOrNull;
       if (last != null && !last.isUser && last.status == MessageStatus.ok && last.text.trim().isNotEmpty) {
         VoiceTiming.mark('ai_first_text');
@@ -216,7 +212,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         _voice.speakStreaming(last.text, _state.selectedCoach, done: false, key: last.id);
       }
     }
-    if (_wasResponding && !responding && _voiceMode && _readAloud) {
+    if (_wasResponding && !responding && _voiceMode) {
       final last = _state.activeThread?.messages.lastOrNull;
       // Only a complete reply is read to the end, never a failed or stopped one.
       if (last != null && !last.isUser && last.status == MessageStatus.ok && last.text.trim().isNotEmpty) {
@@ -370,7 +366,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
 
   // --- Voice session ------------------------------------------------------
 
-  Future<void> _enterVoice() async {
+  Future<void> _enterVoice({bool record = false}) async {
     if (!await _speech.ensureReady()) {
       if (mounted) {
         setState(() {});
@@ -384,49 +380,39 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       }
       return;
     }
+    if (!mounted || !widget.active || !_state.canChat) return;
     _focus.unfocus();
-    if (_readAloud) _voice.warmUp();
-    setState(() {
-      _voiceMode = true;
-      _voiceStarted = DateTime.now();
-    });
-    _ticker?.cancel();
-    _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted) setState(() {});
-    });
+    _voice.warmUp();
+    setState(() => _voiceMode = true);
+    if (record) await _startListening();
   }
 
   void _exitVoice() {
-    _ticker?.cancel();
-    _ticker = null;
     _voice.stop();
     _listenGen++;
-    _holding = false;
-    if (_listening) _speech.cancel();
+    _keepListening = false;
+    if (_listening) _cancelCapture();
     setState(() {
       _voiceMode = false;
-      _voiceStarted = null;
       _listening = false;
       _partial = '';
     });
   }
 
-  /// Pointer down on the talk button (or a tap in accessibility mode). The
-  /// listening state is set before anything is awaited, so a quick release
-  /// is never lost: if the finger lifts while recognition is starting, it
-  /// stops as soon as the start completes.
+  /// Starts recording on a tap. A second tap during startup requests the
+  /// transcript as soon as recognition starts.
   Future<void> _startListening() async {
-    if (_listening || _state.isResponding) return;
+    if (_listening || _starting || _captureCancellation != null || _state.isResponding || !_state.canChat) return;
     final gen = ++_listenGen;
-    _holding = true;
+    _keepListening = true;
+    _recordedSegments.clear();
     setState(() {
       _listening = true;
       _partial = '';
     });
     HapticFeedback.lightImpact();
-    // Starting from here: a release during the wait below finishes once recognition has started, instead of
-    // stopping a recognizer that is not listening yet. The wait is only for a coach who is still speaking (so the
-    // microphone does not hear the coach); otherwise recognition starts at once.
+    // Stop any spoken reply before starting recognition so the microphone
+    // does not hear the coach.
     _starting = true;
     if (_voice.speaking.value) {
       await _stopVoice();
@@ -437,75 +423,87 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       _starting = false;
       return;
     }
+    _starting = false;
+    VoiceTiming.start();
+    _voice.warmUp();
+    await _recognizeSegment(gen);
+  }
+
+  Future<void> _recognizeSegment(int gen) async {
+    if (!mounted || gen != _listenGen) return;
+    _starting = true;
+    _segmentEnded = false;
     // The coach's language, or the other one if the user's last message was
     // in it; each with its regional fallbacks (es-MX → es-US → es-ES → es).
-    final micLanguage = ReplyLanguage.forMic(_state.selectedCoach, _state.activeThread?.messages ?? const []);
+    final micLanguage = _micLanguage ?? ReplyLanguage.forMic(_state.selectedCoach, _state.activeThread?.messages ?? const []);
     final locales = SpeechService.localesFor(micLanguage);
-    VoiceTiming.start();
-    // The renderer loads its voice while the user talks and the coach thinks.
-    if (_readAloud) _voice.warmUp();
+    final ended = Completer<String>();
     final result = await _speech.start(
       localeId: locales.first,
       fallbackLocales: locales.sublist(1),
       onWords: (w) {
         if (w.isNotEmpty && gen == _listenGen) VoiceTiming.mark('transcription_first_partial');
-        if (mounted && gen == _listenGen) setState(() => _partial = w);
+        if (mounted && gen == _listenGen && !ended.isCompleted) setState(() => _partial = w);
       },
       onUnsupported: () {
         if (mounted && gen == _listenGen) _listenFailed(SpeechStart.unsupported);
       },
       onEnded: (words) {
-        if (mounted && gen == _listenGen) _listenEnded(words);
+        if (!mounted || gen != _listenGen || ended.isCompleted) return;
+        if (_speech.permissionDenied) {
+          _listenFailed(SpeechStart.denied);
+        } else {
+          ended.complete(words);
+        }
       },
     );
-    _starting = false;
     if (!mounted || gen != _listenGen) {
-      // The session ended (or the screen closed) while starting.
-      if (result == SpeechStart.started) await _speech.cancel();
+      // Hold off another start until the abandoned recognizer is released.
+      if (result == SpeechStart.started) {
+        await _captureCancellation;
+        await _cancelCapture();
+      }
+      _starting = false;
       return;
     }
+    _starting = false;
     if (result != SpeechStart.started) {
       _listenFailed(result);
       return;
     }
-    if (!_holding) await _finishListening(gen);
+    if (!_keepListening) {
+      await _finishListening(gen);
+      return;
+    }
+    unawaited(ended.future.then((words) async {
+      if (!mounted || gen != _listenGen || !_keepListening) return;
+      _segmentEnded = true;
+      if (words.trim().isNotEmpty) _recordedSegments.add(words.trim());
+      setState(() => _partial = '');
+      // The platform may end a dictation segment during a pause. A
+      // recognizer boundary does not end or submit the user's recording.
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+      if (_keepListening) await _recognizeSegment(gen);
+    }));
   }
 
   void _listenFailed(SpeechStart why) {
+    final draft = _recordedText(_partial);
     _listenGen++;
-    _holding = false;
-    _speech.cancel();
+    _keepListening = false;
+    _cancelCapture();
+    _recordedSegments.clear();
+    if (draft.isNotEmpty) _keepTranscript(draft, note: false);
     setState(() {
       _listening = false;
       _partial = '';
+      if (draft.isNotEmpty) _voiceMode = false;
     });
     if (why == SpeechStart.denied) {
       _showPermissionNeeded();
     } else {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(_speechNotice.voiceLanguageUnsupported)));
-    }
-  }
-
-  /// Recognition ended by itself (silence timeout, no match): what was
-  /// heard is sent; nothing heard leaves "Listening…" with a gentle note.
-  /// A permission error ends it as a denial (Open Settings).
-  void _listenEnded(String words) {
-    VoiceTiming.mark('speech_auto_end');
-    VoiceTiming.mark('transcription_ready');
-    final text = words.trim().isNotEmpty ? words : _partial;
-    _listenGen++;
-    _holding = false;
-    _speech.cancel();
-    setState(() {
-      _listening = false;
-      _partial = '';
-    });
-    if (text.trim().isNotEmpty) {
-      _send(text, fromVoice: true);
-    } else if (_speech.permissionDenied) {
-      _showPermissionNeeded();
-    } else {
-      _showNoSpeech();
+      final notice = draft.isEmpty ? _speechNotice.voiceLanguageUnsupported : _speechNotice.voiceRecordingIncomplete;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(notice)));
     }
   }
 
@@ -526,22 +524,12 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     ));
   }
 
-  /// Pointer up / cancel on the talk button.
-  Future<void> _stopListening() async {
-    if (!_holding) return;
-    _holding = false;
-    // Still starting: _startListening stops as soon as the start completes.
-    if (!_starting) await _finishListening(_listenGen);
-  }
-
-  /// Accessibility (VoiceOver / TalkBack double-tap, or a switch): the talk
-  /// button toggles instead of needing a hold.
   Future<void> _toggleListening() async {
     if (_listening) {
-      _holding = false;
+      if (!_keepListening) return;
+      _keepListening = false;
       if (!_starting) await _finishListening(_listenGen);
     } else {
-      // Keeps listening (_holding stays true) until the next tap.
       await _startListening();
     }
   }
@@ -550,38 +538,77 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     if (!_listening || gen != _listenGen) return;
     final mine = ++_listenGen;
     VoiceTiming.mark('speech_released');
-    // A recognizer that never reports its result must not swallow what was said: after [stopWait] what was heard so
-    // far is used, and recognition is canceled.
-    final words = await _speech.stop().timeout(stopWait, onTimeout: () {
-      _speech.cancel();
-      return '';
-    });
-    // The session was ended meanwhile (voice closed, data deleted, a new press): nothing is sent or shown.
+    String? words;
+    try {
+      words = _segmentEnded ? '' : await _speech.stop().timeout(stopWait);
+    } catch (_) {
+      if (mine == _listenGen) unawaited(_cancelCapture());
+    }
     if (!mounted || mine != _listenGen) return;
     VoiceTiming.mark('transcription_ready');
-    final text = words.isNotEmpty ? words : _partial;
+    final text = _recordedText(words ?? _partial);
+    _recordedSegments.clear();
+    if (words == null && text.isNotEmpty) _keepTranscript(text, note: false);
     setState(() {
       _listening = false;
       _partial = '';
+      if (words == null && text.isNotEmpty) _voiceMode = false;
     });
-    if (text.trim().isNotEmpty) {
+    if (words == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(_speechNotice.voiceRecordingIncomplete)),
+      );
+    } else if (text.isNotEmpty) {
       await _send(text, fromVoice: true);
     } else {
-      // Released having said nothing: the same gentle note as a timeout.
       _showNoSpeech();
     }
   }
 
-  String get _elapsed {
-    final start = _voiceStarted;
-    if (start == null) return '00:00';
-    final d = DateTime.now().difference(start);
-    final m = d.inMinutes.toString().padLeft(2, '0');
-    final s = (d.inSeconds % 60).toString().padLeft(2, '0');
-    return '$m:$s';
+  Future<void> _cancelCapture() => _captureCancellation ??= Future<void>.sync(_speech.cancel)
+      .whenComplete(() => _captureCancellation = null);
+
+  void _stopVoiceTurn() {
+    final cancelCapture = _listening || _starting;
+    _listenGen++;
+    _keepListening = false;
+    if (cancelCapture) _cancelCapture();
+    _state.cancelReply();
+    unawaited(_stopVoice());
+    setState(() {
+      _listening = false;
+      _partial = '';
+    });
   }
 
   // --- UI -----------------------------------------------------------------
+
+  void _openMicLanguage() {
+    final l = context.l10n;
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (sheet) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final (language, label) in <(CoachLanguage?, String)>[
+              (null, l.voiceLanguageAutomatic),
+              (CoachLanguage.en, l.languageNameEn),
+              (CoachLanguage.es, l.languageNameEs),
+            ])
+              ListTile(
+                title: Text(label),
+                selected: _micLanguage == language,
+                onTap: () {
+                  setState(() => _micLanguage = language);
+                  Navigator.pop(sheet);
+                },
+              ),
+          ],
+        ),
+      ),
+    );
+  }
 
   void _openMenu() {
     final coach = _state.selectedCoach;
@@ -619,6 +646,16 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                       canSend: () => mounted && _state.canChat && _state.aiConsentGiven,
                     ),
                   ));
+                },
+              ),
+            if (_voiceMode && _state.canChat)
+              _SheetTile(
+                key: const ValueKey('menu-mic-language'),
+                icon: Icons.language_rounded,
+                label: l.voiceRecognitionLanguage,
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _openMicLanguage();
                 },
               ),
             _SheetTile(
@@ -788,35 +825,6 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   /// MediaQuery, so this asks the view itself.
   static bool _keyboardOpen(BuildContext context) => MediaQueryData.fromView(View.of(context)).viewInsets.bottom > 0;
 
-  /// Whether the avatar is hidden in the voice conversation: the user's saved
-  /// choice, else by screen. A small phone (iPhone SE, 12 mini), a short
-  /// (landscape) screen and large text start with the avatar hidden, so the
-  /// conversation always has room; tall screens start with it shown.
-  static bool avatarCollapsed(BuildContext context, bool? saved) {
-    if (saved != null) return saved;
-    final size = MediaQuery.sizeOf(context);
-    final large = MediaQuery.textScalerOf(context).scale(1) > 1.3;
-    return large || size.width <= kSmallPhoneWidth || size.height < kTallScreenHeight;
-  }
-
-  /// Widest phone treated as small (iPhone SE and 12 mini are 375 pt).
-  static const double kSmallPhoneWidth = 380;
-
-  /// Screens shorter than this start with the avatar hidden.
-  static const double kTallScreenHeight = 800;
-
-  /// Tallest the voice stage may be: with the keyboard up the controls row
-  /// and a peek of the subtitle; otherwise half the screen (it scrolls
-  /// beyond that, so the talk dock is never pushed off screen).
-  double _stageCap(BuildContext context) {
-    final size = MediaQuery.sizeOf(context);
-    if (_keyboardOpen(context)) {
-      final large = MediaQuery.textScalerOf(context).scale(1) > 1.3;
-      return large ? _Stage.controlsHeight + _Stage.bottomMargin : math.max(size.height * 0.18, _Stage.controlsHeight + _Stage.bottomMargin + 8);
-    }
-    return size.height * 0.5;
-  }
-
   @override
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
@@ -829,7 +837,6 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     // one) stays usable (QA M-1).
     final readOnly = !entitled && state.threadsFor(coach).any((t) => t.messages.any((m) => m.isUser));
     final top = MediaQuery.paddingOf(context).top;
-    final avatarHidden = avatarCollapsed(context, state.voiceAvatarCollapsed);
 
     return ValueListenableBuilder<bool>(
       valueListenable: _voice.speaking,
@@ -851,48 +858,21 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                     child: _Header(
                       coach: coach,
                       speaking: speaking,
+                      showPortrait: !_voiceMode,
                       onMenu: entitled || readOnly ? _openMenu : null,
                     ),
                   ),
                 ],
               ),
             ),
-            if (_voiceMode)
-              // At large text the stage is capped and scrolls, instead of
-              // pushing the talk dock off screen; normal text is unchanged.
-              ConstrainedBox(
-                constraints: BoxConstraints(maxHeight: _stageCap(context)),
-                child: SingleChildScrollView(
-                  key: const ValueKey('voice-stage-scroll'),
-                  child: ContentWidth(
-                    child: _Stage(
-                      coach: coach,
-                      speaking: speaking,
-                      mood: CoachStageAvatar.moodFor(
-                          speaking: speaking, listening: _listening, responding: state.isResponding),
-                      lipSync: _voice is LipSyncSource ? (_voice as LipSyncSource).lipSync : null,
-                      elapsed: _elapsed,
-                      captions: _captions,
-                      replyText: _latestReplyText(state),
-                      responding: state.isResponding,
-                      onToggleCaptions: () => setState(() => _captions = !_captions),
-                      avatarHidden: avatarHidden,
-                      onToggleAvatar: () => state.setVoiceAvatarCollapsed(!avatarHidden),
-                      compact: _keyboardOpen(context),
-                    ),
-                  ),
-                ),
-              ),
             Expanded(
               child: entitled || readOnly
                   ? _MessageList(
                       controller: _scroll,
                       coach: coach,
-                      compact: _voiceMode,
                       onStarter: _send,
                       onRetry: _retry,
                       showIntro: !_voiceMode,
-                      speaking: speaking,
                       readOnly: !entitled,
                     )
                   : _Locked(coach: coach),
@@ -909,19 +889,13 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                 key: _dockKey,
                 child: _voiceMode
                     ? _VoiceDock(
-                        coach: coach,
                         listening: _listening,
-                        partial: _partial,
+                        partial: _recordedText(_partial),
                         busy: state.isResponding,
-                        readAloud: _readAloud,
-                        onHoldStart: _startListening,
-                        onHoldEnd: _stopListening,
+                        canStop: _listening || speaking || state.isResponding,
                         onToggle: _toggleListening,
                         onKeyboard: _exitVoice,
-                        onToggleReadAloud: () {
-                          setState(() => _readAloud = !_readAloud);
-                          if (!_readAloud) _voice.stop();
-                        },
+                        onStop: _stopVoiceTurn,
                       )
                     : _Composer(
                         controller: _input,
@@ -930,23 +904,13 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                         busy: state.isResponding,
                         onSend: () => _send(_input.text, fromComposer: true),
                         onStop: _stopReply,
-                        onVoice: _speech.available ? _enterVoice : null,
+                        onVoice: _speech.available && !state.isResponding ? () => _enterVoice(record: true) : null,
                       ),
               ),
           ],
         );
       },
     );
-  }
-
-  /// The text of the coach's latest reply (or the greeting): the source of
-  /// the live subtitle. The reply itself is shown in the message list only.
-  String _latestReplyText(AppState state) {
-    final msgs = state.activeThread?.messages ?? const <ChatMessage>[];
-    for (var i = msgs.length - 1; i >= 0; i--) {
-      if (!msgs[i].isUser) return parseReply(msgs[i].text).body.replaceAll('**', '');
-    }
-    return state.selectedCoach.greeting.replaceAll('**', '');
   }
 }
 
@@ -969,9 +933,10 @@ class _SheetTile extends StatelessWidget {
 const double kHeaderSubtitleMaxScale = 1.4;
 
 class _Header extends StatelessWidget {
-  const _Header({required this.coach, required this.speaking, required this.onMenu});
+  const _Header({required this.coach, required this.speaking, required this.showPortrait, required this.onMenu});
   final Coach coach;
   final bool speaking;
+  final bool showPortrait;
   final VoidCallback? onMenu;
 
   @override
@@ -981,8 +946,10 @@ class _Header extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(12, 4, 12, 6),
       child: Row(
         children: [
-          CoachAvatar(coach: coach, size: 40, speaking: speaking, semanticLabel: l.coachPortrait(coach.name)),
-          const SizedBox(width: 10),
+          if (showPortrait) ...[
+            CoachAvatar(coach: coach, size: 40, speaking: speaking, semanticLabel: l.coachPortrait(coach.name)),
+            const SizedBox(width: 10),
+          ],
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1021,279 +988,23 @@ class _Header extends StatelessWidget {
   }
 }
 
-/// Voice-mode stage: the coach as an animated portrait (lib/avatar/:
-/// on-device frame compositing with lip-sync to the device's speech; the
-/// still portrait under Reduce Motion), a soft glow while speaking, the
-/// session timer and a short live subtitle. Not video. The avatar can be
-/// hidden ([avatarHidden]): the stage is then only the controls row and the
-/// subtitle, and the coach stays as the circle in the header.
-class _Stage extends StatelessWidget {
-  const _Stage({
-    required this.coach,
-    required this.speaking,
-    required this.mood,
-    required this.lipSync,
-    required this.elapsed,
-    required this.captions,
-    required this.replyText,
-    required this.responding,
-    required this.onToggleCaptions,
-    required this.avatarHidden,
-    required this.onToggleAvatar,
-    this.compact = false,
-  });
-
-  /// With the keyboard open the portrait is dropped (the controls row and
-  /// subtitle stay), so the talk dock stays above the keyboard.
-  final bool compact;
-  static const double bottomMargin = 8;
-  static const double controlsHeight = 44;
-
-  final Coach coach;
-  final bool speaking;
-  final AvatarMood mood;
-  final LipSyncDriver? lipSync;
-  final String elapsed;
-  final bool captions;
-
-  /// The coach's latest reply: the subtitle shows one sentence of it.
-  final String replyText;
-  final bool responding;
-  final VoidCallback onToggleCaptions;
-  final bool avatarHidden;
-  final VoidCallback onToggleAvatar;
-
-  @override
-  Widget build(BuildContext context) {
-    final l = context.l10n;
-    final showPortrait = !compact && !avatarHidden;
-    final controls = SizedBox(
-      height: controlsHeight,
-      child: Row(
-        key: const ValueKey('voice-stage-controls'),
-        children: [
-          Expanded(
-            // One line, scaled down to fit, so the row is always as tall as
-            // the buttons at any text size.
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerLeft,
-                child: GlassChip(key: const ValueKey('voice-timer'), label: l.voiceSession(elapsed)),
-              ),
-            ),
-          ),
-          CircleIconButton(
-            key: const ValueKey('toggle-captions'),
-            icon: captions ? Icons.closed_caption_rounded : Icons.closed_caption_off_outlined,
-            tooltip: captions ? l.hideCaptions : l.showCaptions,
-            onPressed: onToggleCaptions,
-            filled: true,
-            size: controlsHeight,
-          ),
-          const SizedBox(width: 4),
-          CircleIconButton(
-            key: const ValueKey('toggle-avatar'),
-            icon: avatarHidden ? Icons.face_rounded : Icons.expand_less_rounded,
-            tooltip: avatarHidden ? l.showAvatar : l.hideAvatar,
-            onPressed: onToggleAvatar,
-            filled: true,
-            size: controlsHeight,
-          ),
-        ],
-      ),
-    );
-    // A short (landscape) screen keeps its room for the conversation: no subtitle.
-    final short = MediaQuery.sizeOf(context).height < 500;
-    final subtitle = captions && !short
-        ? Padding(
-            padding: const EdgeInsets.only(top: 2),
-            child: _Subtitle(
-              key: const ValueKey('voice-subtitle'),
-              speaking: speaking,
-              responding: responding,
-              lipSync: lipSync,
-              replyText: replyText,
-            ),
-          )
-        : const SizedBox.shrink();
-    return AnimatedContainer(
-      // The speaking glow fades in, unless Reduce Motion is on.
-      duration: motion(context, const Duration(milliseconds: 400)),
-      margin: const EdgeInsets.fromLTRB(12, 0, 12, bottomMargin),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(26),
-        border: Border.all(color: speaking ? const Color(0x99DDB67F) : AppColors.line),
-        boxShadow: speaking ? const [BoxShadow(color: Color(0x40DDB67F), blurRadius: 28, spreadRadius: 1)] : const [],
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: showPortrait
-          // The avatar window on the left (the whole face, from the hair to
-          // the chin; nothing is drawn over it), the timer, buttons and the
-          // live subtitle beside it.
-          ? LayoutBuilder(builder: (context, box) {
-              final win = CoachStageAvatar.windowSize(box.maxWidth, screenHeight: MediaQuery.sizeOf(context).height);
-              return Padding(
-                padding: const EdgeInsets.fromLTRB(10, 10, 4, 10),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Container(
-                      key: const ValueKey('avatar-window'),
-                      width: win.width,
-                      height: win.height,
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(18),
-                        border: Border.all(color: AppColors.line2),
-                      ),
-                      clipBehavior: Clip.antiAlias,
-                      child: CoachStageAvatar(coach: coach, mood: mood, lipSync: lipSync),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          controls,
-                          Padding(padding: const EdgeInsets.only(right: 8), child: subtitle),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              );
-            })
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Padding(padding: const EdgeInsets.fromLTRB(12, 0, 6, 0), child: controls),
-                if (captions && !short) Padding(padding: const EdgeInsets.fromLTRB(14, 0, 14, 10), child: subtitle),
-              ],
-            ),
-    );
-  }
-}
-
-/// The live subtitle: the sentence being spoken, at most three lines, never
-/// the whole reply (that is in the message list). It follows the speech
-/// through the lip-sync timeline's word that is being said; before and
-/// between speech it shows the first sentence of the latest reply, and
-/// nothing while the coach is still writing. Its text size stops growing at
-/// 1.3x so it stays short.
-class _Subtitle extends StatefulWidget {
-  const _Subtitle({super.key, required this.speaking, required this.responding, required this.lipSync, required this.replyText});
-  final bool speaking;
-  final bool responding;
-  final LipSyncDriver? lipSync;
-  final String replyText;
-
-  static const double fontSize = 13.5;
-  static const double lineHeight = 1.35;
-  static const double maxTextScale = 1.3;
-  static const int maxLines = 3;
-
-  @override
-  State<_Subtitle> createState() => _SubtitleState();
-}
-
-class _SubtitleState extends State<_Subtitle> {
-  Timer? _poll;
-
-  @override
-  void initState() {
-    super.initState();
-    _sync();
-  }
-
-  @override
-  void didUpdateWidget(_Subtitle old) {
-    super.didUpdateWidget(old);
-    _sync();
-  }
-
-  /// Polls the speech position, only while something is being spoken.
-  void _sync() {
-    if (widget.speaking && _poll == null) {
-      _poll = Timer.periodic(const Duration(milliseconds: 200), (_) {
-        if (mounted) setState(() {});
-      });
-    } else if (!widget.speaking) {
-      _poll?.cancel();
-      _poll = null;
-    }
-  }
-
-  @override
-  void dispose() {
-    _poll?.cancel();
-    super.dispose();
-  }
-
-  String _text(int maxChars) {
-    if (widget.responding) return '';
-    final d = widget.lipSync;
-    final tl = d?.timeline;
-    if (widget.speaking && d != null && tl != null && d.active) {
-      final t = d.planTime();
-      if (t != null && tl.words.isNotEmpty) {
-        var k = 0;
-        for (var i = 0; i < tl.words.length; i++) {
-          if (tl.words[i].start <= t) k = i;
-        }
-        return subtitleAt(tl.text, tl.words[k].charStart, maxChars: maxChars);
-      }
-    }
-    return firstSubtitle(widget.replyText, maxChars: maxChars);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final scaler = MediaQuery.textScalerOf(context).clamp(maxScaleFactor: _Subtitle.maxTextScale);
-    final size = scaler.scale(_Subtitle.fontSize);
-    return MediaQuery.withClampedTextScaling(
-      maxScaleFactor: _Subtitle.maxTextScale,
-      child: LayoutBuilder(builder: (context, box) {
-        // About how many characters three lines hold here, so a chunk fits.
-        final perLine = box.maxWidth / (size * 0.5);
-        final maxChars = (perLine * _Subtitle.maxLines * 0.85).floor().clamp(24, 120);
-        return ConstrainedBox(
-          // Reserves two lines, so the stage does not jump between sentences.
-          constraints: BoxConstraints(minHeight: size * _Subtitle.lineHeight * 2),
-          child: Text(_text(maxChars),
-              key: const ValueKey('voice-caption'),
-              textAlign: TextAlign.start,
-              maxLines: _Subtitle.maxLines,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: _Subtitle.fontSize, height: _Subtitle.lineHeight, color: AppColors.text)),
-        );
-      }),
-    );
-  }
-}
-
 class _MessageList extends StatelessWidget {
   const _MessageList({
     required this.controller,
     required this.coach,
-    required this.compact,
     required this.onStarter,
     required this.onRetry,
     required this.showIntro,
-    required this.speaking,
     this.readOnly = false,
   });
 
   final ScrollController controller;
   final Coach coach;
-  final bool compact;
   final ValueChanged<String> onStarter;
 
   /// "Try again" under a failed, stopped or interrupted reply.
   final VoidCallback onRetry;
   final bool showIntro;
-  final bool speaking;
 
   /// Saved conversations shown without a subscription: no starters and no
   /// "Try again" (nothing can be sent).
@@ -1318,11 +1029,12 @@ class _MessageList extends StatelessWidget {
           message: messages[i],
           coach: coach,
           showOptions: true,
+          showPortrait: showIntro,
           showPaywallAction: i == messages.length - 1,
           showFindTable: datePlan && i == messages.length - 1,
           onRetry: !readOnly && i == messages.length - 1 && state.canRetry ? onRetry : null,
         ),
-      if (!hasUser && !readOnly) _Starters(coach: coach, onTap: onStarter),
+      if (showIntro && !hasUser && !readOnly) _Starters(coach: coach, onTap: onStarter),
     ];
 
     // Newest at the bottom (reversed list), but a short conversation starts
@@ -1395,6 +1107,7 @@ class _Bubble extends StatelessWidget {
     required this.message,
     required this.coach,
     required this.showOptions,
+    this.showPortrait = true,
     this.showFindTable = false,
     this.showPaywallAction = false,
     this.onRetry,
@@ -1402,6 +1115,7 @@ class _Bubble extends StatelessWidget {
   final ChatMessage message;
   final Coach coach;
   final bool showOptions;
+  final bool showPortrait;
   final bool showPaywallAction;
   final bool showFindTable;
   final VoidCallback? onRetry;
@@ -1446,8 +1160,10 @@ class _Bubble extends StatelessWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              CoachAvatar(coach: coach, size: 30),
-              const SizedBox(width: 8),
+              if (showPortrait) ...[
+                CoachAvatar(coach: coach, size: 30),
+                const SizedBox(width: 8),
+              ],
               Flexible(
                 child: Container(
                   constraints: BoxConstraints(maxWidth: maxW.toDouble()),
@@ -1687,7 +1403,7 @@ class _Composer extends StatelessWidget {
             CircleIconButton(
               key: const ValueKey('voice-mode'),
               icon: Icons.mic_none_rounded,
-              tooltip: l.voiceMode,
+              tooltip: l.tapToTalk,
               size: 48,
               onPressed: onVoice,
             ),
@@ -1734,35 +1450,26 @@ class _Composer extends StatelessWidget {
 
 class _VoiceDock extends StatelessWidget {
   const _VoiceDock({
-    required this.coach,
     required this.listening,
     required this.partial,
     required this.busy,
-    required this.readAloud,
-    required this.onHoldStart,
-    required this.onHoldEnd,
+    required this.canStop,
     required this.onToggle,
     required this.onKeyboard,
-    required this.onToggleReadAloud,
+    required this.onStop,
   });
 
-  final Coach coach;
   final bool listening;
   final String partial;
   final bool busy;
-  final bool readAloud;
-  final VoidCallback onHoldStart;
-  final VoidCallback onHoldEnd;
+  final bool canStop;
   final VoidCallback onToggle;
   final VoidCallback onKeyboard;
-  final VoidCallback onToggleReadAloud;
+  final VoidCallback onStop;
 
   @override
   Widget build(BuildContext context) {
     final l = context.l10n;
-    // With VoiceOver/TalkBack on, a hold is impractical: tap to start, tap
-    // again to send.
-    final toggleMode = MediaQuery.accessibleNavigationOf(context);
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
       child: Column(
@@ -1771,73 +1478,37 @@ class _VoiceDock extends StatelessWidget {
           if (listening)
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
-              child: Text(partial.isEmpty ? l.listening : partial,
-                  textAlign: TextAlign.center, maxLines: 3, overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 14, color: Color(0xFFF6E6D2))),
+              child: Column(
+                children: [
+                  Text(l.listening, style: const TextStyle(fontWeight: FontWeight.bold)),
+                  if (partial.isNotEmpty)
+                    Text(partial, textAlign: TextAlign.center, maxLines: 3, overflow: TextOverflow.ellipsis),
+                ],
+              ),
             ),
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               CircleIconButton(icon: Icons.keyboard_alt_outlined, tooltip: l.typeInstead, onPressed: onKeyboard),
-              const SizedBox(width: 28),
-              Semantics(
-                button: true,
-                label: listening ? l.tapToSend : l.holdToTalk,
-                hint: listening ? null : l.tapToTalkHint,
-                enabled: !busy,
-                onTap: busy && !listening ? null : onToggle,
-                excludeSemantics: true,
-                child: GestureDetector(
-                  onTap: toggleMode && !(busy && !listening) ? onToggle : null,
-                  child: Listener(
-                  onPointerDown: busy || toggleMode ? null : (_) => onHoldStart(),
-                  onPointerUp: toggleMode ? null : (_) => onHoldEnd(),
-                  onPointerCancel: toggleMode ? null : (_) => onHoldEnd(),
-                  child: AnimatedContainer(
-                    key: const ValueKey('hold-to-talk'),
-                    duration: motion(context, const Duration(milliseconds: 200)),
-                    width: 76,
-                    height: 76,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      gradient: const RadialGradient(
-                        center: Alignment(0, -0.3),
-                        colors: [Color(0xFFF0D3A3), AppColors.gold, AppColors.gold2],
-                        stops: [0, 0.55, 1],
-                      ),
-                      boxShadow: [
-                        BoxShadow(color: const Color(0x1FDDB67F), spreadRadius: listening ? 14 : 8),
-                        BoxShadow(color: const Color(0x0DDDB67F), spreadRadius: listening ? 26 : 18),
-                      ],
-                    ),
-                    child: Icon(listening ? Icons.graphic_eq_rounded : Icons.mic_rounded, size: 30,
-                        color: busy ? AppColors.goldInk.withValues(alpha: 0.4) : AppColors.goldInk),
-                  ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 28),
+              const SizedBox(width: 20),
               CircleIconButton(
-                icon: readAloud ? Icons.volume_up_rounded : Icons.volume_off_rounded,
-                tooltip: readAloud ? l.stopReadingAloud : l.readAloud,
-                onPressed: onToggleReadAloud,
+                key: const ValueKey('voice-mic'),
+                icon: listening ? Icons.graphic_eq_rounded : Icons.mic_rounded,
+                tooltip: listening ? l.tapToSend : l.tapToTalk,
+                onPressed: busy && !listening ? null : onToggle,
+                size: 64,
+                iconSize: 30,
+                filled: true,
+              ),
+              const SizedBox(width: 20),
+              CircleIconButton(
+                key: const ValueKey('voice-stop'),
+                icon: Icons.stop_rounded,
+                tooltip: l.voiceStop,
+                onPressed: canStop ? onStop : null,
               ),
             ],
           ),
-          // The hint is dropped on a short (landscape) screen, which needs the
-          // room for the conversation.
-          if (MediaQuery.sizeOf(context).height >= 500) ...[
-          const SizedBox(height: 12),
-          // With VoiceOver/TalkBack the talk button toggles with a tap.
-          Text(
-            MediaQuery.accessibleNavigationOf(context)
-                ? l.tapToTalkFooter(coach.name, l.gender(coach))
-                : l.holdToTalkFooter(coach.name, l.gender(coach)),
-            key: const ValueKey('talk-footer'),
-            textAlign: TextAlign.center,
-            style: AppText.small,
-          ),
-          ],
         ],
       ),
     );

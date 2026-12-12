@@ -770,6 +770,24 @@ abstract class AppLocalizations {
   /// **'Send'**
   String get send;
 
+  /// No description provided for @voiceRecognitionLanguage.
+  ///
+  /// In en, this message translates to:
+  /// **'Microphone language'**
+  String get voiceRecognitionLanguage;
+
+  /// No description provided for @voiceLanguageAutomatic.
+  ///
+  /// In en, this message translates to:
+  /// **'Automatic'**
+  String get voiceLanguageAutomatic;
+
+  /// No description provided for @voiceStop.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop'**
+  String get voiceStop;
+
   /// No description provided for @stopReply.
   ///
   /// In en, this message translates to:
@@ -779,8 +797,14 @@ abstract class AppLocalizations {
   /// No description provided for @listening.
   ///
   /// In en, this message translates to:
-  /// **'Listening…'**
+  /// **'Recording…'**
   String get listening;
+
+  /// No description provided for @voiceRecordingIncomplete.
+  ///
+  /// In en, this message translates to:
+  /// **'Recording could not finish. Check your message and try again.'**
+  String get voiceRecordingIncomplete;
 
   /// No description provided for @typeInstead.
   ///
@@ -1014,6 +1038,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Monthly subscription at the price shown by the App Store. Payment is charged to your Apple Account at confirmation of purchase. The subscription renews automatically every month at that price unless you cancel it at least 24 hours before the end of the current period. Cancel any time in Settings › [your name] › Subscriptions.'**
   String get paywallDisclosureNoPrice;
+
+  /// No description provided for @tapToTalk.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap to talk'**
+  String get tapToTalk;
 
   /// No description provided for @tapToSend.
   ///
@@ -1654,7 +1684,7 @@ abstract class AppLocalizations {
   /// No description provided for @voiceNoSpeech.
   ///
   /// In en, this message translates to:
-  /// **'I didn\'t catch that. Hold the button and try again.'**
+  /// **'I didn\'t catch that. Tap the microphone and try again.'**
   String get voiceNoSpeech;
 
   /// No description provided for @voiceKeptInComposer.
