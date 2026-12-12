@@ -615,7 +615,7 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
       if (gen != _generation) return;
       await _prepareAudioSession();
       if (gen != _generation) return;
-      // Cancelled neural audio may have already sent its loudness timeline.
+      // Canceled neural audio may have already sent its loudness timeline.
       // Apple speech needs a fresh plan tied to Apple's own word callbacks.
       lipSync.begin(text, language, rate: profile.rate);
       _ttsGeneration = gen;
