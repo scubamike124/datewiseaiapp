@@ -770,6 +770,24 @@ abstract class AppLocalizations {
   /// **'Send'**
   String get send;
 
+  /// No description provided for @voiceRecognitionLanguage.
+  ///
+  /// In en, this message translates to:
+  /// **'Microphone language'**
+  String get voiceRecognitionLanguage;
+
+  /// No description provided for @voiceLanguageAutomatic.
+  ///
+  /// In en, this message translates to:
+  /// **'Automatic'**
+  String get voiceLanguageAutomatic;
+
+  /// No description provided for @voiceStop.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop'**
+  String get voiceStop;
+
   /// No description provided for @stopReply.
   ///
   /// In en, this message translates to:

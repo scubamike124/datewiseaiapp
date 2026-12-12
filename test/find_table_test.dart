@@ -471,14 +471,14 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('voice-mode')));
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('voice-caption')), findsOneWidget, reason: 'in the voice conversation');
+    expect(find.byKey(const ValueKey('hold-to-talk')), findsOneWidget, reason: 'in the voice conversation');
 
     // A spoken request reaches the coach as the user's message.
     unawaited(app.state.sendMessage('Can you book us a table for Friday?'));
     await tester.pump();
     await settleReply(tester, app.state);
     await openSheet(tester);
-    expect(find.byKey(const ValueKey('voice-caption')), findsOneWidget, reason: 'still in voice mode under the sheet');
+    expect(find.byKey(const ValueKey('hold-to-talk')), findsOneWidget, reason: 'still in voice mode under the sheet');
     expect(find.textContaining('9:30'), findsOneWidget);
     await tester.enterText(find.byKey(const ValueKey('plan-table-area')), 'Chicago');
     await tapIn(tester, 'plan-table-more');

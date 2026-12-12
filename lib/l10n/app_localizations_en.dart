@@ -403,6 +403,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String get send => 'Send';
 
   @override
+  String get voiceRecognitionLanguage => 'Microphone language';
+
+  @override
+  String get voiceLanguageAutomatic => 'Automatic';
+
+  @override
+  String get voiceStop => 'Stop';
+
+  @override
   String get stopReply => 'Stop reply';
 
   @override
@@ -566,7 +575,8 @@ class AppLocalizationsEn extends AppLocalizations {
       'Double-tap to start talking, then double-tap again to send';
 
   @override
-  String get coachPlaybackUnavailable => 'The coach’s audio is unavailable right now. You can read the reply here.';
+  String get coachPlaybackUnavailable =>
+      'The coach’s audio is unavailable right now. You can read the reply here.';
 
   @override
   String get voiceRecognitionUnavailable =>
@@ -1020,7 +1030,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get voiceQualityTitle => 'Get more natural voices';
 
   @override
-  String get voiceQualityBody => 'If your coach uses a system voice, Premium or Enhanced voices are optional. Find them in Settings › Accessibility › Spoken Content › Voices.';
+  String get voiceQualityBody =>
+      'If your coach uses a system voice, Premium or Enhanced voices are optional. Find them in Settings › Accessibility › Spoken Content › Voices.';
 
   @override
   String get voiceQualityDone => 'Got it';
