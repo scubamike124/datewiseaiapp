@@ -59,6 +59,10 @@ on:
         description: 'Require a healthy HTTPS Kokoro renderer for the signed staging avatar build.'
         type: boolean
         default: false
+      kokoro_sandbox_bootstrap:
+        description: 'Internal-only TestFlight build for the first real on-device Sandbox purchase.'
+        type: boolean
+        default: false
       kokoro_trial_origin:
         description: 'Verified Railway HTTPS origin for a required-Kokoro staging build.'
         type: string
@@ -114,6 +118,10 @@ jobs:
           KOKORO_TEST_ENTITLEMENT: ${{ secrets.DW_TEST_JWS }}
           AVATAR: ${{ inputs.avatar_audio_path }}
           BACKEND: ${{ inputs.coach_backend }}
+          BOOTSTRAP: ${{ inputs.kokoro_sandbox_bootstrap }}
+          SIGNED: ${{ inputs.signed_build }}
+          UPLOAD: ${{ inputs.upload_testflight }}
+          OWNER_ACCESS: ${{ inputs.owner_access }}
         run: |
           if [[ "$AVATAR" != true || "$BACKEND" != staging ||
                 "$SPEECH_URL" != https://datewise-kokoro-trial-staging.up.railway.app ]]; then
@@ -131,6 +139,14 @@ jobs:
             exit 1
           fi
           echo "Railway health and unauthenticated rejection passed."
+          if [[ "$BOOTSTRAP" == true ]]; then
+            if [[ "$SIGNED" != true || "$UPLOAD" != true || "$OWNER_ACCESS" == true ]]; then
+              echo "::error::Sandbox bootstrap requires signed internal upload with owner access disabled."
+              exit 1
+            fi
+            echo "Live entitlement verification is pending the first on-device Sandbox purchase."
+            exit 0
+          fi
           if [[ -z "$KOKORO_TEST_ENTITLEMENT" ]]; then
             echo "::error::The DateWise DW_TEST_JWS Sandbox secret is unavailable to this workflow."
             exit 1
@@ -139,7 +155,7 @@ jobs:
 
   unsigned:
     needs: hosted-kokoro
-    if: always() && (needs.hosted-kokoro.result == 'skipped' || needs.hosted-kokoro.result == 'success')
+    if: always() && !inputs.kokoro_sandbox_bootstrap && (needs.hosted-kokoro.result == 'skipped' || needs.hosted-kokoro.result == 'success')
     name: Unsigned release build (no codesign)
     # Standard Intel runner for required PR checks when the arm64 pool is saturated.
     runs-on: ${{ github.event_name == 'pull_request' && 'macos-26-intel' || 'macos-latest' }}
@@ -259,7 +275,7 @@ jobs:
     # check below sees only whether each secret is set ("true"/"false").
     steps:
       - name: Validate Kokoro TestFlight inputs
-        if: inputs.require_kokoro || inputs.kokoro_trial_origin != ''
+        if: inputs.kokoro_sandbox_bootstrap || inputs.require_kokoro || inputs.kokoro_trial_origin != ''
         env:
           AVATAR: ${{ inputs.avatar_audio_path }}
           BACKEND: ${{ inputs.coach_backend }}
@@ -477,6 +493,14 @@ jobs:
           </plist>
           PLIST
           sed -i '' 's/^          //' "$RUNNER_TEMP/ExportOptions.plist"
+          plutil -lint "$RUNNER_TEMP/ExportOptions.plist"
+
+      - name: Restrict Sandbox bootstrap to internal TestFlight
+        if: steps.secrets.outputs.ready == 'true' && inputs.kokoro_sandbox_bootstrap
+        run: |
+          xcodebuild -help > "$RUNNER_TEMP/xcodebuild-help.txt" 2>&1
+          grep -q testFlightInternalTestingOnly "$RUNNER_TEMP/xcodebuild-help.txt"
+          /usr/libexec/PlistBuddy -c 'Add :testFlightInternalTestingOnly bool true' "$RUNNER_TEMP/ExportOptions.plist"
           plutil -lint "$RUNNER_TEMP/ExportOptions.plist"
 
       - name: flutter build ipa
