@@ -1,4 +1,4 @@
-"""One bounded, authenticated DateWise staging conversation and one Kokoro clip."""
+"""Two bounded, authenticated Ava conversations and their Kokoro clips."""
 import base64
 import io
 import json
@@ -51,16 +51,26 @@ def run(token):
             or limits.get("sandboxNeurons") != 1000 or limits.get("boundedStagingQa") is not True):
         raise RuntimeError("Staging quota verification failed before any inference")
 
+    for number, opener in enumerate((
+        "I met Sam at a bookshop. Give me one short, friendly opening text.",
+        "I met Alex on a hiking trail. Give me one short, friendly opening text.",
+    ), start=1):
+        conversation(token, number, opener)
+    print("Physical iPhone audio-session and audible playback require device evidence.")
+
+
+def conversation(token, number, opener):
+    label = f"Ava conversation {number}"
     history = []
     for turn, prompt in enumerate((
-        "I met Sam at a bookshop. Give me one short, friendly opening text.",
+        opener,
         "Make that text a bit more playful. Answer with one short sentence.",
     ), start=1):
         history.append(dict(role="user", content=prompt))
         started = time.monotonic()
         pieces = []
         done = False
-        with request(COACH + "/", f"Ava turn {turn}", token=token,
+        with request(COACH + "/", f"{label} turn {turn}", token=token,
                      payload=dict(tier="premium", coachId="ava", messages=history)) as reply:
             if reply.headers.get_content_type() != "text/event-stream":
                 raise RuntimeError("Ava did not return a speech-ready event stream")
@@ -73,14 +83,20 @@ def run(token):
                     break
                 event = json.loads(data)
                 if "error" in event:
-                    raise RuntimeError(f"Ava turn {turn} returned an inference stream error")
+                    raise RuntimeError(f"{label} turn {turn} returned an inference stream error")
                 if isinstance(event.get("response"), str):
                     pieces.append(event["response"])
+                else:
+                    choices = event.get("choices") or []
+                    if choices:
+                        content = (choices[0].get("delta") or {}).get("content")
+                        if isinstance(content, str):
+                            pieces.append(content)
         text = "".join(pieces).strip()
         if not done or not text:
-            raise RuntimeError(f"Ava turn {turn} did not return a complete reply")
+            raise RuntimeError(f"{label} turn {turn} did not return a complete reply")
         history.append(dict(role="assistant", content=text))
-        print(f"Ava turn {turn}: authenticated coaching stream complete in {time.monotonic() - started:.2f}s")
+        print(f"{label} turn {turn}: authenticated coaching stream complete in {time.monotonic() - started:.2f}s")
 
     # Match the iPhone flow: one short speech chunk from the completed reply.
     body = re.split(r"\n\s*OPTIONS\s*:", text, maxsplit=1, flags=re.I)[0].strip()
@@ -88,7 +104,7 @@ def run(token):
     if not 0 < len(chunk) <= 150:
         raise RuntimeError("Ava reply did not contain the requested short spoken sentence")
     started = time.monotonic()
-    with request(SPEECH + "/v1/speech", "Ava Kokoro render", token=token,
+    with request(SPEECH + "/v1/speech", f"{label} Kokoro render", token=token,
                  payload=dict(text=chunk, voice="af_bella", lang="en-us", speed=.855)) as response:
         clip = json.load(response)
     render_elapsed = time.monotonic() - started
@@ -106,8 +122,7 @@ def run(token):
     fps = clip["timeline"]["fps"]
     if not pcm or not any(pcm) or not mouth or max(mouth) <= 0 or abs(len(mouth) / fps - frames / rate) > 1 / fps:
         raise RuntimeError("Kokoro returned silent audio or mismatched mouth timing")
-    print(f"Ava Kokoro: authenticated WAV and range delivery verified, {render_elapsed:.2f}s render round-trip")
-    print("Physical iPhone audio-session and audible playback require device evidence.")
+    print(f"{label} Kokoro: authenticated WAV and range delivery verified, {render_elapsed:.2f}s render round-trip")
 
 
 if __name__ == "__main__":

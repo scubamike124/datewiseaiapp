@@ -25,6 +25,11 @@ async function cloudflare(path, body, label) {
 
 const settings = await cloudflare('/workers/scripts/' + script + '/settings', undefined, 'staging script settings');
 if (settings) {
+  const binding = (settings.bindings ?? []).find((item) => item.name === 'USAGE_GUARD');
+  const expected = binding?.type === 'durable_object_namespace' && binding.class_name === 'UsageGuard';
+  const external = Boolean(binding?.script_name && binding.script_name !== script);
+  console.log('::notice title=Deployed staging guard::USAGE_GUARD listed: ' + Boolean(binding)
+    + '; expected Durable Object class: ' + expected + '; points to another Worker: ' + external);
   const logs = settings.observability?.logs?.enabled ?? settings.observability?.enabled;
   console.log('::notice title=Staging telemetry settings::Workers Logs enabled: ' + (logs ?? 'unknown'));
 }

@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       ava_audio_probe:
-        description: Run one bounded authenticated Ava conversation and WAV check
+        description: Run two bounded authenticated Ava conversations and WAV checks
         type: boolean
         default: false
       staging_log_probe:
