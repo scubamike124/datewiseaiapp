@@ -173,9 +173,13 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
   /// up and speaking through flutter_tts instead.
   static Duration audioStartTimeout = const Duration(seconds: 3);
 
-  /// The Kokoro path renders the whole reply on the server before it plays, so its start
-  /// timeout is much longer than [audioStartTimeout]. It also bounds a request that never answers.
-  static Duration kokoroStartTimeout = const Duration(seconds: 20);
+  /// Kokoro renders each chunk before playback. Bound server and startup latency
+  /// so a stalled service does not make the conversation wait indefinitely.
+  static Duration kokoroStartTimeout = const Duration(seconds: 5);
+  @visibleForTesting
+  static Duration kokoroRetryDelay = const Duration(seconds: 30);
+  final Stopwatch _kokoroBackoff = Stopwatch();
+  int _kokoroFallbackGeneration = -1;
   Timer? _audioWatchdog;
 
   /// How long after the end of the audio received so far (plus the output latency) the native path may stay silent
@@ -210,7 +214,20 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
   Future<void> Function()? _fallback;
   int _audioGeneration = -1;
 
-  bool get _audioPathOn => useAudioPath && _audio != null && !_audioFailed;
+  bool get _audioPathOn =>
+      useAudioPath &&
+      _audio != null &&
+      !_audioFailed &&
+      (_audio is! KokoroSpeechAudioBackend ||
+          (_kokoroFallbackGeneration != _generation &&
+              (!_kokoroBackoff.isRunning || _kokoroBackoff.elapsed >= kokoroRetryDelay)));
+
+  void _backOffKokoro() {
+    _kokoroFallbackGeneration = _generation;
+    _kokoroBackoff
+      ..reset()
+      ..start();
+  }
 
   /// Stops listening to the native audio path (tests; the app keeps one
   /// service while it runs).
@@ -598,6 +615,9 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
       if (gen != _generation) return;
       await _prepareAudioSession();
       if (gen != _generation) return;
+      // Cancelled neural audio may have already sent its loudness timeline.
+      // Apple speech needs a fresh plan tied to Apple's own word callbacks.
+      lipSync.begin(text, language, rate: profile.rate);
       _ttsGeneration = gen;
       await _tts.speak(text);
     }
@@ -631,8 +651,13 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
       } catch (_) {
         // No native channel (MissingPluginException) or it refused: use
         // flutter_tts from now on.
+        if (gen != _generation) return;
         _audioWatchdog?.cancel();
-        _audioFailed = true;
+        if (isKokoro) {
+          _backOffKokoro();
+        } else {
+          _audioFailed = true;
+        }
         _fallback = null;
       }
     }
@@ -643,12 +668,16 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
   /// nothing was heard yet) speak the same reply through flutter_tts. After
   /// an error the native path stays off for the session; after a start
   /// timeout only this reply falls back, unless it happens twice in a row.
+  /// Kokoro outages fall back for the current reply and retry only on a later
+  /// reply after the cooldown, independently of the native engine state.
   void _audioFailure({required bool replay, bool timeout = false}) {
     _audioWatchdog?.cancel();
     _audioEndWatchdog?.cancel();
     // Late events of this attempt (a "start" after the timeout) are ignored.
     _audioGeneration = -1;
-    if (timeout) {
+    if (_audio is KokoroSpeechAudioBackend) {
+      _backOffKokoro();
+    } else if (timeout) {
       _startTimeouts++;
       if (_startTimeouts >= (_audioEverStarted ? maxStartTimeouts : maxColdStartTimeouts)) _audioFailed = true;
     } else {
