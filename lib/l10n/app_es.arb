@@ -273,6 +273,7 @@
   "voiceSpeakingHint": "Toca el micrófono para interrumpir",
   "voiceEndConversation": "Terminar conversación",
   "voicePausedHint": "Toca el micrófono para seguir hablando",
+  "voiceListeningInterrupted": "Se dejó de escuchar porque cambió el audio. Toca el micrófono para intentarlo de nuevo.",
   "voiceKeptInComposer": "Tu coach todavía está respondiendo. Lo que dijiste está en el cuadro de mensaje.",
   "avatarAnimated": "Retrato animado de {name}, coach con IA",
   "avatarSpeaking": "Retrato animado de {name}, coach con IA, hablando",

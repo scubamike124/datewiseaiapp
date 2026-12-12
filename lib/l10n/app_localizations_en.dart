@@ -1038,6 +1038,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get voicePausedHint => 'Tap the microphone to keep talking';
 
   @override
+  String get voiceListeningInterrupted =>
+      'Listening stopped because the audio changed. Tap the microphone to try again.';
+
+  @override
   String get voiceKeptInComposer =>
       'Your coach is still replying. What you said is in the message box.';
 

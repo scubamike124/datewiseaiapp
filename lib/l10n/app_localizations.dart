@@ -1741,6 +1741,12 @@ abstract class AppLocalizations {
   /// **'Tap the microphone to keep talking'**
   String get voicePausedHint;
 
+  /// No description provided for @voiceListeningInterrupted.
+  ///
+  /// In en, this message translates to:
+  /// **'Listening stopped because the audio changed. Tap the microphone to try again.'**
+  String get voiceListeningInterrupted;
+
   /// No description provided for @voiceKeptInComposer.
   ///
   /// In en, this message translates to:

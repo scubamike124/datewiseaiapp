@@ -10,16 +10,13 @@ class VoiceTurns {
   static const completePause = Duration(milliseconds: 1500);
 
   /// Silence that ends the turn when the words so far stop mid-sentence
-  /// ("and", "um", "porque", a trailing comma, or only a word or two): the
-  /// user is probably still thinking.
+  /// ("and", "um", "porque", a trailing comma): the user is probably still
+  /// thinking. A short answer ("yes", "okay thanks") is complete.
   static const midSentencePause = Duration(milliseconds: 2800);
 
   /// Listening with nothing heard for this long ends the hands-free
   /// conversation (the coach says she will be there when the user is ready).
   static const idleTimeout = Duration(seconds: 25);
-
-  /// Utterances shorter than this many words count as unfinished.
-  static const shortUtteranceWords = 3;
 
   /// Words after which a sentence is not over (English and Spanish), fillers
   /// included. Lower case, without punctuation.
@@ -43,7 +40,6 @@ class VoiceTurns {
     if (_sentenceEnd.hasMatch(text)) return false;
     if (_trailingComma.hasMatch(text)) return true;
     final parts = text.split(RegExp(r'\s+'));
-    if (parts.length < shortUtteranceWords) return true;
     final last = parts.last.toLowerCase().replaceAll(_edgePunctuation, '');
     return unfinishedEndings.contains(last);
   }

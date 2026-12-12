@@ -128,6 +128,17 @@ class DeviceSpeechService implements SpeechService {
       : _stt = recognizer,
         _continuousIos = false;
 
+  /// For tests: the iPhone's continuous dictation channel, around a fake recognizer (for the permission check).
+  @visibleForTesting
+  DeviceSpeechService.continuousForTesting(SpeechToText recognizer)
+      : _stt = recognizer,
+        _continuousIos = true;
+
+  /// True when the current session ended because the native recording was interrupted (the audio route was lost, a
+  /// call or Siri), not because the language is unsupported. Reset by every [start].
+  bool get interrupted => _interrupted;
+  bool _interrupted = false;
+
   final SpeechToText _stt;
   final bool _continuousIos;
   static const _dictation = MethodChannel('datewise/continuous_dictation');
@@ -253,6 +264,7 @@ class DeviceSpeechService implements SpeechService {
   }) async {
     if (!await ensureReady()) return _denied ? SpeechStart.denied : SpeechStart.unsupported;
     _words = '';
+    _interrupted = false;
     _finalResult = Completer<void>();
     _onUnsupported = onUnsupported;
     _onEnded = onEnded;
@@ -266,7 +278,10 @@ class DeviceSpeechService implements SpeechService {
     if (_continuousIos) {
       _dictation.setMethodCallHandler((call) async {
         if (call.method == 'words') onWords(call.arguments as String);
-        if (call.method == 'interrupted') onUnsupported?.call();
+        if (call.method == 'interrupted') {
+          _interrupted = true;
+          onUnsupported?.call();
+        }
       });
       try {
         if (await _dictation.invokeMethod<bool>('start', locale.replaceAll('_', '-')) == true) {

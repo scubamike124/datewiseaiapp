@@ -655,7 +655,21 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
       // direction): wait. The reply starts with its first speakable chunk, so later text is never left unread.
       final next = _ReplySpeech(coach, _generation + 1, key);
       _addText(next, text, done: done);
-      if (next.chunks.isEmpty) return;
+      if (next.chunks.isEmpty) {
+        if (done) {
+          // The final reply has nothing speakable: it is over at once, so whenDone() reports it (true) instead of
+          // an earlier, stopped reply, and the hands-free conversation listens again.
+          _reply?.cancel();
+          _generation = next.gen;
+          _reply = next;
+          next.end(true);
+          _releaseChunk();
+          _speaking.value = false;
+          lipSync.end();
+          await _stopEngines();
+        }
+        return;
+      }
       _reply?.cancel();
       _generation = next.gen;
       _reply = next;

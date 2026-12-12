@@ -583,7 +583,11 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         }
       },
       onUnsupported: () {
-        if (mounted && gen == _listenGen) _listenFailed(SpeechStart.unsupported);
+        if (!mounted || gen != _listenGen) return;
+        // On iPhone this also comes when the audio route is lost mid-recording (a call, AirPods taken out): that is
+        // an interruption, not an unsupported language.
+        final speech = _speech;
+        _listenFailed(SpeechStart.unsupported, interrupted: speech is DeviceSpeechService && speech.interrupted);
       },
       onEnded: (words) {
         if (!mounted || gen != _listenGen || ended.isCompleted) return;
@@ -624,9 +628,9 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     }));
   }
 
-  void _listenFailed(SpeechStart why) {
+  void _listenFailed(SpeechStart why, {bool interrupted = false}) {
     final draft = _recordedText(_partial);
-    _listenGen++;
+    final gen = ++_listenGen;
     _keepListening = false;
     _clearTurnTimers();
     final released = _cancelCapture();
@@ -642,17 +646,20 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       notice = _speechNotice.voicePermissionNeeded;
       _showPermissionNeeded();
     } else {
-      notice = draft.isEmpty ? _speechNotice.voiceLanguageUnsupported : _speechNotice.voiceRecordingIncomplete;
+      notice = draft.isNotEmpty
+          ? _speechNotice.voiceRecordingIncomplete
+          : interrupted
+              ? _speechNotice.voiceListeningInterrupted
+              : _speechNotice.voiceLanguageUnsupported;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(notice)));
     }
-    // Said aloud too, once the microphone is released; the hands-free conversation pauses.
+    // Said aloud too, once the microphone is released; the hands-free conversation pauses. Not after End
+    // conversation, a new turn or the app leaving the foreground meanwhile (each moves _listenGen on).
     _handsFree = false;
-    if (_voiceMode && _voice.available) {
-      unawaited(released.whenComplete(() {
-        if (!mounted || !_voiceMode) return;
-        unawaited(_voice.speak(notice, _state.selectedCoach));
-      }));
-    }
+    unawaited(released.whenComplete(() {
+      if (!mounted || gen != _listenGen) return;
+      _say(notice);
+    }));
   }
 
   /// Microphone or speech permission denied: says so, with "Open Settings"

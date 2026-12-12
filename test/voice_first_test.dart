@@ -12,6 +12,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:speech_to_text/speech_to_text.dart';
 
 import 'package:datewise_ai/app.dart';
 import 'package:datewise_ai/l10n/l10n.dart';
@@ -44,6 +45,12 @@ class _Mic implements SpeechService {
   _Mic([List<List<(Duration, String)>> sessions = const []]) : _sessions = [...sessions];
   final List<List<(Duration, String)>> _sessions;
   int starts = 0, stops = 0, cancels = 0;
+
+  /// What start() reports (a recognizer that cannot start reports unsupported).
+  SpeechStart startResult = SpeechStart.started;
+
+  /// When set, cancel() (releasing the microphone) completes only when this does.
+  Completer<void>? holdCancel;
   bool active = false;
   String _words = '';
   final _timers = <Timer>[];
@@ -71,6 +78,7 @@ class _Mic implements SpeechService {
   }) async {
     final timeline = starts < _sessions.length ? _sessions[starts] : const <(Duration, String)>[];
     starts++;
+    if (startResult != SpeechStart.started) return startResult;
     active = true;
     _words = '';
     for (final (at, words) in timeline) {
@@ -105,7 +113,21 @@ class _Mic implements SpeechService {
     cancels++;
     _end();
     _words = '';
+    await holdCancel?.future;
   }
+}
+
+/// Answers only what DeviceSpeechService asks the plugin before handing over to the native dictation channel.
+class _Stt implements SpeechToText {
+  @override
+  dynamic noSuchMethod(Invocation i) => switch (i.memberName) {
+        #initialize => Future<bool>.value(true),
+        #hasPermission => Future<bool>.value(true),
+        #locales => Future<List<LocaleName>>.value([LocaleName('en_US', 'English')]),
+        #cancel || #stop => Future<void>.value(),
+        #isListening => false,
+        _ => super.noSuchMethod(i),
+      };
 }
 
 /// Refuses every reply like the coach backend does.
@@ -161,6 +183,10 @@ void main() {
       expect(VoiceTurns.endOfTurnPause('Where should we go for dinner'), VoiceTurns.completePause);
       expect(VoiceTurns.endOfTurnPause('I think so.'), VoiceTurns.completePause);
       expect(VoiceTurns.endOfTurnPause('¿Qué le contesto a Ana?'), VoiceTurns.completePause);
+      // Short answers are complete: no 2.8 s wait after "yes".
+      for (final w in ['yes', 'Yes', 'okay thanks', 'sure', 'Sí', 'claro', 'no gracias']) {
+        expect(VoiceTurns.endOfTurnPause(w), VoiceTurns.completePause, reason: w);
+      }
     });
 
     test('a phrase that stops mid-sentence waits longer', () {
@@ -172,8 +198,9 @@ void main() {
         'Quiero invitarla pero',
         'No sé porque',
         'Okay,',
-        'Hi', // very short
-        'Well yeah',
+        'So',
+        'um',
+        'y',
       ]) {
         expect(VoiceTurns.endOfTurnPause(w), VoiceTurns.midSentencePause, reason: w);
       }
@@ -456,6 +483,78 @@ void main() {
     expect(mic.starts, 1);
   });
 
+  testWidgets('a one-word answer ends the turn after the short pause', (t) async {
+    final mic = _Mic([
+      [(Duration.zero, 'yes')],
+    ]);
+    final app = await _pump(t, speech: mic, voice: ScriptedVoice());
+    await _talk(t);
+    await _advance(t, const Duration(milliseconds: 1400));
+    expect(mic.stops, 0);
+    await _advance(t, const Duration(milliseconds: 250));
+    expect(mic.stops, 1);
+    expect(_users(app), ['yes']);
+    await settleReply(t, app.state);
+  });
+
+  testWidgets('a lost audio route while listening is spoken as an interruption, not an unsupported language',
+      (t) async {
+    const channel = MethodChannel('datewise/continuous_dictation');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final native = <String>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      native.add(call.method);
+      return call.method == 'start' ? true : null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final voice = ScriptedVoice();
+    await _pump(t, speech: DeviceSpeechService.continuousForTesting(_Stt()), voice: voice);
+    await _talk(t);
+    await t.pump();
+    expect(native, contains('start'));
+
+    // AVAudioSession route lost / interruption: the native side reports "interrupted".
+    await messenger.handlePlatformMessage(
+        channel.name, const StandardMethodCodec().encodeMethodCall(const MethodCall('interrupted')), (_) {});
+    await t.pump();
+    await t.pump();
+    expect(native, contains('cancel'), reason: 'the microphone is released');
+    expect(voice.spoken, [_en.voiceListeningInterrupted]);
+    expect(find.text(_en.voiceListeningInterrupted), findsOneWidget);
+    expect(find.text(_en.voiceLanguageUnsupported), findsNothing);
+  });
+
+  testWidgets('a recognizer failure is spoken once the microphone is released', (t) async {
+    final mic = _Mic()..startResult = SpeechStart.unsupported;
+    final voice = ScriptedVoice();
+    await _pump(t, speech: mic, voice: voice);
+    await _talk(t);
+    await t.pump();
+    await t.pump();
+    expect(voice.spoken, [_en.voiceLanguageUnsupported]);
+  });
+
+  testWidgets('a recognizer failure is not spoken if the app left the foreground before the mic was released',
+      (t) async {
+    final mic = _Mic()
+      ..startResult = SpeechStart.unsupported
+      ..holdCancel = Completer<void>();
+    final voice = ScriptedVoice();
+    await _pump(t, speech: mic, voice: voice);
+    await _talk(t);
+    await t.pump();
+    expect(mic.cancels, 1, reason: 'releasing the microphone');
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await t.pump();
+    mic.holdCancel!.complete();
+    await t.pump();
+    await t.pump();
+    expect(voice.spoken, isEmpty, reason: 'nothing is spoken while inactive');
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await t.pump();
+    expect(voice.spoken, isEmpty, reason: 'and nothing is spoken late on return');
+  });
+
   group('device voice (flutter_tts channel)', () {
     const channel = MethodChannel('flutter_tts');
     late List<MethodCall> calls;
@@ -543,6 +642,17 @@ void main() {
       await native('speak.onStart');
       await s.stop();
       expect(await done, isFalse);
+    });
+
+    test('a final reply with nothing speakable reports true, not the earlier stopped reply', () async {
+      final s = DeviceVoiceService.forTesting(FlutterTts(), voices);
+      await s.speak('Hello there, this is Ava.', Coaches.ava);
+      final first = s.whenDone();
+      await s.stop();
+      expect(await first, isFalse);
+      await s.speakStreaming('🙂', Coaches.ava, done: true, key: 'reply-2');
+      expect(await s.whenDone(), isTrue, reason: 'the hands-free conversation listens again');
+      expect(s.speaking.value, isFalse);
     });
 
     test('nothing to speak reports true at once', () async {
