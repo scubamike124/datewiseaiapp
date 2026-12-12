@@ -43,6 +43,10 @@ on:
         description: 'Existing internal-only staging build to verify and add to the iPhone demo group. Zero builds normally.'
         type: number
         default: 0
+      internal_reference_build:
+        description: 'Previously visible build whose enrolled internal group should receive the replacement.'
+        type: number
+        default: 0
       run_tests:
         description: 'Also run flutter test on macOS (tests already run on Linux in test.yml)'
         type: boolean
@@ -760,6 +764,7 @@ jobs:
           ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
           ASC_KEY_P8: ${{ secrets.APP_STORE_CONNECT_API_KEY_P8 }}
           DATEWISE_INTERNAL_BUILD: ${{ inputs.internal_build_number }}
+          DATEWISE_INTERNAL_REFERENCE: ${{ inputs.internal_reference_build }}
         run: |
           set -o pipefail
           export DATEWISE_INTERNAL_VERSION="$(sed -n 's/^version: *\([0-9.]*\)+.*/\1/p' pubspec.yaml)"

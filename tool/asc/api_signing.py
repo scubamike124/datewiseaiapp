@@ -270,6 +270,62 @@ def internal_access():
     else:
         fail(f"Apple has not finished processing iOS build {number}.")
 
+    reference = os.environ.get("DATEWISE_INTERNAL_REFERENCE", "0")
+    if reference not in ("", "0"):
+        if not re.fullmatch(r"[0-9]{1,5}", reference) or int(reference) >= int(number):
+            fail("Expected a reference build older than the internal candidate.")
+        previous = api("GET", "/v1/builds", (200,), params={
+            **query, "filter[version]": reference,
+        }).get("data", [])
+        if len(previous) != 1 or previous[0].get("attributes", {}).get("version") != reference:
+            fail(f"Could not identify the previous DateWise iOS build {reference}.")
+
+        def group_builds(row_id):
+            path = f"/v1/betaGroups/{row_id}/relationships/builds"
+            body = api("GET", path, (200,), params={"limit": "200"})
+            if (body.get("links") or {}).get("next"):
+                fail("Internal group build history could not be verified in one page.")
+            return {row["id"] for row in body.get("data", [])}
+
+        groups = api("GET", "/v1/betaGroups", (200,), params={
+            "filter[app]": app_id, "filter[isInternalGroup]": "true",
+            "fields[betaGroups]": "name,isInternalGroup,hasAccessToAllBuilds", "limit": "50",
+        })
+        if (groups.get("links") or {}).get("next"):
+            fail("Internal tester groups could not be verified in one page.")
+        prior_id = previous[0]["id"]
+        build_id = build["id"]
+        previous_access = []
+        for row in groups.get("data", []):
+            attrs = row.get("attributes", {})
+            if attrs.get("isInternalGroup") is not True:
+                continue
+            row_id = urllib.parse.quote(row["id"], safe="")
+            all_builds = attrs.get("hasAccessToAllBuilds") is True
+            related = set() if all_builds else group_builds(row_id)
+            if not all_builds and prior_id not in related:
+                continue
+            enrolled = api("GET", f"/v1/betaGroups/{row_id}/relationships/betaTesters", (200,),
+                           params={"limit": "1"}).get("data", [])
+            if enrolled:
+                previous_access.append((row_id, all_builds or build_id in related))
+
+        if previous_access and all(enabled for _, enabled in previous_access):
+            print(f"DateWise iOS build {number} is available to every enrolled internal group that has build {reference}.")
+            return
+        if len(previous_access) != 1:
+            fail(f"Could not identify a unique enrolled internal group for the previous build {reference}.")
+        row_id, _ = previous_access[0]
+        api("POST", f"/v1/betaGroups/{row_id}/relationships/builds", (204,), body={
+            "data": [{"type": "builds", "id": build_id}],
+        })
+        for _ in range(4):
+            if build_id in group_builds(row_id):
+                print(f"DateWise iOS build {number} is available to the same enrolled internal group as build {reference}.")
+                return
+            time.sleep(2)
+        fail(f"Could not verify access to build {number} for the existing enrolled internal group.")
+
     groups = api("GET", "/v1/betaGroups", (200,), params={
         "filter[app]": app_id, "filter[name]": "iPhone demo", "filter[isInternalGroup]": "true",
         "fields[betaGroups]": "name,isInternalGroup,hasAccessToAllBuilds", "limit": "2",
