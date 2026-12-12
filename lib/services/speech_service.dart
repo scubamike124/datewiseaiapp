@@ -274,6 +274,8 @@ class DeviceSpeechService implements SpeechService {
         }
       } on PlatformException {
         // The input route disappeared or Apple speech could not start.
+      } on MissingPluginException {
+        // An unavailable native channel must leave the composer usable.
       }
       _dictation.setMethodCallHandler(null);
       return SpeechStart.unsupported;
@@ -359,7 +361,11 @@ class DeviceSpeechService implements SpeechService {
   Future<void> cancel() async {
     if (_continuousIos) {
       _dictation.setMethodCallHandler(null);
-      await _dictation.invokeMethod<void>('cancel');
+      try {
+        await _dictation.invokeMethod<void>('cancel');
+      } on MissingPluginException {
+        // There is no native engine to release.
+      }
       return;
     }
     _words = '';
