@@ -47,10 +47,6 @@ on:
         description: 'Previously visible build whose enrolled internal group should receive the replacement.'
         type: number
         default: 0
-      diagnose_staging_coach:
-        description: 'Run the bounded Ava opener and follow-up against the existing staging Worker.'
-        type: boolean
-        default: false
       run_tests:
         description: 'Also run flutter test on macOS (tests already run on Linux in test.yml)'
         type: boolean
@@ -174,7 +170,7 @@ jobs:
   unsigned:
     needs: hosted-kokoro
     if: >-
-      always() && !inputs.diagnose_staging_coach && !(inputs.internal_build_number > 0) && !inputs.kokoro_sandbox_bootstrap &&
+      always() && !(inputs.internal_build_number > 0) && !inputs.kokoro_sandbox_bootstrap &&
       !(inputs.signed_build && inputs.upload_testflight && inputs.coach_backend == 'staging') &&
       (needs.hosted-kokoro.result == 'skipped' || needs.hosted-kokoro.result == 'success')
     name: Unsigned release build (no codesign)
@@ -773,20 +769,3 @@ jobs:
           set -o pipefail
           export DATEWISE_INTERNAL_VERSION="$(sed -n 's/^version: *\([0-9.]*\)+.*/\1/p' pubspec.yaml)"
           "$RUNNER_TEMP/asc-access/bin/python" tool/asc/api_signing.py internal-access | tee -a "$GITHUB_STEP_SUMMARY"
-
-
-  staging-coach-diagnosis:
-    name: Diagnose the staging coaching request
-    if: github.event_name == 'workflow_dispatch' && inputs.diagnose_staging_coach &&
-      !inputs.signed_build && !inputs.upload_testflight && !inputs.require_kokoro &&
-      !inputs.kokoro_sandbox_bootstrap && !(inputs.internal_build_number > 0)
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - name: Bounded Ava coaching check
-        env:
-          DW_TEST_JWS: ${{ secrets.DW_TEST_JWS }}
-        run: |
-          node tool/live/live_chat_test.mjs --mode live --staging-coach ava --confirm-live \
-            --base-url https://datewise-coach-staging.scubamike124.workers.dev --out-dir "$RUNNER_TEMP/ava-coach"
