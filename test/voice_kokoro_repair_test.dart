@@ -91,9 +91,10 @@ void main() {
     expect(bodies.last['lang'], 'es');
     await s.speak(es, Coaches.diego);
     expect(bodies.last['voice'], 'em_alex');
-    // Ava answering in Spanish uses the Spanish Kokoro voice of her gender, matching the language of the text.
+    // Ava keeps her voice preset in Spanish. The renderer changes phonemizers.
     await s.speak(es, Coaches.ava);
-    expect(bodies.last['voice'], 'ef_dora');
+    expect(bodies.last['voice'], 'af_bella');
+    expect(bodies.last['lang'], 'es');
     expect(calls.where((c) => c == 'speak'), isEmpty, reason: 'the Kokoro path is used, not flutter_tts');
     await s.stop();
   });

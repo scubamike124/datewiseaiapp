@@ -65,8 +65,8 @@ class CoachVoiceProfile {
   final double rate;
 
   /// The server-rendered Kokoro voice of this coach (the Kokoro path sends
-  /// this name, never an Apple voice identifier). Spanish coaches use the
-  /// Spanish Kokoro voices, so the phonemes match the Spanish text.
+  /// this name, never an Apple voice identifier). The preset stays the same
+  /// in both languages. The renderer selects the phonemizer.
   final String kokoroVoice;
 
   static const _enFemale = ['Ava', 'Samantha', 'Allison', 'Susan', 'Zoe', 'Nicky', 'Joelle', 'Noelle'];
@@ -576,7 +576,7 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
     await _tts.setPitch(profile.pitch);
     await _tts.setSpeechRate(profile.rate);
     if (gen != _generation) return;
-    await _speakChunk(gen, chunks, 0, voice, language, profile, CoachVoiceProfile.forLanguage(coach, language).kokoroVoice);
+    await _speakChunk(gen, chunks, 0, voice, language, profile, profile.kokoroVoice);
     if (chunks.length > 1) {
       unawaited(_continueChunks(gen, chunks, coach, profile, voice, language));
     }
@@ -599,7 +599,7 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
         currentLanguage = nextLanguage;
       }
       await _speakChunk(gen, chunks, i + 1, currentVoice, currentLanguage, profile,
-          CoachVoiceProfile.forLanguage(coach, currentLanguage).kokoroVoice);
+          profile.kokoroVoice);
     }
   }
 

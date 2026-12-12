@@ -1,8 +1,6 @@
 // Kokoro speech service: request validation and the POST /v1/speech contract (docs/avatar/KOKORO_SPEECH_CONTRACT.md).
 //
-// This is a stub. It validates requests exactly as the contract says and hands valid ones to a renderer. No renderer
-// is wired in yet, so the default answer is 503 "not_configured" and nothing is synthesized, stored or billed. The
-// renderer (Kokoro-82M ONNX, Apache-2.0) is added later behind the same `render` function.
+// Shared by the standalone renderer. Without an injected renderer it fails closed.
 
 export const KOKORO_VOICES = Object.freeze({
   af_bella: 'en-us',
@@ -30,8 +28,8 @@ export function validateSpeechRequest(body) {
   if (typeof voice !== 'string' || !Object.hasOwn(KOKORO_VOICES, voice)) {
     return { ok: false, error: 'voice must be one of the listed Kokoro voices' };
   }
-  if (lang !== KOKORO_VOICES[voice]) {
-    return { ok: false, error: `lang must be "${KOKORO_VOICES[voice]}" for voice ${voice}` };
+  if (lang !== 'en-us' && lang !== 'es') {
+    return { ok: false, error: 'lang must be "en-us" or "es"' };
   }
   if (typeof speed !== 'number' || !Number.isFinite(speed) || speed < SPEED_MIN || speed > SPEED_MAX) {
     return { ok: false, error: `speed must be a number from ${SPEED_MIN} to ${SPEED_MAX}` };

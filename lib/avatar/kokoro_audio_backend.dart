@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
+import '../services/coach_usage.dart';
 import 'kokoro_speech.dart';
 import 'speech_audio.dart';
 
@@ -60,7 +61,10 @@ class KokoroSpeechAudioBackend implements SpeechAudioBackend {
     try {
       final response = await _client.post(
         baseUrl.resolve('/v1/speech'),
-        headers: {'content-type': 'application/json'},
+        headers: {
+          'content-type': 'application/json',
+          if (EntitlementToken.current case final token?) 'X-DateWise-Entitlement': token,
+        },
         body: jsonEncode({'text': text, 'voice': voice, 'lang': lang, 'speed': speedFor(rate)}),
       );
       if (gen != _generation) return;
