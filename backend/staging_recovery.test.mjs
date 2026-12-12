@@ -66,6 +66,16 @@ test('real guard implementation distinguishes exhausted budget from unavailable 
   assert.equal(JSON.parse(exact.text).code, 'SERVICE_BUDGET_EXHAUSTED');
 });
 
+test('a failed provider call consumes the fixture slot, including parallel replay', async () => {
+  const AI = fakeAi(() => { throw new Error('Provider unavailable'); });
+  const env = { ...config, AI, USAGE_GUARD: fakeDoNamespace() };
+  const path = host + '/__staging/coach?turn=0';
+  const results = await Promise.all([post(path, env), post(path, env)]);
+  assert.deepEqual(results.map((result) => result.status).sort(), [409, 502]);
+  assert.equal((await post(path, env)).status, 409);
+  assert.equal(AI.calls.length, 1);
+});
+
 test('ten authenticated fixture requests use the bounded model route and redact usage log identity', async () => {
   const AI = fakeAi();
   const env = { ...config, AI, ID_HASH_SALT: 'long-enough-isolated-test-salt', USAGE_GUARD: fakeDoNamespace() };
@@ -81,7 +91,7 @@ test('ten authenticated fixture requests use the bounded model route and redact 
       assert.equal(res.status, 200);
       assert.match(res.text, /data: \[DONE\]/);
     }
-    assert.equal((await post(host + '/__staging/coach?turn=0', env)).status, 429);
+    assert.equal((await post(host + '/__staging/coach?turn=0', env)).status, 409);
   } finally {
     console.log = previous;
   }
@@ -90,7 +100,7 @@ test('ten authenticated fixture requests use the bounded model route and redact 
     assert.equal(model, '@cf/meta/llama-3.3-70b-instruct-fp8-fast');
     assert.equal(input.max_tokens, 160);
   }
-  assert.equal(logs.length, 11);
+  assert.equal(logs.length, 10);
   for (const line of logs) {
     const event = JSON.parse(line);
     for (const key of Object.keys(event)) {

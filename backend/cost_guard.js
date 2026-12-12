@@ -341,6 +341,7 @@ export class UsageGuard {
       settle: () => this.settle(body),
       budget: () => this.budget(body),
       'budget-remaining': () => this.budgetRemaining(body),
+      'claim-probe-turn': () => this.claimProbeTurn(body),
       'budget-settle': () => this.budgetSettle(body),
       'set-revoked': () => this.setRevoked(body),
       'sub-event': () => this.subEvent(body),
@@ -478,6 +479,15 @@ export class UsageGuard {
     return { ok: true, activeUntil: Math.max(renewed, grace), via: grace > renewed ? 'grace' : 'renewal' };
   }
 
+  async claimProbeTurn({ turn }) {
+    if (!Number.isInteger(turn) || turn < 0 || turn > 9) return false;
+    const used = (await this.storage.get('probe-turns')) || 0;
+    const mask = 1 << turn;
+    if (used & mask) return false;
+    await this.storage.put('probe-turns', used | mask);
+    return true;
+  }
+
   async budgetRemaining({ now, daily, monthly, sandboxDaily }) {
     const s = (await this.storage.get('g')) || {};
     const today = s.day === dayKey(now);
@@ -607,6 +617,10 @@ async function failOpenAllowed(env, cfg, key, now) {
  * Returns { response } to send as-is, or { ticket } with headers to add and
  * finish(actualNeurons, { refund }) to call once when the work is done.
  */
+export function claimStagingTurn(env, credentialHash, turn) {
+  return callDo(env, 'staging-probe:' + credentialHash, 'claim-probe-turn', { turn });
+}
+
 export async function stagingGuardStatus(env, needed) {
   const cfg = guardConfig(env);
   try {

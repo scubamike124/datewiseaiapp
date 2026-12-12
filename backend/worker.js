@@ -19,7 +19,7 @@
  * (1.0.2): its chat and photo coach keep their chat-v6 behaviour, in the
  * anonymous caps and their budget slice, while LEGACY_CLIENTS=1. See docs/business/AI_COST_MODEL.md.
  */
-import { admit, estimateTokens, fitToInputBudget, guardConfig, guardError, handleAppleNotification, ownerRoute, meterStream, meteredAi, neuronsFor, readBodyCapped, upstreamErrorDetail, stagingGuardStatus, GUARD_VERSION } from './cost_guard.js';
+import { admit, estimateTokens, fitToInputBudget, guardConfig, guardError, handleAppleNotification, ownerRoute, meterStream, meteredAi, neuronsFor, readBodyCapped, upstreamErrorDetail, stagingGuardStatus, claimStagingTurn, GUARD_VERSION } from './cost_guard.js';
 import { sha256Hex } from './apple_jws.js';
 import { cleanClientText, coachMessages, resolveCoachId } from './coach_prompts.js';
 export { UsageGuard } from './cost_guard.js';
@@ -782,7 +782,7 @@ export default {
 async function stagingProbeRoute(request, env, ctx, url) {
   const credential = env.STAGING_PROBE_TOKEN;
   const supplied = request.headers.get('X-DateWise-Staging-Probe') || '';
-  if (env.BOUNDED_STAGING_QA !== '1' ||
+  if (env.BOUNDED_STAGING_QA !== '1' || url.protocol !== 'https:' ||
       !/^datewise-coach-staging\.[a-z0-9-]+\.workers\.dev$/.test(url.hostname) ||
       !/^\d{13}\.[0-9a-f]{64}$/.test(credential ?? '') ||
       !/^\d{13}\.[0-9a-f]{64}$/.test(supplied)) return json({ code: 'NOT_FOUND' }, 404);
@@ -808,6 +808,12 @@ async function stagingProbeRoute(request, env, ctx, url) {
   if (!env.AI) return json({ code: 'AI_BINDING_MISSING' }, 503);
   const turn = url.searchParams.get('turn') || '';
   if (!/^[0-9]$/.test(turn)) return json({ code: 'INVALID_TURN' }, 400);
+  try {
+    const claimed = await claimStagingTurn(env, expected, Number(turn));
+    if (claimed !== true) return json({ code: 'PROBE_TURN_ALREADY_USED' }, 409);
+  } catch {
+    return guardError('GUARD_UNAVAILABLE', corsHeaders(), { retryAfter: 30 });
+  }
   const spanish = Number(turn) % 2 === 1;
   return handleChat(request, env, ctx, {
     coachId: spanish ? 'sofia' : 'ava',

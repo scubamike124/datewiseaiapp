@@ -251,13 +251,15 @@ text tests when device access is available.
 The staging deployment can run ten sequential synthetic coaching requests against
 the deployed usage guard and Workers AI model. The deployment job creates a random
 20-minute credential, masks it, installs it as a staging Worker secret, and removes
-it on exit. The app and production Worker continue through their existing
+it on exit. Each of its ten fixture slots can be attempted only once. The app and production Worker continue through their existing
 subscription paths. The credential authorizes only the staging guard status and
 fixed English/Spanish coaching fixtures. The test logs status, timing and character
 counts. Reply text and credentials are excluded.
 
-Set `staging_verified_shared_headroom` only after checking this UTC day's shared
-Workers AI usage and committed capacity for other workloads. Record the UTC date
+The workflow runs a guard-only check by default. Enable `staging_shared_allowance_reserved` and set
+`staging_verified_shared_headroom` only when account-wide free capacity is
+reserved for the run and concurrent workloads cannot consume it. The staging
+counter alone cannot guarantee a zero-cost run on Workers Paid. Record the UTC date
 in `staging_verified_shared_utc_day`. Keep the input at zero
 if that headroom cannot be verified. The run reserves at most 870 staging neurons
 under the existing 1,000-neuron cap and checks the real staging counter before
@@ -269,6 +271,4 @@ on the first failed or truncated reply and makes zero automatic retries.
 
 Use staging live tail for the usage diagnostics. Persistent log ingestion and
 invocation logs are disabled. Guard outcomes are categorical, with phase and
-aggregate neuron fields when relevant. The ten-turn probe verifies live
-text replies. Use the iOS simulator suite for native playback evidence and
-the device for microphone and Bluetooth verification.
+aggregate neuron fields when relevant. The ten-turn probe verifies live model replies and renders and plays each on the macOS runner. It checks the rendered PCM for non-silent speech and deletes the working files after each turn. Use the iOS simulator suite for app-specific native playback evidence and the device for microphone and Bluetooth verification.
