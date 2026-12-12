@@ -1,0 +1,12 @@
+# Select this config for a separate DateWise speech service with the repository root as build context.
+[build]
+builder = "DOCKERFILE"
+dockerfilePath = "backend/kokoro/Dockerfile"
+
+[deploy]
+numReplicas = 1
+sleepApplication = true
+healthcheckPath = "/health"
+healthcheckTimeout = 30
+restartPolicyType = "ON_FAILURE"
+restartPolicyMaxRetries = 3

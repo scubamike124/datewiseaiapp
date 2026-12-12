@@ -1,6 +1,6 @@
 # Kokoro TestFlight speech service
 
-The standalone service in `backend/kokoro/server.mjs` uses the existing HTTP speech contract and a warm Kokoro-82M INT8 process. It is independent of both Amber Core and the DateWise chat Worker. It is intended for a single-replica internal TestFlight trial. It has not been deployed.
+The standalone service in `backend/kokoro/server.mjs` uses the existing HTTP speech contract and an on-demand Kokoro-82M INT8 process. It is independent of both Amber Core and the DateWise chat Worker. It is intended for a single-replica internal TestFlight trial. It has not been deployed.
 
 ## Playback and access
 
@@ -12,9 +12,9 @@ The response supplies `timeline` and a same-origin, random audio URL. The audio 
 
 ## Usage and budget
 
-The service allows one job in flight and enforces a four-second render deadline. A timeout stops the renderer and leaves health checks unready. A persistent SQLite ledger charges characters before inference, including failed attempts, and enforces the UTC daily total across restarts. The daily budget defaults to zero. Usage logs contain date, character and request counts, and render milliseconds. They do not include the text, receipt, clip URL, or bytes. This caps work, not Railway standby charges.
+The service allows one job in flight and enforces a four-second render deadline. The deadline covers model initialization on cold requests. The worker starts only after authentication, input validation, and budget reservation. It unloads after 45 seconds without an admitted render and restarts on the next admitted request. A timeout stops the child. The next admitted request can start a fresh worker. The health route checks that the service has opened its usage ledger, can read its model files, and has a nonzero configured budget. It does not load the engine. A persistent SQLite ledger charges characters before inference, including failed attempts, and enforces the UTC daily total across restarts. The daily budget defaults to zero. Usage logs contain date, character and request counts, and render milliseconds. They do not include the text, receipt, clip URL, or bytes. This caps work, not Railway standby charges.
 
-For a future verified-capacity Railway trial, build with `backend/kokoro/Dockerfile` from the repository root. Use one replica, a writable persistent volume at `/data`, the HTTPS proxy, and the health route `/health`. Enable a bounded `KOKORO_DAILY_CHARACTERS` only after the host budget is verified. A genuine Sandbox receipt and an eight-clip smoke run are required before a TestFlight upload. The current iOS workflow additionally requires the verified HTTPS `DW_KOKORO_SPEECH_URL`, staging coach backend, and the avatar audio input. Enable `require_kokoro` to reject a missing, invalid, or unhealthy endpoint before signing. Health is a build preflight and does not replace verified Sandbox synthesis. Keep App Store submission disabled.
+For a future verified-capacity Railway trial, use `backend/kokoro/railway.toml` on a separate DateWise speech service with the repository root as its build context. The config uses one replica and enables Railway Serverless sleep. Use a writable persistent volume at `/data` and Railway HTTPS. Avoid recurring external probes during the idle trial. Verify the Railway sleep and wake behavior in service metrics. Enable a bounded `KOKORO_DAILY_CHARACTERS` only after the host budget is verified. A genuine Sandbox receipt and an eight-clip smoke run are required before a TestFlight upload. The current iOS workflow additionally requires the verified HTTPS `DW_KOKORO_SPEECH_URL`, staging coach backend, and the avatar audio input. Enable `require_kokoro` to reject a missing, invalid, or unhealthy endpoint before signing. Health is a build preflight and does not replace verified Sandbox synthesis. Keep App Store submission disabled.
 
 ## Reproducing local verification
 
@@ -26,7 +26,11 @@ python3 backend/kokoro/smoke.py http://127.0.0.1:8788 --check-budget
 
 The local run returned eight WAVs in 0.91–1.89 seconds per request, median 1.51 seconds. It checked rejected unauthenticated requests, HTTP byte ranges, measured mouth-frame alignment against the served PCM, and refusal when the input would exceed the daily budget. Physical iPhone lip synchronization, real Sandbox credentials against a hosted service, and WAN latency remain unverified.
 
-No Railway account or service billing data was available to verify spare capacity or quote an exact incremental monthly cost. The repository's historical planning model uses $0.002 per generated audio minute before standby, storage or transfer. The local test incurred no additional hosting charge. Do not use Amber Core capacity to make up a shortfall.
+Focused idle verification generated two cold Spanish clips in 2.71 and 3.55 seconds. An unauthorized request did not launch the child. The child exited after the configured test idle interval, the clip remained playable, and both renders were charged to SQLite. The local cold times exclude Railway wake time. Measure the first playable audio from Railway against the existing five-second iOS fallback watchdog before upload.
+
+### Illustrative hosting cost
+
+A small trial with 30 daily wake windows of 10 minutes each, 0.5 GB average memory while awake, 1,000 requests at 2 vCPU-seconds and three seconds of WAV each, and 1 GB of provisioned storage is about **$0.21/month in gross usage** at planning rates of $10 per GB-month of RAM, $20 per vCPU-month, $0.15 per GB-month of volume storage, and $0.05 per GB of egress. The estimate excludes incidental CPU, taxes, and any account-specific rates. As a sensitivity check, 0.5 GB held awake continuously would be about $5/month for RAM alone. The current workspace cannot confirm Railway billing or remaining Hobby included usage, so the incremental invoice cost is unknown. The agent limit is separate from service billing. [Railway pricing](https://railway.com/pricing)
 
 ## Offline iOS candidate
 

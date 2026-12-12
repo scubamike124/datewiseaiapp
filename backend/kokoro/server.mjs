@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
+import { accessSync, constants } from 'node:fs';
 import http from 'node:http';
 import { createInterface } from 'node:readline';
 import { DatabaseSync } from 'node:sqlite';
@@ -29,45 +30,66 @@ const reserve = ledger.prepare(`
   RETURNING characters, requests
 `);
 
-const engine = spawn(process.env.KOKORO_PYTHON ?? 'python3', [
-  fileURLToPath(new URL('./render.py', import.meta.url)), KOKORO_MODEL, KOKORO_VOICES,
-], { stdio: ['pipe', 'pipe', 'ignore'] });
-let ready = false;
-let pending;
-function engineStopped() {
-  ready = false;
-  pending?.reject(new Error('renderer stopped'));
+const python = process.env.KOKORO_PYTHON ?? 'python3';
+const idleMs = Number(process.env.KOKORO_ENGINE_IDLE_MS ?? 45_000);
+if (!Number.isSafeInteger(idleMs) || idleMs < 1_000 || idleMs > 300_000) {
+  throw new Error('Invalid renderer idle timeout');
 }
-engine.on('error', engineStopped);
-engine.stdin.on('error', engineStopped);
-engine.on('exit', engineStopped);
+for (const path of [KOKORO_MODEL, KOKORO_VOICES]) accessSync(path, constants.R_OK);
 
-createInterface({ input: engine.stdout }).on('line', line => {
-  try {
-    const reply = JSON.parse(line);
-    if (reply.ready === true) ready = true;
-    else if (reply.error) pending?.reject(new Error('renderer failed'));
-    else pending?.resolve(reply);
-  } catch {
-    pending?.reject(new Error('renderer sent invalid data'));
-  }
-});
+let engine;
+let idleTimer;
+let pending;
+function stopEngine() {
+  const child = engine;
+  engine = undefined;
+  child?.kill('SIGKILL');
+}
+
+function startEngine(request) {
+  const child = spawn(python, [
+    fileURLToPath(new URL('./render.py', import.meta.url)), KOKORO_MODEL, KOKORO_VOICES,
+  ], { stdio: ['pipe', 'pipe', 'ignore'] });
+  engine = child;
+  const stopped = () => {
+    if (engine !== child) return;
+    stopEngine();
+    pending?.reject(new Error('renderer stopped'));
+  };
+  child.on('error', stopped);
+  child.stdin.on('error', stopped);
+  child.on('exit', stopped);
+
+  createInterface({ input: child.stdout }).on('line', line => {
+    if (engine !== child || !pending) return;
+    try {
+      const reply = JSON.parse(line);
+      if (reply.ready === true) child.stdin.write(JSON.stringify(request) + '\n');
+      else if (reply.error) pending.reject(new Error('renderer failed'));
+      else pending.resolve(reply);
+    } catch {
+      pending.reject(new Error('renderer sent invalid data'));
+    }
+  });
+}
 
 async function render(request) {
+  clearTimeout(idleTimer);
   let timer;
   try {
     return await new Promise((resolve, reject) => {
       pending = { resolve, reject };
       timer = setTimeout(() => {
-        ready = false;
-        engine.kill('SIGKILL');
+        stopEngine();
         reject(new Error('renderer timed out'));
       }, 4_000);
-      engine.stdin.write(JSON.stringify(request) + '\n');
+      if (engine) engine.stdin.write(JSON.stringify(request) + '\n');
+      else startEngine(request);
     });
   } finally {
     pending = undefined;
     clearTimeout(timer);
+    idleTimer = setTimeout(stopEngine, idleMs).unref();
   }
 }
 
@@ -113,7 +135,7 @@ function serveClip(req, res, clip) {
 const server = http.createServer(async (req, res) => {
   try {
     if (req.url === '/health' && req.method === 'GET') {
-      send(res, ready && budget > 0 ? 200 : 503, { ready: ready && budget > 0 });
+      send(res, budget > 0 ? 200 : 503, { ready: budget > 0 });
       return;
     }
     const clip = clips.get(req.url);
@@ -125,7 +147,7 @@ const server = http.createServer(async (req, res) => {
       send(res, 404, { error: 'not_found' });
       return;
     }
-    if (!ready || budget === 0 || rendering) {
+    if (budget === 0 || rendering) {
       send(res, 503, { error: 'speech_unavailable' });
       return;
     }
@@ -150,7 +172,7 @@ const server = http.createServer(async (req, res) => {
       }
       chunks.push(chunk);
     }
-    if (rendering || !ready) {
+    if (rendering) {
       send(res, 503, { error: 'speech_unavailable' });
       return;
     }
