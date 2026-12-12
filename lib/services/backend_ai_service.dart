@@ -12,6 +12,7 @@ import '../models/user_profile.dart';
 import 'owner_access.dart';
 import 'ai_service.dart';
 import 'coach_usage.dart';
+import 'voice_timing.dart';
 import 'persona.dart';
 
 /// Thrown when the coach backend cannot produce a reply: network error,
@@ -163,11 +164,14 @@ class BackendAIService implements AIService {
       try {
         Future<http.StreamedResponse> send() async {
           sends++;
+          VoiceTiming.markOccurrence('ai_http_requested');
           final req = http.Request('POST', Uri.parse(endpoint))
             ..headers.addAll(_coachHeaders('text/event-stream'))
             ..body = payload;
           try {
-            return await c.send(req).timeout(connectTimeout);
+            final response = await c.send(req).timeout(connectTimeout);
+            VoiceTiming.markOccurrence('ai_http_${response.statusCode}');
+            return response;
           } on TimeoutException {
             throw const CoachUnavailableException('timeout');
           } catch (e) {
@@ -198,7 +202,9 @@ class BackendAIService implements AIService {
             throw error;
           }
           try {
+            VoiceTiming.mark('ai_entitlement_refresh_requested');
             await refresh().timeout(const Duration(seconds: 10));
+            VoiceTiming.mark('ai_entitlement_refresh_ready');
           } catch (_) {
             throw error._refreshed();
           }

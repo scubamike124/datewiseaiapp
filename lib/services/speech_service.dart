@@ -257,6 +257,8 @@ class DeviceSpeechService implements SpeechService {
       _locales = const [];
     }
     final locale = SpeechService.pickLocale(_locales!, [localeId, ...fallbackLocales]);
+    final useAppleSpanish = defaultTargetPlatform == TargetPlatform.iOS &&
+        locale.replaceAll('_', '-').toLowerCase().split('-').first == 'es';
     try {
       await _stt.listen(
         onResult: (r) {
@@ -266,16 +268,15 @@ class DeviceSpeechService implements SpeechService {
           if (r.finalResult && result != null && !result.isCompleted) result.complete();
         },
         listenOptions: SpeechListenOptions(
-          localeId: defaultTargetPlatform == TargetPlatform.iOS ? locale : locale.replaceAll('-', '_'),
+          localeId: useAppleSpanish ? locale : locale.replaceAll('-', '_'),
           partialResults: true,
-          // iOS lists server-capable locales alongside on-device locales.
-          // Let Apple select the available mode for the requested language.
-          // Android keeps its existing offline recognition preference.
-          onDevice: defaultTargetPlatform != TargetPlatform.iOS,
+          // Apple lists Spanish locales even when the offline model is absent.
+          // Keep the original offline recognition path for English and Android.
+          onDevice: !useAppleSpanish,
           cancelOnError: true,
           listenMode: ListenMode.dictation,
           listenFor: const Duration(seconds: 60),
-          pauseFor: const Duration(milliseconds: 950),
+          pauseFor: const Duration(seconds: 6),
         ),
       );
     } on ListenFailedException {

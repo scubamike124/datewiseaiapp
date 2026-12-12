@@ -51,42 +51,6 @@ class KokoroSpeechAudioBackend implements SpeechAudioBackend {
   @override
   Stream<SpeechAudioEvent> get events => _events.stream;
 
-  ({String text, String? voice, String lang, double speed, String token})? _prefetchKey;
-  Future<http.Response?>? _prefetchResponse;
-
-  void clearPrefetch() {
-    _prefetchKey = null;
-    _prefetchResponse = null;
-  }
-
-  void prefetch(String text, String voice, String language, double rate) {
-    final token = EntitlementToken.current;
-    if (_prefetchResponse != null || token == null) return;
-    final lang = language.toLowerCase().startsWith('es') ? 'es' : 'en-us';
-    final speed = speedFor(rate);
-    _prefetchKey = (text: text, voice: voice, lang: lang, speed: speed, token: token);
-    // This future can finish before playback attaches. Keep failed requests
-    // handled and let normal playback report the error.
-    _prefetchResponse = _render(text, voice, lang, speed, token).then<http.Response?>(
-      (response) => response,
-      onError: (Object _) => null,
-    );
-  }
-
-  Future<http.Response> _render(String text, String? voice, String lang, double speed, String? token) async {
-    VoiceTiming.mark('kokoro_requested');
-    final response = await _client.post(
-      baseUrl.resolve('/v1/speech'),
-      headers: {
-        'content-type': 'application/json',
-        if (token != null) 'X-DateWise-Entitlement': token,
-      },
-      body: jsonEncode({'text': text, 'voice': voice, 'lang': lang, 'speed': speed}),
-    );
-    VoiceTiming.mark(response.statusCode == 200 ? 'kokoro_rendered' : 'kokoro_http_${response.statusCode}');
-    return response;
-  }
-
   /// Renders [text] and plays it. A later [speak] or [stop] ends this one (its events are not sent).
   @override
   Future<void> speak({required String text, String? voice, required String language, required double rate, required double pitch}) async {
@@ -96,17 +60,17 @@ class KokoroSpeechAudioBackend implements SpeechAudioBackend {
     _playingSub = null;
     final String lang = language.toLowerCase().startsWith('es') ? 'es' : 'en-us';
     try {
-      final token = EntitlementToken.current;
-      final speed = speedFor(rate);
-      final prefetched = _prefetchKey == (text: text, voice: voice, lang: lang, speed: speed, token: token)
-          ? _prefetchResponse
-          : null;
-      clearPrefetch();
-      final response = prefetched == null
-          ? await _render(text, voice, lang, speed, token)
-          : await prefetched;
-      if (response == null) throw StateError('Kokoro request failed');
+      VoiceTiming.markOccurrence('kokoro_requested');
+      final response = await _client.post(
+        baseUrl.resolve('/v1/speech'),
+        headers: {
+          'content-type': 'application/json',
+          if (EntitlementToken.current case final token?) 'X-DateWise-Entitlement': token,
+        },
+        body: jsonEncode({'text': text, 'voice': voice, 'lang': lang, 'speed': speedFor(rate)}),
+      );
       if (gen != _generation) return;
+      VoiceTiming.markOccurrence(response.statusCode == 200 ? 'kokoro_rendered' : 'kokoro_http_${response.statusCode}');
       if (response.statusCode != 200) {
         _busy = false;
         _events.add(SpeechAudioError('speech service answered ${response.statusCode}'));
@@ -134,13 +98,13 @@ class KokoroSpeechAudioBackend implements SpeechAudioBackend {
       }
       await _player.load(audio);
       if (gen != _generation) return;
-      VoiceTiming.mark('kokoro_clip_loaded');
+      VoiceTiming.markOccurrence('kokoro_clip_loaded');
       var started = false;
       _playingSub = _player.playing.listen((isPlaying) {
         if (gen != _generation) return;
         if (isPlaying && !started) {
           started = true;
-          VoiceTiming.mark('kokoro_playback_started');
+          VoiceTiming.markOccurrence('kokoro_player_signalled_start');
           _events.add(const SpeechAudioStarted());
         } else if (!isPlaying && started) {
           _busy = false;
@@ -148,10 +112,6 @@ class KokoroSpeechAudioBackend implements SpeechAudioBackend {
           _playingSub?.cancel();
           _playingSub = null;
         }
-      }, onError: (Object _) {
-        if (gen != _generation || !_busy) return;
-        _busy = false;
-        _events.add(SpeechAudioError('Kokoro clip playback failed', started: started));
       });
       await _player.play();
     } on FormatException catch (e) {

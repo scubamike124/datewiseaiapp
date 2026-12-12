@@ -140,8 +140,8 @@ void main() {
       expect(chat, contains('fallbackLocales: locales.sublist(1)'));
       final speech = File('lib/services/speech_service.dart').readAsStringSync();
       expect(speech, contains("locale.replaceAll('-', '_')"));
-      expect(speech, contains('onDevice: defaultTargetPlatform != TargetPlatform.iOS'));
-      expect(speech, contains('TargetPlatform.iOS ? locale'));
+      expect(speech, contains('onDevice: !useAppleSpanish'));
+      expect(speech, contains('useAppleSpanish ? locale'));
       expect(speech, contains('await _stt.locales()'));
     });
   });

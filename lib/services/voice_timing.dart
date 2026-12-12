@@ -12,11 +12,22 @@ class VoiceTiming {
       ? _stages.entries.map((stage) => "${stage.key}: ${stage.value} ms").join("\n")
       : '';
   static int _turn = 0;
+  static final _counts = <String, int>{};
+
+  static void stop() => _clock.stop();
+
+  static void markOccurrence(String stage) {
+    if (!enabled || !_clock.isRunning) return;
+    final count = (_counts[stage] ?? 0) + 1;
+    _counts[stage] = count;
+    mark(count == 1 ? stage : '${stage}_$count');
+  }
 
   static void start() {
     if (!enabled) return;
     _turn++;
     _stages.clear();
+    _counts.clear();
     _clock
       ..reset()
       ..start();

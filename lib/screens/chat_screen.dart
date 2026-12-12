@@ -112,8 +112,6 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     _state = context.read<AppState>();
     _voice = context.read<VoiceService>();
     _speech = context.read<SpeechService>();
-    final voice = _voice;
-    if (voice is DeviceVoiceService) voice.kokoroFailures.addListener(_showPlaybackUnavailable);
     _dataEpoch = _state.dataEpoch;
     _state.addListener(_onState);
     // Opening the keyboard shows the newest message right above it.
@@ -179,8 +177,6 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     _ticker?.cancel();
     _justSentTimer?.cancel();
     _listenGen++;
-    final voice = _voice;
-    if (voice is DeviceVoiceService) voice.kokoroFailures.removeListener(_showPlaybackUnavailable);
     _voice.stop();
     _speech.cancel();
     _input.dispose();
@@ -208,13 +204,9 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     }
     final responding = _state.isResponding;
     if (responding && _voiceMode && _readAloud) {
-      final voice = _voice;
       final last = _state.activeThread?.messages.lastOrNull;
       if (last != null && !last.isUser && last.text.trim().isNotEmpty) {
         VoiceTiming.mark('ai_first_text');
-        if (voice is DeviceVoiceService) {
-          voice.prefetchKokoro(parseReply(last.text).body, _state.selectedCoach);
-        }
       }
     }
     if (_wasResponding && !responding && _voiceMode && _readAloud) {
@@ -276,9 +268,11 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       if (mounted && fromVoice) _keepTranscript(text, note: false);
       return;
     }
-    final voice = _voice;
-    if (voice is DeviceVoiceService) voice.resetKokoroPrefetch();
-    if (fromVoice) VoiceTiming.mark('coach_send');
+    if (fromVoice) {
+      VoiceTiming.mark('coach_send');
+    } else {
+      VoiceTiming.stop();
+    }
     final sent = await _state.sendMessage(text, onAccepted: () {
       if (fromComposer && mounted && _input.text == text) _input.clear();
       _justSent = true;
@@ -342,15 +336,6 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     return EdgeInsets.fromLTRB(15, 5, 15, 10 + lift);
   }
 
-  void _showPlaybackUnavailable() {
-    if (!mounted || !widget.active) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      behavior: SnackBarBehavior.floating,
-      margin: _aboveDock(),
-      content: Text(_speechNotice.coachPlaybackUnavailable),
-    ));
-  }
-
   // Voice notices follow the language being recognized, including when a
   // Spanish coach is selected in an English interface.
   AppLocalizations get _speechNotice => lookupAppLocalizations(AppLocales.of(
@@ -395,6 +380,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   }
 
   void _exitVoice() {
+    VoiceTiming.stop();
     _ticker?.cancel();
     _ticker = null;
     _voice.stop();

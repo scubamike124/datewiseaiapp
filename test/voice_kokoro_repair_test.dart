@@ -81,20 +81,22 @@ void main() {
 
     const en = 'Hi, I am glad you asked.';
     const es = 'Hola, me alegra mucho que me hayas escrito hoy.';
-    await s.speak(en, Coaches.ava);
-    expect(bodies.last['voice'], 'af_bella');
-    expect(bodies.last['lang'], 'en-us');
-    await s.speak(en, Coaches.ethan);
-    expect(bodies.last['voice'], 'am_michael');
-    await s.speak(es, Coaches.sofia);
-    expect(bodies.last['voice'], 'ef_dora');
-    expect(bodies.last['lang'], 'es');
-    await s.speak(es, Coaches.diego);
-    expect(bodies.last['voice'], 'em_alex');
-    // Ava keeps her voice preset in Spanish. The renderer changes phonemizers.
-    await s.speak(es, Coaches.ava);
-    expect(bodies.last['voice'], 'af_bella');
-    expect(bodies.last['lang'], 'es');
+    for (final (coach, preset) in [
+      (Coaches.ava, 'af_bella'),
+      (Coaches.ethan, 'am_michael'),
+      (Coaches.sofia, 'ef_dora'),
+      (Coaches.diego, 'em_alex'),
+    ]) {
+      for (final (text, language) in [(en, 'en-us'), (es, 'es')]) {
+        final before = bodies.length;
+        final playsBefore = player.plays;
+        await s.speak(text, coach);
+        expect(bodies.length, before + 1, reason: 'one render per utterance');
+        expect(bodies.last['voice'], preset, reason: coach.id);
+        expect(bodies.last['lang'], language, reason: coach.id);
+        expect(player.plays, playsBefore + 1, reason: 'the rendered clip is handed to the player');
+      }
+    }
     expect(calls.where((c) => c == 'speak'), isEmpty, reason: 'the Kokoro path is used, not flutter_tts');
     await s.stop();
   });

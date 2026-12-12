@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:video_player/video_player.dart';
 
+import '../services/voice_timing.dart';
 import 'kokoro_audio_backend.dart';
 
 /// Plays a Kokoro clip with video_player (already a dependency; audio-only files play through it). Emits true when playback
@@ -10,6 +11,7 @@ class VideoPlayerClipPlayer implements KokoroClipPlayer {
   VideoPlayerController? _controller;
   final _playing = StreamController<bool>.broadcast();
   bool _last = false;
+  bool _reportedPosition = false;
 
   @override
   Stream<bool> get playing => _playing.stream;
@@ -22,6 +24,7 @@ class VideoPlayerClipPlayer implements KokoroClipPlayer {
         ? VideoPlayerController.asset(audioUrl.path.replaceFirst(RegExp(r'^/'), ''), videoPlayerOptions: options)
         : VideoPlayerController.networkUrl(audioUrl, videoPlayerOptions: options);
     _controller = c;
+    _reportedPosition = false;
     await c.initialize();
     c.addListener(_onValue);
   }
@@ -30,19 +33,19 @@ class VideoPlayerClipPlayer implements KokoroClipPlayer {
     final c = _controller;
     if (c == null) return;
     final v = c.value;
-    if (v.hasError) {
-      c.removeListener(_onValue);
-      _playing.addError(StateError('Kokoro clip playback failed'));
-      return;
+    final now = v.isPlaying;
+    // Observational only. Keep 55316's original playback event conditions.
+    if (!_reportedPosition && now && !v.isBuffering && v.position > Duration.zero) {
+      _reportedPosition = true;
+      VoiceTiming.markOccurrence('kokoro_media_clock_advanced');
     }
-    // play() sets isPlaying optimistically. Wait for the media clock to
-    // move before starting the jaw or timing first playback.
-    if (!_last && v.isPlaying && !v.isBuffering && v.position > Duration.zero) {
-      _last = true;
-      _playing.add(true);
-    } else if (_last && v.isCompleted) {
+    final ended = v.position >= v.duration && v.duration > Duration.zero && !now;
+    if (now != _last) {
+      _last = now;
+      if (!_playing.isClosed) _playing.add(now);
+    } else if (ended && _last) {
       _last = false;
-      _playing.add(false);
+      if (!_playing.isClosed) _playing.add(false);
     }
   }
 
