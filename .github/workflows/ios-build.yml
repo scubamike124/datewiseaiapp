@@ -63,10 +63,6 @@ on:
         description: 'Internal-only TestFlight build for the first real on-device Sandbox purchase.'
         type: boolean
         default: false
-      kokoro_trial_origin:
-        description: 'Verified Railway HTTPS origin for a required-Kokoro staging build.'
-        type: string
-        default: ''
       coach_backend:
         description: 'Coach backend of a signed build. "staging" = the isolated staging Worker, for the iPhone end-to-end demo only (build number +50000; never submit it for App Store review). See docs/qa/IPHONE_E2E_DEMO.md.'
         type: choice
@@ -102,6 +98,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
+  KOKORO_TRIAL_ORIGIN: https://datewise-kokoro-trial-staging.up.railway.app
   FLUTTER_VERSION: '3.47.9'
 
 jobs:
@@ -111,10 +108,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Verify Railway synthesis with StoreKit Sandbox
         env:
-          SPEECH_URL: ${{ inputs.kokoro_trial_origin || vars.DW_KOKORO_SPEECH_URL }}
+          SPEECH_URL: ${{ env.KOKORO_TRIAL_ORIGIN }}
           KOKORO_TEST_ENTITLEMENT: ${{ secrets.DW_TEST_JWS }}
           AVATAR: ${{ inputs.avatar_audio_path }}
           BACKEND: ${{ inputs.coach_backend }}
@@ -275,13 +272,12 @@ jobs:
     # check below sees only whether each secret is set ("true"/"false").
     steps:
       - name: Validate Kokoro TestFlight inputs
-        if: inputs.kokoro_sandbox_bootstrap || inputs.require_kokoro || inputs.kokoro_trial_origin != ''
+        if: inputs.kokoro_sandbox_bootstrap || inputs.require_kokoro
         env:
           AVATAR: ${{ inputs.avatar_audio_path }}
           BACKEND: ${{ inputs.coach_backend }}
           REQUIRED: ${{ inputs.require_kokoro }}
-          TRIAL_ORIGIN: ${{ inputs.kokoro_trial_origin }}
-          SPEECH_URL: ${{ inputs.kokoro_trial_origin || vars.DW_KOKORO_SPEECH_URL }}
+          SPEECH_URL: ${{ env.KOKORO_TRIAL_ORIGIN }}
         run: |
           if [[ "$REQUIRED" != true || "$AVATAR" != true || "$BACKEND" != staging ]]; then
             echo "::error::Kokoro verification requires a signed staging build with avatar audio enabled."
@@ -289,10 +285,6 @@ jobs:
           fi
           if [[ ! "$SPEECH_URL" =~ ^https://[a-zA-Z0-9.-]+/?$ ]]; then
             echo "::error::Set DW_KOKORO_SPEECH_URL to the verified HTTPS renderer origin."
-            exit 1
-          fi
-          if [[ -n "$TRIAL_ORIGIN" && ! "$TRIAL_ORIGIN" =~ ^https://[a-zA-Z0-9-]+\.up\.railway\.app/?$ ]]; then
-            echo "::error::The trial origin must be the verified Railway service hostname."
             exit 1
           fi
           curl --proto '=https' --fail --silent --show-error --max-time 10 "${SPEECH_URL%/}/health" |
@@ -343,11 +335,12 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
 
-      - name: Test bilingual Kokoro audio before internal upload
+      - name: Analyze and test DateWise before internal upload
         if: steps.secrets.outputs.ready == 'true' && inputs.kokoro_sandbox_bootstrap && inputs.run_tests
         run: |
           flutter pub get
-          flutter test test/kokoro_audio_backend_test.dart test/voice_kokoro_repair_test.dart test/voice_language_test.dart test/qa_sweep_voice_test.dart test/speech_pacing_test.dart
+          flutter analyze --no-fatal-infos lib test
+          flutter test --reporter expanded
 
       - name: Install certificate and provisioning profile
         if: steps.secrets.outputs.ready == 'true' && inputs.signing != 'cloud' && inputs.signing != 'api'
@@ -516,7 +509,7 @@ jobs:
           AVATAR_AUDIO_PATH: ${{ inputs.avatar_audio_path && 'true' || 'false' }}
           # Server-rendered Kokoro speech (https only, checked in the app). Empty unless the audio-path test build is
           # ticked and the repository variable is set; empty means the app uses the native path or the device voice.
-          KOKORO_SPEECH_URL: ${{ inputs.avatar_audio_path && (inputs.kokoro_trial_origin || vars.DW_KOKORO_SPEECH_URL) || '' }}
+          KOKORO_SPEECH_URL: ${{ inputs.avatar_audio_path && (inputs.require_kokoro && env.KOKORO_TRIAL_ORIGIN || vars.DW_KOKORO_SPEECH_URL) || '' }}
           COACH_BACKEND: ${{ inputs.coach_backend }}
           OWNER_ACCESS: ${{ inputs.owner_access && 'true' || 'false' }}
           SIGNING: ${{ inputs.signing }}

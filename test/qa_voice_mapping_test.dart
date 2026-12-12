@@ -134,13 +134,14 @@ void main() {
   });
 
   group('speech recognition locale', () {
-    test('mic recognition uses the mic language with regional fallbacks, on device only (D7 fixed)', () {
+    test('mic recognition uses the mic language with regional fallbacks and platform-specific recognition', () {
       final chat = File('lib/screens/chat_screen.dart').readAsStringSync();
       expect(chat, contains('ReplyLanguage.forMic(_state.selectedCoach'));
       expect(chat, contains('fallbackLocales: locales.sublist(1)'));
       final speech = File('lib/services/speech_service.dart').readAsStringSync();
       expect(speech, contains("locale.replaceAll('-', '_')"));
-      expect(speech, contains('onDevice: true'));
+      expect(speech, contains('onDevice: defaultTargetPlatform != TargetPlatform.iOS'));
+      expect(speech, contains('TargetPlatform.iOS ? locale'));
       expect(speech, contains('await _stt.locales()'));
     });
   });
