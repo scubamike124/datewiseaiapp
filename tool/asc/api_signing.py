@@ -188,6 +188,37 @@ def cleanup():
         fail("Cleanup incomplete, remove by hand in Certificates, Identifiers & Profiles: " + "; ".join(problems))
 
 
+def next_build_number():
+    floor = os.environ.get("DATEWISE_BUILD_FLOOR", "")
+    if not re.fullmatch(r"[5-9][0-9]{4}", floor):
+        fail("Expected an internal staging build floor from 50000 to 99999.")
+    path = "/v1/builds"
+    params = {"filter[app]": "6780110141", "filter[preReleaseVersion.platform]": "IOS",
+              "fields[builds]": "version", "limit": "200"}
+    highest = int(floor) - 1
+    seen = set()
+    while True:
+        status, body = call("GET", path, params=params)
+        if status != 200 or not isinstance(body.get("data"), list):
+            fail(f"Could not read DateWise iOS build numbers (HTTP {status} {codes(body)}).")
+        for row in body["data"]:
+            uploaded = row.get("attributes", {}).get("version", "")
+            if not isinstance(uploaded, str) or not re.fullmatch(r"[0-9]+(?:\.[0-9]+){0,2}", uploaded):
+                fail("App Store Connect returned an unrecognized DateWise iOS build number.")
+            highest = max(highest, int(uploaded.split(".", 1)[0]))
+        next_url = (body.get("links") or {}).get("next")
+        if not next_url:
+            break
+        cursor = urllib.parse.urlsplit(next_url)
+        if (cursor.scheme, cursor.netloc, cursor.path) != ("https", "api.appstoreconnect.apple.com", path) or next_url in seen:
+            fail("App Store Connect returned an unexpected build pagination link.")
+        seen.add(next_url)
+        params = urllib.parse.parse_qsl(cursor.query)
+    if highest >= 99999:
+        fail("DateWise has exhausted the five-digit internal build range.")
+    print(highest + 1)
+
+
 def internal_access():
     number = os.environ.get("DATEWISE_INTERNAL_BUILD", "")
     if not re.fullmatch(r"[5-9][0-9]{4}", number):
@@ -303,5 +334,7 @@ if __name__ == "__main__":
         cleanup()
     elif cmd == "internal-access":
         internal_access()
+    elif cmd == "next-build":
+        next_build_number()
     else:
-        fail("usage: api_signing.py create|cleanup|internal-access")
+        fail("usage: api_signing.py create|cleanup|internal-access|next-build")

@@ -355,17 +355,17 @@ void main() {
       final prompt = es ? 'Hola, ¿qué le contesto?' : 'What should I send?';
       _speech.transcript = prompt;
       await _tap(t, const ValueKey('voice-mode'));
-      final mic = find.byKey(const ValueKey('hold-to-talk'));
+      final mic = find.byKey(const ValueKey('voice-mic'));
       expect(mic, findsOneWidget);
       expect(find.byKey(const ValueKey('voice-stop')), findsOneWidget);
       expect(find.byKey(const ValueKey('avatar-window')), findsNothing);
 
       // The recognizer is scripted. AVSpeechSynthesizer and playback are real.
       _audio.reset();
-      final gesture = await t.startGesture(t.getCenter(mic));
+      await t.tap(mic);
       await _settle(t, const Duration(milliseconds: 900));
       final clock = Stopwatch()..start();
-      await gesture.up();
+      await t.tap(mic);
       await _until(t, () => _audio.starts > 0, 'first native audio', timeout: const Duration(seconds: 40));
       r['firstNativeAudioMs'] = clock.elapsedMilliseconds;
       await _until(t, () => !app.state.isResponding, 'reply completed');
@@ -386,9 +386,9 @@ void main() {
 
       final followUp = es ? '¿Y ahora qué?' : 'What should I say next?';
       _speech.transcript = followUp;
-      final next = await t.startGesture(t.getCenter(mic));
+      await t.tap(mic);
       await _settle(t, const Duration(milliseconds: 300));
-      await next.up();
+      await t.tap(mic);
       await _until(t, () => !app.state.isResponding && _voice.speaking.value, 'follow-up playback');
       _expectFullReply(t, app, followUp);
       expect(_userCount(app), 2);

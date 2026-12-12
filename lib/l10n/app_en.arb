@@ -424,6 +424,7 @@
     }
   },
   "paywallDisclosureNoPrice": "Monthly subscription at the price shown by the App Store. Payment is charged to your Apple Account at confirmation of purchase. The subscription renews automatically every month at that price unless you cancel it at least 24 hours before the end of the current period. Cancel any time in Settings › [your name] › Subscriptions.",
+  "tapToTalk": "Tap to talk",
   "tapToSend": "Stop and send",
   "tapToTalkHint": "Double-tap to start talking, then double-tap again to send",
   "coachPlaybackUnavailable": "The coach’s audio is unavailable right now. You can read the reply here.",
@@ -696,7 +697,7 @@
     }
   },
   "openSettings": "Open Settings",
-  "voiceNoSpeech": "I didn't catch that. Hold the button and try again.",
+  "voiceNoSpeech": "I didn't catch that. Tap the microphone and try again.",
   "voiceKeptInComposer": "Your coach is still replying. What you said is in the message box.",
   "avatarAnimated": "{name}, animated AI coach",
   "@avatarAnimated": {

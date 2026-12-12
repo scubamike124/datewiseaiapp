@@ -139,7 +139,7 @@ void main() {
         await pumpApp(t, size: size, scale: scale, prefs: prefs, tab: AppTab.chat, speech: _ReadySpeech());
         await t.tap(find.byKey(const ValueKey('voice-mode')));
         await t.pumpAndSettle();
-        expect(find.byKey(const ValueKey('hold-to-talk')), findsOneWidget);
+        expect(find.byKey(const ValueKey('voice-mic')), findsOneWidget);
         expect(find.byKey(const ValueKey('voice-stop')), findsOneWidget);
         expect(find.byKey(const ValueKey('voice-caption')), findsNothing);
         expect(t.takeException(), isNull);

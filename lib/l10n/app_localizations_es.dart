@@ -589,6 +589,9 @@ class AppLocalizationsEs extends AppLocalizations {
       'Suscripción mensual al precio indicado por el App Store. El pago se carga a tu Cuenta de Apple al confirmar la compra. La suscripción se renueva automáticamente cada mes a ese precio, salvo que la canceles al menos 24 horas antes de que termine el período actual. Cancela cuando quieras en Configuración › [tu nombre] › Suscripciones.';
 
   @override
+  String get tapToTalk => 'Toca para hablar';
+
+  @override
   String get tapToSend => 'Detener y enviar';
 
   @override
@@ -1020,7 +1023,7 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get voiceNoSpeech =>
-      'No te escuché. Mantén presionado el botón e inténtalo de nuevo.';
+      'No te escuché. Toca el micrófono e inténtalo de nuevo.';
 
   @override
   String get voiceKeptInComposer =>

@@ -1,6 +1,6 @@
 # DateWise audio-only internal test
 
-The voice screen uses DateWise’s existing chat thread, speech recognizer and streaming player. Hold the microphone to speak, or tap to start and finish with accessible navigation enabled. Stop cancels capture or the active reply. The keyboard button returns to the same thread. The conversation menu can select English, Spanish or Automatic for recognition. Automatic follows the previous user turn or the coach's language.
+The voice screen uses DateWise’s existing chat thread, speech recognizer and streaming player. Tap the microphone once to start speaking. Pause to send automatically, or tap the microphone again to send immediately. Stop cancels capture or the active reply. The keyboard button returns to the same thread. The conversation menu can select English, Spanish or Automatic for recognition. Automatic follows the previous user turn or the coach's language.
 
 ## Build and device checks
 

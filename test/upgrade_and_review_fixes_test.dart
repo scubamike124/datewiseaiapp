@@ -1,7 +1,7 @@
 // Upgrading from v1 (1.0.x) and the final-review fixes: v1 profile fields
 // stay local, v1 users go through the v2 onboarding (18+),
 // v1 photo messages, chat persistence and cancellation, the store price,
-// the bundled assets and hold-to-talk.
+// the bundled assets and tap-to-talk.
 
 import 'dart:async';
 import 'dart:convert';
@@ -554,7 +554,7 @@ void main() {
     });
   });
 
-  group('hold to talk', () {
+  group('tap to talk', () {
     Future<_FakeSpeech> openVoice(WidgetTester tester, {_FakeSpeech? speech}) async {
       final s = speech ?? _FakeSpeech();
       await pumpApp(tester, prefs: onboardedPrefs(), tab: AppTab.chat, speech: s);
@@ -564,13 +564,13 @@ void main() {
       return s;
     }
 
-    testWidgets('a release that arrives while recognition is starting stops it right after', (tester) async {
+    testWidgets('a second tap while recognition is starting stops it right after', (tester) async {
       final speech = await openVoice(tester, speech: _FakeSpeech()..holdStart = true);
-      final g = await tester.startGesture(tester.getCenter(find.byKey(const ValueKey('hold-to-talk'))));
+      await tester.tap(find.byKey(const ValueKey('voice-mic')));
       await tester.pump();
       expect(speech.starts, 1);
       expect(find.text('Listening…'), findsOneWidget, reason: 'listening shows before start completes');
-      await g.up(); // early release
+      await tester.tap(find.byKey(const ValueKey('voice-mic'))); // finish requested during startup
       await tester.pump();
       expect(speech.stops, 0);
       speech.pendingStart!.complete(SpeechStart.started);
@@ -596,9 +596,9 @@ void main() {
     testWidgets("mic language: the coach's, then the user's when they switch language (D7)", (tester) async {
       final speech = await openVoice(tester, speech: _FakeSpeech()..words = '¿Qué le escribo después de la cita?');
       Future<void> talk() async {
-        final g = await tester.startGesture(tester.getCenter(find.byKey(const ValueKey('hold-to-talk'))));
+        await tester.tap(find.byKey(const ValueKey('voice-mic')));
         await tester.pump();
-        await g.up();
+        await tester.tap(find.byKey(const ValueKey('voice-mic')));
         await tester.pumpAndSettle(const Duration(seconds: 2));
       }
 
@@ -617,7 +617,7 @@ void main() {
       await tester.pumpAndSettle();
       final handle = tester.ensureSemantics();
       // VoiceOver/TalkBack double-tap = the semantics tap action.
-      final talk = find.semantics.byLabel('Hold to talk');
+      final talk = find.semantics.byLabel('Tap to talk');
       expect(talk, findsOne);
       tester.semantics.tap(talk);
       await tester.pump();
@@ -633,11 +633,10 @@ void main() {
 
     testWidgets('unsupported language on the device: a friendly message', (tester) async {
       final speech = await openVoice(tester, speech: _FakeSpeech()..nextResult = SpeechStart.unsupported);
-      final g = await tester.startGesture(tester.getCenter(find.byKey(const ValueKey('hold-to-talk'))));
+      await tester.tap(find.byKey(const ValueKey('voice-mic')));
       await tester.pump();
       await tester.pump();
       expect(find.textContaining("Voice isn't available for this language"), findsOneWidget);
-      await g.up();
       await tester.pump();
       expect(speech.stops, 0);
       await tester.pumpAndSettle(const Duration(seconds: 5));

@@ -78,9 +78,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   }
   bool _wasResponding = false;
 
-  /// True between pointer-down and pointer-up on the talk button, so a
-  /// release that arrives while recognition is still starting stops it.
-  bool _holding = false;
+  /// False after a second tap, including while recognition is still starting.
+  bool _keepListening = false;
 
   /// True while recognition is starting (its result not back yet).
   bool _starting = false;
@@ -194,7 +193,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       // what was heard so far.
       final wasListening = _listening || _starting;
       _listenGen++;
-      _holding = false;
+      _keepListening = false;
       if (wasListening) _cancelCapture();
       _partial = '';
       if (_listening && mounted) setState(() => _listening = false);
@@ -386,7 +385,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   void _exitVoice() {
     _voice.stop();
     _listenGen++;
-    _holding = false;
+    _keepListening = false;
     if (_listening) _cancelCapture();
     setState(() {
       _voiceMode = false;
@@ -395,22 +394,19 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     });
   }
 
-  /// Pointer down on the talk button (or a tap in accessibility mode). The
-  /// listening state is set before anything is awaited, so a quick release
-  /// is never lost: if the finger lifts while recognition is starting, it
-  /// stops as soon as the start completes.
+  /// Starts recording on a tap. A second tap during startup requests the
+  /// transcript as soon as recognition starts.
   Future<void> _startListening() async {
     if (_listening || _starting || _captureCancellation != null || _state.isResponding || !_state.canChat) return;
     final gen = ++_listenGen;
-    _holding = true;
+    _keepListening = true;
     setState(() {
       _listening = true;
       _partial = '';
     });
     HapticFeedback.lightImpact();
-    // Starting from here: a release during the wait below finishes once recognition has started, instead of
-    // stopping a recognizer that is not listening yet. The wait is only for a coach who is still speaking (so the
-    // microphone does not hear the coach); otherwise recognition starts at once.
+    // Stop any spoken reply before starting recognition so the microphone
+    // does not hear the coach.
     _starting = true;
     if (_voice.speaking.value) {
       await _stopVoice();
@@ -456,12 +452,12 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       _listenFailed(result);
       return;
     }
-    if (!_holding) await _finishListening(gen);
+    if (!_keepListening) await _finishListening(gen);
   }
 
   void _listenFailed(SpeechStart why) {
     _listenGen++;
-    _holding = false;
+    _keepListening = false;
     _cancelCapture();
     setState(() {
       _listening = false;
@@ -482,7 +478,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     VoiceTiming.mark('transcription_ready');
     final text = words.trim().isNotEmpty ? words : _partial;
     _listenGen++;
-    _holding = false;
+    _keepListening = false;
     _cancelCapture();
     setState(() {
       _listening = false;
@@ -514,22 +510,12 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     ));
   }
 
-  /// Pointer up / cancel on the talk button.
-  Future<void> _stopListening() async {
-    if (!_holding) return;
-    _holding = false;
-    // Still starting: _startListening stops as soon as the start completes.
-    if (!_starting) await _finishListening(_listenGen);
-  }
-
-  /// Accessibility (VoiceOver / TalkBack double-tap, or a switch): the talk
-  /// button toggles instead of needing a hold.
   Future<void> _toggleListening() async {
     if (_listening) {
-      _holding = false;
+      if (!_keepListening) return;
+      _keepListening = false;
       if (!_starting) await _finishListening(_listenGen);
     } else {
-      // Keeps listening (_holding stays true) until the next tap.
       await _startListening();
     }
   }
@@ -566,7 +552,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   void _stopVoiceTurn() {
     final cancelCapture = _listening || _starting;
     _listenGen++;
-    _holding = false;
+    _keepListening = false;
     if (cancelCapture) _cancelCapture();
     _state.cancelReply();
     unawaited(_stopVoice());
@@ -888,8 +874,6 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                         partial: _partial,
                         busy: state.isResponding,
                         canStop: _listening || speaking || state.isResponding,
-                        onHoldStart: _startListening,
-                        onHoldEnd: _stopListening,
                         onToggle: _toggleListening,
                         onKeyboard: _exitVoice,
                         onStop: _stopVoiceTurn,
@@ -1451,8 +1435,6 @@ class _VoiceDock extends StatelessWidget {
     required this.partial,
     required this.busy,
     required this.canStop,
-    required this.onHoldStart,
-    required this.onHoldEnd,
     required this.onToggle,
     required this.onKeyboard,
     required this.onStop,
@@ -1462,8 +1444,6 @@ class _VoiceDock extends StatelessWidget {
   final String partial;
   final bool busy;
   final bool canStop;
-  final VoidCallback onHoldStart;
-  final VoidCallback onHoldEnd;
   final VoidCallback onToggle;
   final VoidCallback onKeyboard;
   final VoidCallback onStop;
@@ -1471,7 +1451,6 @@ class _VoiceDock extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l = context.l10n;
-    final toggleMode = MediaQuery.accessibleNavigationOf(context);
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
       child: Column(
@@ -1492,34 +1471,14 @@ class _VoiceDock extends StatelessWidget {
             children: [
               CircleIconButton(icon: Icons.keyboard_alt_outlined, tooltip: l.typeInstead, onPressed: onKeyboard),
               const SizedBox(width: 20),
-              Semantics(
-                button: true,
-                label: listening ? l.tapToSend : (toggleMode ? l.tapToTalkHint : l.holdToTalk),
-                enabled: !busy,
-                onTap: busy ? null : onToggle,
-                excludeSemantics: true,
-                child: Tooltip(
-                  message: toggleMode ? l.tapToTalkHint : l.holdToTalk,
-                  child: GestureDetector(
-                    onTap: toggleMode && !busy ? onToggle : null,
-                    child: Listener(
-                      onPointerDown: busy || toggleMode ? null : (_) => onHoldStart(),
-                      onPointerUp: toggleMode ? null : (_) => onHoldEnd(),
-                      onPointerCancel: toggleMode ? null : (_) => onHoldEnd(),
-                      child: AnimatedContainer(
-                        key: const ValueKey('hold-to-talk'),
-                        duration: motion(context, const Duration(milliseconds: 200)),
-                        width: 64,
-                        height: 64,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: busy ? AppColors.gold.withValues(alpha: 0.4) : AppColors.gold,
-                        ),
-                        child: Icon(listening ? Icons.graphic_eq_rounded : Icons.mic_rounded, size: 30, color: AppColors.goldInk),
-                      ),
-                    ),
-                  ),
-                ),
+              CircleIconButton(
+                key: const ValueKey('voice-mic'),
+                icon: listening ? Icons.graphic_eq_rounded : Icons.mic_rounded,
+                tooltip: listening ? l.tapToSend : l.tapToTalk,
+                onPressed: busy ? null : onToggle,
+                size: 64,
+                iconSize: 30,
+                filled: true,
               ),
               const SizedBox(width: 20),
               CircleIconButton(

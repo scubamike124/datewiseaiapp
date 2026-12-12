@@ -3,7 +3,7 @@
 // so (never "not available on this device") and offers Open Settings; and
 // the denial paths: initialize false or hasPermission false hides voice,
 // a recheck on resume restores it, the snackbars, initialize throwing,
-// onUnsupported mid-session, releasing the hold while starting, and
+// onUnsupported mid-session, tapping to send while starting, and
 // disposing the chat while recognition starts.
 
 import 'dart:async';
@@ -161,7 +161,7 @@ Future<_Speech> _openVoice(WidgetTester t, _Speech s) async {
   return s;
 }
 
-Finder get _talk => find.byKey(const ValueKey('hold-to-talk'));
+Finder get _talk => find.byKey(const ValueKey('voice-mic'));
 
 void main() {
   group('DeviceSpeechService', () {
@@ -369,25 +369,24 @@ void main() {
       await t.pumpAndSettle(const Duration(seconds: 5));
     });
 
-    testWidgets('denied at start while holding: snackbar, no stop, not listening', (t) async {
+    testWidgets('denied on first microphone tap: snackbar, no stop, not listening', (t) async {
       final speech = await _openVoice(t, _Speech()..nextResult = SpeechStart.denied);
-      final g = await t.startGesture(t.getCenter(_talk));
+      await t.tap(_talk);
       await t.pump();
       await t.pump();
       expect(find.text(_permissionNeeded), findsOneWidget);
       expect(find.byKey(const ValueKey('voice-open-settings')), findsOneWidget);
       expect(find.text('Listening…'), findsNothing);
-      await g.up();
       await t.pump();
       expect(speech.stops, 0);
       await t.pumpAndSettle(const Duration(seconds: 5));
     });
 
-    testWidgets('releasing the hold while starting, then a denied start: no stop, the denial is shown', (t) async {
+    testWidgets('tapping to send while starting, then a denied start: no stop, the denial is shown', (t) async {
       final speech = await _openVoice(t, _Speech()..holdStart = true);
-      final g = await t.startGesture(t.getCenter(_talk));
+      await t.tap(_talk);
       await t.pump();
-      await g.up();
+      await t.tap(_talk);
       await t.pump();
       speech.pendingStart!.complete(SpeechStart.denied);
       await t.pump();
@@ -400,7 +399,7 @@ void main() {
 
     testWidgets('onUnsupported mid-session: listening ends with the language note', (t) async {
       final speech = await _openVoice(t, _Speech());
-      final g = await t.startGesture(t.getCenter(_talk));
+      await t.tap(_talk);
       await t.pump();
       expect(find.text('Listening…'), findsOneWidget);
       speech.onUnsupported!();
@@ -408,22 +407,20 @@ void main() {
       expect(find.text('Listening…'), findsNothing);
       expect(find.textContaining("Voice isn't available for this language"), findsOneWidget);
       expect(speech.cancels, greaterThanOrEqualTo(1));
-      await g.up();
       await t.pump();
       expect(speech.stops, 0);
       await t.pumpAndSettle(const Duration(seconds: 5));
     });
 
-    testWidgets('timeout or no match while holding: "Listening…" ends with a gentle note; release sends nothing', (t) async {
+    testWidgets('timeout or no match while listening: "Listening…" ends with a gentle note and sends nothing', (t) async {
       final speech = await _openVoice(t, _Speech());
-      final g = await t.startGesture(t.getCenter(_talk));
+      await t.tap(_talk);
       await t.pump();
       expect(find.text('Listening…'), findsOneWidget);
       speech.onEnded!('');
       await t.pump();
       expect(find.text('Listening…'), findsNothing);
-      expect(find.text("I didn't catch that. Hold the button and try again."), findsOneWidget);
-      await g.up();
+      expect(find.text("I didn't catch that. Tap the microphone and try again."), findsOneWidget);
       await t.pump();
       expect(speech.stops, 0);
       expect(find.byKey(const ValueKey('stop')), findsNothing);
@@ -436,11 +433,10 @@ void main() {
       await t.pumpAndSettle();
       await t.tap(find.byKey(const ValueKey('voice-mode')));
       await t.pumpAndSettle();
-      final g = await t.startGesture(t.getCenter(_talk));
+      await t.tap(_talk);
       await t.pump();
       speech.onEnded!('Help me reply to her');
       await t.pump();
-      await g.up();
       await t.pump(const Duration(milliseconds: 50));
       expect(find.text('Help me reply to her'), findsWidgets);
       await t.pumpAndSettle(const Duration(seconds: 10));
@@ -454,7 +450,7 @@ void main() {
       await t.enterText(find.byKey(const ValueKey('composer')), 'Draft:');
       await t.tap(find.byKey(const ValueKey('voice-mode')));
       await t.pumpAndSettle();
-      final g = await t.startGesture(t.getCenter(_talk));
+      await t.tap(_talk);
       await t.pump();
       expect(find.text('Listening…'), findsOneWidget);
       // A reply starts streaming meanwhile (for example a quick prompt).
@@ -463,7 +459,6 @@ void main() {
       expect(app.state.isResponding, isTrue);
       speech.onEnded!('Ask her out for coffee');
       await t.pump();
-      await g.up();
       await t.pump();
       expect(find.byKey(const ValueKey('voice-kept-in-composer')), findsOneWidget);
       expect(find.text('Your coach is still replying. What you said is in the message box.'), findsOneWidget);
@@ -478,7 +473,7 @@ void main() {
 
     testWidgets('disposing the chat while recognition starts cancels it once the start completes', (t) async {
       final speech = await _openVoice(t, _Speech()..holdStart = true);
-      final g = await t.startGesture(t.getCenter(_talk));
+      await t.tap(_talk);
       await t.pump();
       expect(speech.starts, 1);
       await t.pumpWidget(const SizedBox());
@@ -489,13 +484,12 @@ void main() {
       await t.pump();
       expect(speech.cancels, greaterThan(cancelsBefore), reason: 'the started session is released');
       expect(speech.stops, 0);
-      await g.up();
       expect(t.takeException(), isNull);
     });
 
     testWidgets('a permission error mid-session shows the permission note, not "didn\'t catch that"', (t) async {
       final speech = await _openVoice(t, _Speech());
-      final g = await t.startGesture(t.getCenter(_talk));
+      await t.tap(_talk);
       await t.pump();
       expect(find.text('Listening…'), findsOneWidget);
       speech
@@ -505,8 +499,7 @@ void main() {
       await t.pump();
       expect(find.text('Listening…'), findsNothing);
       expect(find.text(_permissionNeeded), findsOneWidget);
-      expect(find.text("I didn't catch that. Hold the button and try again."), findsNothing);
-      await g.up();
+      expect(find.text("I didn't catch that. Tap the microphone and try again."), findsNothing);
       await t.pumpAndSettle(const Duration(seconds: 6));
     });
 
@@ -523,18 +516,18 @@ void main() {
       expect(find.byKey(const ValueKey('voice-permission-snackbar')), findsNothing);
     });
 
-    testWidgets('releasing the talk button having said nothing shows "didn\'t catch that"', (t) async {
+    testWidgets('tapping to send after saying nothing shows "didn\'t catch that"', (t) async {
       final speech = await _openVoice(t, _Speech());
-      final g = await t.startGesture(t.getCenter(_talk));
+      await t.tap(_talk);
       await t.pump();
       expect(find.text('Listening…'), findsOneWidget);
-      await g.up();
+      await t.tap(_talk);
       await t.pump();
       await t.pump();
       expect(speech.stops, 1);
       expect(find.text('Listening…'), findsNothing);
       expect(find.byKey(const ValueKey('voice-no-speech')), findsOneWidget);
-      expect(find.text("I didn't catch that. Hold the button and try again."), findsOneWidget);
+      expect(find.text("I didn't catch that. Tap the microphone and try again."), findsOneWidget);
       await t.pumpAndSettle(const Duration(seconds: 6));
     });
 
@@ -557,7 +550,7 @@ void main() {
       }
       await t.tap(find.byKey(const ValueKey('voice-mode')));
       await t.pumpAndSettle();
-      final g = await t.startGesture(t.getCenter(_talk));
+      await t.tap(_talk);
       await t.pump();
       expect(find.text('Listening…'), findsOneWidget);
       speech.onWords!('Ask her out for coffee');
@@ -570,7 +563,6 @@ void main() {
       expect(find.byKey(const ValueKey('composer')), findsNothing);
       expect(app.state.canChat, isFalse);
       speech.onEnded?.call('Ask her out for coffee tonight');
-      await g.up();
       await t.pumpAndSettle();
       expect(app.state.activeThread?.messages.where((m) => m.isUser), anyOf(isNull, isEmpty), reason: 'nothing sent');
       // Subscribed again: what was said is in the message box.
@@ -594,7 +586,7 @@ void main() {
       await t.pumpAndSettle();
       await t.tap(find.byKey(const ValueKey('voice-mode')));
       await t.pumpAndSettle();
-      final g = await t.startGesture(t.getCenter(_talk));
+      await t.tap(_talk);
       await t.pump();
       expect(find.text('Listening…'), findsOneWidget);
       speech.onWords!('Should I text her');
@@ -607,7 +599,6 @@ void main() {
       expect(speech.cancels, greaterThanOrEqualTo(1), reason: 'recognition stopped, microphone released');
       // A late result from the recognizer is ignored (nothing listens behind the paywall).
       speech.onEnded?.call('Should I text her tonight');
-      await g.up();
       await t.pumpAndSettle();
       expect(find.text('Listening…'), findsNothing);
       expect(app.state.activeThread?.messages.where((m) => m.isUser), anyOf(isNull, isEmpty), reason: 'nothing sent');
@@ -622,19 +613,18 @@ void main() {
       expect(app.state.isResponding, isFalse);
     });
 
-    testWidgets('words heard before "Delete all conversations" are dropped, not sent on release', (t) async {
+    testWidgets('words heard before "Delete all conversations" are dropped when recording is canceled', (t) async {
       final speech = _Speech();
       final app = await pumpApp(t, prefs: onboardedPrefs(), tab: AppTab.chat, speech: speech);
       await t.pumpAndSettle();
       await t.tap(find.byKey(const ValueKey('voice-mode')));
       await t.pumpAndSettle();
-      final g = await t.startGesture(t.getCenter(_talk));
+      await t.tap(_talk);
       await t.pump();
       speech.onWords!('Something private');
       await t.pump();
       await app.state.deleteAllConversations();
       await t.pump();
-      await g.up();
       await t.pumpAndSettle(const Duration(seconds: 5));
       expect(find.text('Something private'), findsNothing);
       expect(app.state.activeThread?.messages.where((m) => m.isUser), anyOf(isNull, isEmpty));
@@ -646,7 +636,7 @@ void main() {
       await t.pumpAndSettle();
       await t.tap(find.byKey(const ValueKey('voice-mode')));
       await t.pumpAndSettle();
-      final g = await t.startGesture(t.getCenter(_talk));
+      await t.tap(_talk);
       await t.pump();
       final onWords = speech.onWords!;
       onWords('Before delete');
@@ -659,7 +649,6 @@ void main() {
       onWords('After delete');
       await t.pump();
       expect(find.text('After delete'), findsNothing);
-      await g.up();
       await t.pumpAndSettle(const Duration(seconds: 5));
       expect(find.text('Before delete'), findsNothing);
       expect(app.state.activeThread?.messages.where((m) => m.isUser), anyOf(isNull, isEmpty));

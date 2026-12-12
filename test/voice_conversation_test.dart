@@ -50,7 +50,7 @@ class _Speech implements SpeechService {
   }
 }
 
-final _mic = find.byKey(const ValueKey('hold-to-talk'));
+final _mic = find.byKey(const ValueKey('voice-mic'));
 final _stop = find.byKey(const ValueKey('voice-stop'));
 
 Future<void> _enter(WidgetTester tester) async {
@@ -84,12 +84,11 @@ void main() {
     final speech = _Speech();
     final app = await pumpApp(t, tab: AppTab.chat, speech: speech, prefs: onboardedPrefs());
     await _enter(t);
-    final press = await t.startGesture(t.getCenter(_mic));
+    await t.tap(_mic);
     await t.pump();
     expect(find.text('A partial transcript'), findsOneWidget);
 
     await t.tap(_stop);
-    await press.up();
     await t.pumpAndSettle();
     expect(speech.canceled, 1);
     expect(app.state.activeThread?.messages.where((message) => message.isUser) ?? [], isEmpty);
@@ -102,20 +101,18 @@ void main() {
     await pumpApp(t, tab: AppTab.chat, speech: speech, prefs: onboardedPrefs());
     await _enter(t);
 
-    final first = await t.startGesture(t.getCenter(_mic));
+    await t.tap(_mic);
     await t.pump();
     await t.tap(_stop);
-    await first.up();
-    final early = await t.startGesture(t.getCenter(_mic));
-    await early.up();
+    await t.tap(_mic);
     expect(speech.locales, ['en-US']);
 
     speech.pendingCancel!.complete();
     await t.pump();
-    final next = await t.startGesture(t.getCenter(_mic));
+    await t.tap(_mic);
     await t.pump();
     expect(speech.locales, ['en-US', 'en-US']);
-    await next.up();
+    await t.tap(_mic);
     await t.pumpAndSettle();
   });
 
@@ -123,20 +120,18 @@ void main() {
     final speech = _Speech()..pendingStart = Completer<SpeechStart>();
     await pumpApp(t, tab: AppTab.chat, speech: speech, prefs: onboardedPrefs());
     await _enter(t);
-    final first = await t.startGesture(t.getCenter(_mic));
+    await t.tap(_mic);
     await t.pump();
     await t.tap(_stop);
-    await first.up();
-    final early = await t.startGesture(t.getCenter(_mic));
-    await early.up();
+    await t.tap(_mic);
     expect(speech.locales, ['en-US']);
 
     speech.pendingStart!.complete(SpeechStart.started);
     await t.pump();
-    final next = await t.startGesture(t.getCenter(_mic));
+    await t.tap(_mic);
     await t.pump();
     expect(speech.locales, ['en-US', 'en-US']);
-    await next.up();
+    await t.tap(_mic);
     await t.pumpAndSettle();
   });
 
@@ -144,8 +139,8 @@ void main() {
     final speech = _Speech();
     final app = await pumpApp(t, tab: AppTab.chat, speech: speech, prefs: onboardedPrefs());
     await _enter(t);
-    final first = await t.startGesture(t.getCenter(_mic));
-    await first.up();
+    await t.tap(_mic);
+    await t.tap(_mic);
     await settleReply(t, app.state);
 
     await t.tap(find.byKey(const ValueKey('chat-menu')));
@@ -155,8 +150,8 @@ void main() {
     await t.tap(find.text('Spanish'));
     await t.pumpAndSettle();
 
-    final next = await t.startGesture(t.getCenter(_mic));
-    await next.up();
+    await t.tap(_mic);
+    await t.tap(_mic);
     await settleReply(t, app.state);
     expect(speech.locales, ['en-US', 'es-MX']);
     expect(app.state.activeThread!.messages.where((m) => m.isUser), hasLength(2));
@@ -166,9 +161,9 @@ void main() {
     final voice = ScriptedVoice();
     final app = await pumpApp(t, tab: AppTab.chat, speech: _Speech(), voice: voice, prefs: onboardedPrefs());
     await _enter(t);
-    final press = await t.startGesture(t.getCenter(_mic));
+    await t.tap(_mic);
     await t.pump();
-    await press.up();
+    await t.tap(_mic);
     await settleReply(t, app.state);
 
     expect(app.state.isResponding, isFalse);

@@ -98,8 +98,13 @@ concurrency:
   # Runs with different build inputs never cancel each other (a staging
   # TestFlight run must not cancel a production one); a re-run of the same
   # kind still replaces the older run.
-  group: ios-build-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && inputs.internal_build_number > 0 && format('access-{0}', inputs.internal_build_number) || github.event_name == 'workflow_dispatch' && inputs.signed_build && 'signed' || 'unsigned' }}-${{ inputs.coach_backend || 'production' }}-${{ inputs.signing || 'manual' }}-${{ inputs.avatar_audio_path && 'audio' || 'tts' }}
-  cancel-in-progress: true
+  group: >-
+    ${{ inputs.signed_build && inputs.upload_testflight && inputs.coach_backend == 'staging' && 'ios-build-staging-upload' ||
+        format('ios-build-{0}-{1}-{2}-{3}-{4}', github.ref,
+          github.event_name == 'workflow_dispatch' && inputs.internal_build_number > 0 && format('access-{0}', inputs.internal_build_number) ||
+          github.event_name == 'workflow_dispatch' && inputs.signed_build && 'signed' || 'unsigned',
+          inputs.coach_backend || 'production', inputs.signing || 'manual', inputs.avatar_audio_path && 'audio' || 'tts') }}
+  cancel-in-progress: ${{ !(inputs.signed_build && inputs.upload_testflight && inputs.coach_backend == 'staging') }}
 
 env:
   KOKORO_TRIAL_ORIGIN: https://datewise-kokoro-trial-staging.up.railway.app
@@ -509,6 +514,26 @@ jobs:
           /usr/libexec/PlistBuddy -c 'Add :testFlightInternalTestingOnly bool true' "$RUNNER_TEMP/ExportOptions.plist"
           plutil -lint "$RUNNER_TEMP/ExportOptions.plist"
 
+      - name: Allocate a newer internal TestFlight build number
+        if: steps.secrets.outputs.ready == 'true' && inputs.coach_backend == 'staging' && inputs.upload_testflight
+        env:
+          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.APP_STORE_CONNECT_API_KEY_P8 }}
+        run: |
+          VENV="$RUNNER_TEMP/api-signing/venv"
+          if [[ ! -x "$VENV/bin/python" ]]; then
+            VENV="$RUNNER_TEMP/asc-build-number"
+            python3 -m venv "$VENV"
+            "$VENV/bin/python" -I -m pip install 'PyJWT==2.10.1' 'cryptography==44.0.3'
+          fi
+          FLOOR=$((55100 + GITHUB_RUN_NUMBER))
+          if (( FLOOR < 55324 )); then FLOOR=55324; fi
+          NUMBER=$(DATEWISE_BUILD_FLOOR="$FLOOR" "$VENV/bin/python" -I tool/asc/api_signing.py next-build)
+          [[ "$NUMBER" =~ ^[5-9][0-9]{4}$ ]]
+          echo "ASC_STAGING_BUILD_NUMBER=$NUMBER" >> "$GITHUB_ENV"
+          echo "Allocated internal iOS build $NUMBER from App Store Connect history."
+
       - name: flutter build ipa
         if: steps.secrets.outputs.ready == 'true'
         env:
@@ -551,6 +576,9 @@ jobs:
             # mistaken for, or submitted as, an App Store build. Production
             # users never get it: it reaches only TestFlight testers.
             BUILD_NUMBER=$((50000 + BUILD_NUMBER))
+            if [[ -n "${ASC_STAGING_BUILD_NUMBER:-}" ]]; then
+              BUILD_NUMBER=$ASC_STAGING_BUILD_NUMBER
+            fi
             echo "### ⚠️ STAGING COACH BUILD (COACH_BACKEND_URL=$STAGING_COACH_URL): TestFlight iPhone demo only, do NOT submit for App Store review" >> "$GITHUB_STEP_SUMMARY"
           fi
           echo "Coach backend: $COACH_BACKEND" >> "$GITHUB_STEP_SUMMARY"

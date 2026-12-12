@@ -99,9 +99,10 @@ Future<void> _openVoice(WidgetTester t) async {
 }
 
 Future<void> _hold(WidgetTester t, Duration d) async {
-  final hold = await t.startGesture(t.getCenter(find.byKey(const ValueKey('hold-to-talk'))));
+  final mic = find.byKey(const ValueKey('voice-mic'));
+  await t.tap(mic);
   await t.pump(d);
-  await hold.up();
+  await t.tap(mic);
   await t.pump(const Duration(seconds: 3));
 }
 
