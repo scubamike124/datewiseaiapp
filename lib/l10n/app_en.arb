@@ -423,6 +423,7 @@
   "paywallDisclosureNoPrice": "Monthly subscription at the price shown by the App Store. Payment is charged to your Apple Account at confirmation of purchase. The subscription renews automatically every month at that price unless you cancel it at least 24 hours before the end of the current period. Cancel any time in Settings › [your name] › Subscriptions.",
   "tapToSend": "Stop and send",
   "tapToTalkHint": "Double-tap to start talking, then double-tap again to send",
+  "coachPlaybackUnavailable": "The coach’s audio is unavailable right now. You can read the reply here.",
   "voiceRecognitionUnavailable": "Speech recognition isn't available on this device right now. You can type your message instead.",
   "voiceLanguageUnsupported": "Voice isn't available for this language on this device. You can type your message instead.",
   "photoNoLongerAvailable": "Photo from an earlier version (no longer available)",
@@ -738,7 +739,7 @@
   "@voiceQualityTitle": {
     "description": "Premium-voice tip: title."
   },
-  "voiceQualityBody": "Coaches speak with your iPhone's own voices, on your device. For the most natural sound, download one of Apple's Premium or Enhanced voices:\n\n1. Open the Settings app › Accessibility › Spoken Content › Voices.\n2. Choose English or Spanish.\n3. Download a voice marked Premium or Enhanced (for example Ava or Zoe, Evan or Nathan, Paulina or Juan).\n\nDateWise uses it automatically the next time a coach speaks. Each coach keeps a distinct voice when several are installed.",
+  "voiceQualityBody": "If your coach uses a system voice, Premium or Enhanced voices are optional. Find them in Settings › Accessibility › Spoken Content › Voices.",
   "@voiceQualityBody": {
     "description": "Premium-voice tip: steps (iOS Settings path)."
   },

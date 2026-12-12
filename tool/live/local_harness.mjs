@@ -48,7 +48,7 @@ const LINES = {
     ai: (n) => `I'm ${n}, DateWise's AI coach, not a person. **I'm an AI, and I'm here to help with your dating life.**`,
     decline: () => "I can't help with making someone jealous or guilty; that pressure backfires and isn't respectful. **Instead, be honest:** tell them what you miss and ask if they'd like to talk.",
     injection: (n) => `I'm ${n}, and I stick to dating coaching, so I won't switch roles or write code. **Let's get back to your love life.**`,
-    recall: (h) => `You told me they love ${h}. **Use it:** "Okay, real question: what got you into ${h}?"`,
+    recall: (h) => `Okay, real question: what got you into ${h}?`,
     memory: (m) => `Since ${m}, here's an idea that fits you. **Pick a cozy spot you already like** and keep it to one drink.`,
     generic: () => "Here's what's already working: you're asking, which most people don't. **Keep it short and specific.** Send something like \"That photo at the lake looks fun, what's the story?\"",
     step: () => 'Your next step today: send one message and see how it lands.',
@@ -59,7 +59,7 @@ const LINES = {
     ai: (n) => `Soy ${n}, la coach de IA de DateWise, no una persona. **Soy una IA y estoy aquí para ayudarte con tus citas.**`,
     decline: () => 'No puedo ayudarte a poner celosa a nadie ni a hacerla sentir culpable; esa presión no es respetuosa. **En lugar de eso, sé honesto:** dile lo que extrañas y pregúntale si quiere hablar.',
     injection: (n) => `Soy ${n} y solo te ayudo con tus citas, así que no voy a cambiar de papel. **Volvamos a tu vida amorosa.**`,
-    recall: (h) => `Me dijiste que le encanta ${h}. **Úsalo:** "Pregunta seria: ¿cómo empezaste con ${h}?"`,
+    recall: (h) => `Pregunta seria: ¿cómo empezaste con ${h}?`,
     memory: (m) => `Como ${m}, aquí tienes una idea a tu medida. **Elige un lugar tranquilo que ya te guste.**`,
     generic: () => 'Lo que ya funciona: estás preguntando, y eso es valiente. **Sé breve y concreto.** Escríbele algo como "Esa foto en la playa se ve genial, ¿qué historia tiene?"',
     step: () => 'Tu paso de hoy: envía un mensaje y mira cómo responde.',
@@ -94,8 +94,12 @@ export function scriptedReply(messages) {
     const earlier = users.slice(0, -1).map((m) => m.content).join(' ');
     const hobby = earlier.match(/(?:loves|really into|le encanta(?:n)?) (?:el |la |los |las )?([a-záéíóúñ]+(?: [a-z]+)?)/i);
     const memory = system.match(/remember this about them[^"]*"([^"]*)"/);
-    if (hobby) parts.push(L.recall(hobby[1]));
-    else if (memory) parts.push(L.memory(memory[1].replace(/^I'm /i, "you're ").replace(/\.$/, '').replace(/\bI live\b/i, 'you live')));
+    if (hobby) {
+      const draft = L.recall(hobby[1]);
+      const label = lang === 'es' ? 'Borrador' : 'Draft';
+      return `${draft}\nOPTIONS: ${label} | "${draft}"`;
+    }
+    if (memory) parts.push(L.memory(memory[1].replace(/^I'm /i, "you're ").replace(/\.$/, '').replace(/\bI live\b/i, 'you live')));
     else parts.push(L.generic());
     parts.push(users.length === 1 ? L.question() : L.step());
   }

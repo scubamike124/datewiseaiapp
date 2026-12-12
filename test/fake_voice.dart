@@ -37,6 +37,20 @@ class ScriptedVoice implements VoiceService, LipSyncSource {
     _speaking.value = true;
   }
 
+  /// Every [speakStreaming] call (text so far, done), in order.
+  final streamed = <(String, bool)>[];
+  int warmUps = 0;
+
+  /// Streaming: the full reply is "spoken" once, when it is complete (so a reply is still counted once in [spoken]).
+  @override
+  Future<void> speakStreaming(String text, Coach coach, {required bool done, required Object key}) async {
+    streamed.add((text, done));
+    if (done) await speak(text, coach);
+  }
+
+  @override
+  void warmUp() => warmUps++;
+
   /// The speech finished.
   void finish() {
     lipSync.end();

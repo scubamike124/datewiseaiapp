@@ -63,7 +63,8 @@ void main() {
 
   tearDown(() {
     DeviceVoiceService.useAudioPath = false;
-    DeviceVoiceService.kokoroStartTimeout = const Duration(seconds: 20);
+    DeviceVoiceService.kokoroStartTimeout = const Duration(seconds: 5);
+    DeviceVoiceService.kokoroRetryDelay = const Duration(seconds: 30);
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, null);
   });
 
@@ -90,9 +91,10 @@ void main() {
     expect(bodies.last['lang'], 'es');
     await s.speak(es, Coaches.diego);
     expect(bodies.last['voice'], 'em_alex');
-    // Ava answering in Spanish uses the Spanish Kokoro voice of her gender, matching the language of the text.
+    // Ava keeps her voice preset in Spanish. The renderer changes phonemizers.
     await s.speak(es, Coaches.ava);
-    expect(bodies.last['voice'], 'ef_dora');
+    expect(bodies.last['voice'], 'af_bella');
+    expect(bodies.last['lang'], 'es');
     expect(calls.where((c) => c == 'speak'), isEmpty, reason: 'the Kokoro path is used, not flutter_tts');
     await s.stop();
   });
@@ -135,6 +137,38 @@ void main() {
     // Completes the hung request so no pending work is left behind.
     never.complete(http.Response('{}', 500));
     await Future<void>.delayed(Duration.zero);
+  });
+
+  test('a Kokoro outage uses Apple and recovers on a later reply after cooldown', () async {
+    var requests = 0;
+    final player = _FakePlayer();
+    final backend = KokoroSpeechAudioBackend(
+      baseUrl: _base,
+      player: player,
+      client: MockClient((_) async {
+        requests++;
+        if (requests == 1) return http.Response('{}', 503);
+        return http.Response(jsonEncode({'timeline': _timeline, 'audio_url': '/clips/a.wav'}), 200);
+      }),
+    );
+    final service = DeviceVoiceService.forTesting(FlutterTts(), deviceVoices, audio: backend);
+    addTearDown(service.dispose);
+
+    await service.speak('Hi, I am glad you asked.', Coaches.ava);
+    await Future<void>.delayed(Duration.zero);
+    expect(calls.where((c) => c == 'speak'), hasLength(1));
+    expect(service.lipSync.hasAudio, isFalse);
+
+    await service.speak('Let us try a different approach.', Coaches.ava);
+    expect(requests, 1, reason: 'no request while the service is cooling down');
+    expect(calls.where((c) => c == 'speak'), hasLength(2));
+
+    DeviceVoiceService.kokoroRetryDelay = Duration.zero;
+    await service.speak('Here is one thing you can try.', Coaches.ava);
+    expect(requests, 2);
+    expect(player.plays, 1, reason: 'Kokoro is available again');
+    expect(calls.where((c) => c == 'speak'), hasLength(2));
+    await service.stop();
   });
 
   test('dispose stops the Kokoro backend: the player stops and its event stream closes', () async {

@@ -2,7 +2,7 @@
 
 App: **DateWise AI - Dating Coach**, Apple ID `6780110141`, bundle id
 `com.datewise.datewiseAi` (unchanged; v2 is an update, not a new app).
-Version **2.0.0**, build **100** (`version: 2.0.0+100` in `pubspec.yaml`; CI
+Version **2.0.1**, build **100** (`version: 2.0.1+100` in `pubspec.yaml`; CI
 TestFlight builds are 101 and up, see Details step 19). Minimum iOS 15.
 
 ## Release checklist (single source of truth)
@@ -294,7 +294,7 @@ to 100 + the run number so each upload is unique.
 
 ## 7. Build and upload (pick one)
 
-19. Build numbers: `pubspec.yaml` is `version: 2.0.0+100`, and the CI
+19. Build numbers: `pubspec.yaml` is `version: 2.0.1+100`, and the CI
     TestFlight job uses 100 + the run number (101, 102, ...), so a manual
     upload of the pubspec build (100) never collides with a CI build. For a
     second manual upload, pass a number above the highest build already in

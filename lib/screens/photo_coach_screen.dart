@@ -141,8 +141,8 @@ class _PhotoCoachScreenState extends State<PhotoCoachScreen> {
             ),
             if (photo != null && review == null) ...[
               Text(_text(
-                'Sending shares this photo with our AI provider for feedback.',
-                'Al enviarla, compartes esta foto con nuestro proveedor de IA para recibir comentarios.',
+                'Sending shares this photo with Cloudflare Workers AI for feedback.',
+                'Al enviarla, compartes esta foto con Cloudflare Workers AI para recibir comentarios.',
               )),
               FilledButton(
                 onPressed: _busy ? null : _send,
