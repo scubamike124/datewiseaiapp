@@ -34,13 +34,13 @@ if (settings) {
   console.log('::notice title=Staging telemetry settings::Workers Logs enabled: ' + (logs ?? 'unknown'));
 }
 
-// The owner reproduced the outage at 02:54 Pacific (10:54 UTC).
-const start = Date.parse('2026-12-12T10:52:00Z');
-const end = Date.parse('2026-12-12T10:57:00Z');
+// The owner reproduced the outage at 11:56 Pacific (19:56 UTC).
+const start = Date.parse('2026-12-12T19:53:00Z');
+const end = Date.parse('2026-12-12T20:00:00Z');
 const base = { key: '$metadata.service', operation: 'eq', type: 'string', value: script };
 for (const code of [
   'SERVICE_BUDGET_EXHAUSTED', 'SUBSCRIPTION_REQUIRED', 'SUBSCRIPTION_INVALID',
-  'SUBSCRIPTION_EXPIRED', 'GUARD_UNAVAILABLE', 'Workers AI error',
+  'SUBSCRIPTION_EXPIRED', 'GUARD_UNAVAILABLE', 'Workers AI error', 'RATE_LIMITED',
 ]) {
   const result = await cloudflare('/workers/observability/telemetry/query', {
     queryId: 'datewise-read-only-incident',
@@ -57,5 +57,5 @@ for (const code of [
   }
   const count = (result.calculations ?? []).flatMap((item) => item.aggregates ?? [])
     .reduce((total, item) => total + (Number(item.count) || 0), 0);
-  console.log('::notice title=Staging telemetry::' + code + ' matched events (10:52–10:57 UTC): ' + count);
+  console.log('::notice title=Staging telemetry::' + code + ' matched events (19:53–20:00 UTC): ' + count);
 }
