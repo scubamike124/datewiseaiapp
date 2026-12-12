@@ -372,7 +372,6 @@ void main() {
 
     testWidgets('denied on first microphone tap: snackbar, no stop, not listening', (t) async {
       final speech = await _openVoice(t, _Speech()..nextResult = SpeechStart.denied);
-      await t.tap(_talk);
       await t.pump();
       await t.pump();
       expect(find.text(_permissionNeeded), findsOneWidget);
@@ -385,7 +384,6 @@ void main() {
 
     testWidgets('tapping to send while starting, then a denied start: no stop, the denial is shown', (t) async {
       final speech = await _openVoice(t, _Speech()..holdStart = true);
-      await t.tap(_talk);
       await t.pump();
       await t.tap(_talk);
       await t.pump();
@@ -400,7 +398,6 @@ void main() {
 
     testWidgets('onUnsupported mid-session: listening ends with the language note', (t) async {
       final speech = await _openVoice(t, _Speech());
-      await t.tap(_talk);
       await t.pump();
       expect(find.text('Recording…'), findsOneWidget);
       speech.onUnsupported!();
@@ -419,7 +416,6 @@ void main() {
       await t.pumpAndSettle();
       await t.tap(find.byKey(const ValueKey('voice-mode')));
       await t.pumpAndSettle();
-      await t.tap(_talk);
       await t.pump();
       await t.pump(const Duration(seconds: 8));
       speech.onEnded!('');
@@ -450,7 +446,6 @@ void main() {
       await t.enterText(find.byKey(const ValueKey('composer')), 'Draft:');
       await t.tap(find.byKey(const ValueKey('voice-mode')));
       await t.pumpAndSettle();
-      await t.tap(_talk);
       await t.pump();
       expect(find.text('Recording…'), findsOneWidget);
       // A reply starts streaming meanwhile (for example a quick prompt).
@@ -474,7 +469,6 @@ void main() {
 
     testWidgets('disposing the chat while recognition starts cancels it once the start completes', (t) async {
       final speech = await _openVoice(t, _Speech()..holdStart = true);
-      await t.tap(_talk);
       await t.pump();
       expect(speech.starts, 1);
       await t.pumpWidget(const SizedBox());
@@ -490,7 +484,6 @@ void main() {
 
     testWidgets('a permission error mid-session shows the permission note, not "didn\'t catch that"', (t) async {
       final speech = await _openVoice(t, _Speech());
-      await t.tap(_talk);
       await t.pump();
       expect(find.text('Recording…'), findsOneWidget);
       speech
@@ -519,7 +512,6 @@ void main() {
 
     testWidgets('tapping to send after saying nothing shows "didn\'t catch that"', (t) async {
       final speech = await _openVoice(t, _Speech());
-      await t.tap(_talk);
       await t.pump();
       expect(find.text('Recording…'), findsOneWidget);
       await t.tap(_talk);
@@ -551,7 +543,6 @@ void main() {
       }
       await t.tap(find.byKey(const ValueKey('voice-mode')));
       await t.pumpAndSettle();
-      await t.tap(_talk);
       await t.pump();
       expect(find.text('Recording…'), findsOneWidget);
       speech.onWords!('Ask her out for coffee');
@@ -587,7 +578,6 @@ void main() {
       await t.pumpAndSettle();
       await t.tap(find.byKey(const ValueKey('voice-mode')));
       await t.pumpAndSettle();
-      await t.tap(_talk);
       await t.pump();
       expect(find.text('Recording…'), findsOneWidget);
       speech.onWords!('Should I text her');
@@ -620,7 +610,6 @@ void main() {
       await t.pumpAndSettle();
       await t.tap(find.byKey(const ValueKey('voice-mode')));
       await t.pumpAndSettle();
-      await t.tap(_talk);
       await t.pump();
       speech.onWords!('Something private');
       await t.pump();
@@ -637,7 +626,6 @@ void main() {
       await t.pumpAndSettle();
       await t.tap(find.byKey(const ValueKey('voice-mode')));
       await t.pumpAndSettle();
-      await t.tap(_talk);
       await t.pump();
       final onWords = speech.onWords!;
       onWords('Before delete');

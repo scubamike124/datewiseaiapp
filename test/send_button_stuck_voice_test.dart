@@ -98,9 +98,9 @@ Future<void> _openVoice(WidgetTester t) async {
   await t.pumpAndSettle();
 }
 
-Future<void> _hold(WidgetTester t, Duration d) async {
+Future<void> _hold(WidgetTester t, Duration d, {bool alreadyRecording = false}) async {
   final mic = find.byKey(const ValueKey('voice-mic'));
-  await t.tap(mic);
+  if (!alreadyRecording) await t.tap(mic);
   await t.pump(d);
   await t.tap(mic);
   await t.pump(const Duration(seconds: 3));
@@ -114,7 +114,7 @@ void micTests() {
     final app = await pumpApp(t, tab: AppTab.chat, voice: _StuckStopVoice(), speech: speech, prefs: onboardedPrefs());
     await t.pumpAndSettle();
     await _openVoice(t);
-    await _hold(t, const Duration(seconds: 2));
+    await _hold(t, const Duration(seconds: 2), alreadyRecording: true);
     await settleReply(t, app.state);
 
     expect(speech.starts, 1, reason: 'recognition started');
@@ -126,7 +126,7 @@ void micTests() {
     final app = await pumpApp(t, tab: AppTab.chat, speech: speech, prefs: onboardedPrefs());
     await t.pumpAndSettle();
     await _openVoice(t);
-    await _hold(t, const Duration(seconds: 2));
+    await _hold(t, const Duration(seconds: 2), alreadyRecording: true);
     await settleReply(t, app.state);
 
     expect(_users(app), anyOf(isNull, isEmpty));
@@ -140,7 +140,7 @@ void micTests() {
     final app = await pumpApp(t, tab: AppTab.chat, voice: voice, speech: speech, prefs: onboardedPrefs());
     await t.pumpAndSettle();
     await _openVoice(t);
-    await _hold(t, const Duration(seconds: 2));
+    await _hold(t, const Duration(seconds: 2), alreadyRecording: true);
     await settleReply(t, app.state);
     // The coach is speaking, and its stop will never report back.
     await voice.speak('Start with something you noticed in their profile.', Coaches.all.first);

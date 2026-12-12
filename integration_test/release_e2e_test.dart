@@ -362,7 +362,6 @@ void main() {
 
       // The recognizer is scripted. AVSpeechSynthesizer and playback are real.
       _audio.reset();
-      await t.tap(mic);
       await _settle(t, const Duration(milliseconds: 900));
       final clock = Stopwatch()..start();
       await t.tap(mic);

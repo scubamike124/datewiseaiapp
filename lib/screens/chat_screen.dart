@@ -366,7 +366,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
 
   // --- Voice session ------------------------------------------------------
 
-  Future<void> _enterVoice() async {
+  Future<void> _enterVoice({bool record = false}) async {
     if (!await _speech.ensureReady()) {
       if (mounted) {
         setState(() {});
@@ -384,6 +384,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     _focus.unfocus();
     _voice.warmUp();
     setState(() => _voiceMode = true);
+    if (record) await _startListening();
   }
 
   void _exitVoice() {
@@ -448,7 +449,12 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         if (mounted && gen == _listenGen) _listenFailed(SpeechStart.unsupported);
       },
       onEnded: (words) {
-        if (!ended.isCompleted) ended.complete(words);
+        if (!mounted || gen != _listenGen || ended.isCompleted) return;
+        if (_speech.permissionDenied) {
+          _listenFailed(SpeechStart.denied);
+        } else {
+          ended.complete(words);
+        }
       },
     );
     if (!mounted || gen != _listenGen) {
@@ -471,10 +477,6 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     }
     unawaited(ended.future.then((words) async {
       if (!mounted || gen != _listenGen || !_keepListening) return;
-      if (_speech.permissionDenied) {
-        _listenFailed(SpeechStart.denied);
-        return;
-      }
       _segmentEnded = true;
       if (words.trim().isNotEmpty) _recordedSegments.add(words.trim());
       setState(() => _partial = '');
@@ -500,7 +502,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     if (why == SpeechStart.denied) {
       _showPermissionNeeded();
     } else {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(_speechNotice.voiceLanguageUnsupported)));
+      final notice = draft.isEmpty ? _speechNotice.voiceLanguageUnsupported : _speechNotice.voiceRecordingIncomplete;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(notice)));
     }
   }
 
@@ -901,7 +904,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                         busy: state.isResponding,
                         onSend: () => _send(_input.text, fromComposer: true),
                         onStop: _stopReply,
-                        onVoice: _speech.available ? _enterVoice : null,
+                        onVoice: _speech.available && !state.isResponding ? () => _enterVoice(record: true) : null,
                       ),
               ),
           ],
@@ -1400,7 +1403,7 @@ class _Composer extends StatelessWidget {
             CircleIconButton(
               key: const ValueKey('voice-mode'),
               icon: Icons.mic_none_rounded,
-              tooltip: l.voiceMode,
+              tooltip: l.tapToTalk,
               size: 48,
               onPressed: onVoice,
             ),

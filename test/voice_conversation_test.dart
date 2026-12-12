@@ -84,7 +84,6 @@ void main() {
     final speech = _Speech();
     final app = await pumpApp(t, tab: AppTab.chat, speech: speech, prefs: onboardedPrefs());
     await _enter(t);
-    await t.tap(_mic);
     await t.pump();
     expect(find.text('A partial transcript'), findsOneWidget);
 
@@ -101,7 +100,6 @@ void main() {
     await pumpApp(t, tab: AppTab.chat, speech: speech, prefs: onboardedPrefs());
     await _enter(t);
 
-    await t.tap(_mic);
     await t.pump();
     await t.tap(_stop);
     await t.tap(_mic);
@@ -120,7 +118,6 @@ void main() {
     final speech = _Speech()..pendingStart = Completer<SpeechStart>();
     await pumpApp(t, tab: AppTab.chat, speech: speech, prefs: onboardedPrefs());
     await _enter(t);
-    await t.tap(_mic);
     await t.pump();
     await t.tap(_stop);
     await t.tap(_mic);
@@ -139,7 +136,6 @@ void main() {
     final speech = _Speech();
     final app = await pumpApp(t, tab: AppTab.chat, speech: speech, prefs: onboardedPrefs());
     await _enter(t);
-    await t.tap(_mic);
     await t.tap(_mic);
     await settleReply(t, app.state);
 
@@ -161,7 +157,6 @@ void main() {
     final voice = ScriptedVoice();
     final app = await pumpApp(t, tab: AppTab.chat, speech: _Speech(), voice: voice, prefs: onboardedPrefs());
     await _enter(t);
-    await t.tap(_mic);
     await t.pump();
     await t.tap(_mic);
     await settleReply(t, app.state);

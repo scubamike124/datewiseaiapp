@@ -566,7 +566,6 @@ void main() {
 
     testWidgets('a second tap while recognition is starting stops it right after', (tester) async {
       final speech = await openVoice(tester, speech: _FakeSpeech()..holdStart = true);
-      await tester.tap(find.byKey(const ValueKey('voice-mic')));
       await tester.pump();
       expect(speech.starts, 1);
       expect(find.text('Recording…'), findsOneWidget, reason: 'listening shows before start completes');
@@ -595,16 +594,16 @@ void main() {
 
     testWidgets("mic language: the coach's, then the user's when they switch language (D7)", (tester) async {
       final speech = await openVoice(tester, speech: _FakeSpeech()..words = '¿Qué le escribo después de la cita?');
-      Future<void> talk() async {
-        await tester.tap(find.byKey(const ValueKey('voice-mic')));
-        await tester.pump();
+      Future<void> finishTurn() async {
         await tester.tap(find.byKey(const ValueKey('voice-mic')));
         await tester.pumpAndSettle(const Duration(seconds: 2));
       }
 
-      await talk();
+      await finishTurn();
       expect(speech.requestedLocales.first, ['en-US', 'en-GB', 'en'], reason: "Ava's language with fallbacks");
-      await talk();
+      await tester.tap(find.byKey(const ValueKey('voice-mic')));
+      await tester.pump();
+      await finishTurn();
       expect(speech.requestedLocales.last, ['es-MX', 'es-US', 'es-ES', 'es'],
           reason: 'the last user message was Spanish');
     });
@@ -612,8 +611,6 @@ void main() {
     testWidgets('accessibility: the talk button toggles with a tap', (tester) async {
       final speech = _FakeSpeech();
       await pumpApp(tester, prefs: onboardedPrefs(), tab: AppTab.chat, speech: speech);
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('voice-mode')));
       await tester.pumpAndSettle();
       final handle = tester.ensureSemantics();
       // VoiceOver/TalkBack double-tap = the semantics tap action.
@@ -633,7 +630,6 @@ void main() {
 
     testWidgets('unsupported language on the device: a friendly message', (tester) async {
       final speech = await openVoice(tester, speech: _FakeSpeech()..nextResult = SpeechStart.unsupported);
-      await tester.tap(find.byKey(const ValueKey('voice-mic')));
       await tester.pump();
       await tester.pump();
       expect(find.textContaining("Voice isn't available for this language"), findsOneWidget);
