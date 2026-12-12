@@ -1,6 +1,7 @@
 // The four DateWise coaches: identity, language rules, the request sent to
 // the backend, the offline demo coach, and id migration from the old roster.
 
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -14,6 +15,7 @@ import 'package:datewise_ai/services/mock_ai_service.dart';
 import 'package:datewise_ai/services/persona.dart';
 import 'package:datewise_ai/services/storage_service.dart';
 import 'package:datewise_ai/state/app_state.dart';
+import 'package:datewise_ai/widgets/dw.dart';
 
 void main() {
   group('the four coaches (approved identities)', () {
@@ -38,6 +40,25 @@ void main() {
       for (final c in Coaches.all) {
         expect(c.heroAsset, 'assets/coaches/${c.id}-hero.jpg');
         expect(c.avatarAsset, 'assets/coaches/${c.id}-avatar.jpg');
+      }
+    });
+
+    testWidgets('a coach switch replaces the old portrait for each label', (tester) async {
+      for (final coach in [Coaches.ava, Coaches.ethan, Coaches.sofia, Coaches.diego, Coaches.ethan]) {
+        await tester.pumpWidget(MaterialApp(
+          home: Center(
+            child: SizedBox(
+              width: 100,
+              height: 130,
+              child: CoachImage(coach: coach, semanticLabel: coach.name),
+            ),
+          ),
+        ));
+        final image = tester.widget<Image>(find.byType(Image));
+        final provider = image.image as ResizeImage;
+        expect((provider.imageProvider as AssetImage).assetName, coach.heroAsset);
+        expect(image.semanticLabel, coach.name);
+        expect(image.key, ValueKey(coach.id));
       }
     });
 

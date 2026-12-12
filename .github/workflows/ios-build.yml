@@ -39,6 +39,14 @@ on:
   pull_request:
   workflow_dispatch:
     inputs:
+      internal_build_number:
+        description: 'Existing internal-only staging build to verify and add to the iPhone demo group. Zero builds normally.'
+        type: number
+        default: 0
+      internal_reference_build:
+        description: 'Previously visible build whose enrolled internal group should receive the replacement.'
+        type: number
+        default: 0
       run_tests:
         description: 'Also run flutter test on macOS (tests already run on Linux in test.yml)'
         type: boolean
@@ -94,8 +102,13 @@ concurrency:
   # Runs with different build inputs never cancel each other (a staging
   # TestFlight run must not cancel a production one); a re-run of the same
   # kind still replaces the older run.
-  group: ios-build-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && inputs.signed_build && 'signed' || 'unsigned' }}-${{ inputs.coach_backend || 'production' }}-${{ inputs.signing || 'manual' }}-${{ inputs.avatar_audio_path && 'audio' || 'tts' }}
-  cancel-in-progress: true
+  group: >-
+    ${{ inputs.signed_build && inputs.upload_testflight && inputs.coach_backend == 'staging' && 'ios-build-staging-upload' ||
+        format('ios-build-{0}-{1}-{2}-{3}-{4}', github.ref,
+          github.event_name == 'workflow_dispatch' && inputs.internal_build_number > 0 && format('access-{0}', inputs.internal_build_number) ||
+          github.event_name == 'workflow_dispatch' && inputs.signed_build && 'signed' || 'unsigned',
+          inputs.coach_backend || 'production', inputs.signing || 'manual', inputs.avatar_audio_path && 'audio' || 'tts') }}
+  cancel-in-progress: ${{ !(inputs.signed_build && inputs.upload_testflight && inputs.coach_backend == 'staging') }}
 
 env:
   KOKORO_TRIAL_ORIGIN: https://datewise-kokoro-trial-staging.up.railway.app
@@ -104,7 +117,7 @@ env:
 jobs:
   hosted-kokoro:
     name: Hosted Kokoro verification
-    if: github.event_name == 'workflow_dispatch' && inputs.require_kokoro
+    if: github.event_name == 'workflow_dispatch' && !(inputs.internal_build_number > 0) && inputs.require_kokoro
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -151,12 +164,15 @@ jobs:
           python3 backend/kokoro/smoke.py "$SPEECH_URL"
 
   sandbox-bootstrap-tests:
-    if: github.event_name == 'workflow_dispatch' && inputs.kokoro_sandbox_bootstrap
+    if: github.event_name == 'workflow_dispatch' && !(inputs.internal_build_number > 0) && inputs.kokoro_sandbox_bootstrap
     uses: ./.github/workflows/test.yml
 
   unsigned:
     needs: hosted-kokoro
-    if: always() && !inputs.kokoro_sandbox_bootstrap && (needs.hosted-kokoro.result == 'skipped' || needs.hosted-kokoro.result == 'success')
+    if: >-
+      always() && !(inputs.internal_build_number > 0) && !inputs.kokoro_sandbox_bootstrap &&
+      !(inputs.signed_build && inputs.upload_testflight && inputs.coach_backend == 'staging') &&
+      (needs.hosted-kokoro.result == 'skipped' || needs.hosted-kokoro.result == 'success')
     name: Unsigned release build (no codesign)
     # Standard Intel runner for required PR checks when the arm64 pool is saturated.
     runs-on: ${{ github.event_name == 'pull_request' && 'macos-26-intel' || 'macos-latest' }}
@@ -270,7 +286,7 @@ jobs:
     name: Signed IPA / TestFlight (manual, needs secrets)
     needs: [hosted-kokoro, sandbox-bootstrap-tests]
     if: >-
-      always() && !cancelled() && github.event_name == 'workflow_dispatch' && inputs.signed_build &&
+      always() && !cancelled() && github.event_name == 'workflow_dispatch' && inputs.signed_build && !(inputs.internal_build_number > 0) &&
       (needs.hosted-kokoro.result == 'skipped' || needs.hosted-kokoro.result == 'success') &&
       (needs.sandbox-bootstrap-tests.result == 'skipped' || needs.sandbox-bootstrap-tests.result == 'success')
     runs-on: macos-latest
@@ -494,13 +510,33 @@ jobs:
           sed -i '' 's/^          //' "$RUNNER_TEMP/ExportOptions.plist"
           plutil -lint "$RUNNER_TEMP/ExportOptions.plist"
 
-      - name: Restrict Sandbox bootstrap to internal TestFlight
-        if: steps.secrets.outputs.ready == 'true' && inputs.kokoro_sandbox_bootstrap
+      - name: Restrict staging export to internal TestFlight
+        if: steps.secrets.outputs.ready == 'true' && inputs.coach_backend == 'staging'
         run: |
           xcodebuild -help > "$RUNNER_TEMP/xcodebuild-help.txt" 2>&1
           grep -q testFlightInternalTestingOnly "$RUNNER_TEMP/xcodebuild-help.txt"
           /usr/libexec/PlistBuddy -c 'Add :testFlightInternalTestingOnly bool true' "$RUNNER_TEMP/ExportOptions.plist"
           plutil -lint "$RUNNER_TEMP/ExportOptions.plist"
+
+      - name: Allocate a newer internal TestFlight build number
+        if: steps.secrets.outputs.ready == 'true' && inputs.coach_backend == 'staging' && inputs.upload_testflight
+        env:
+          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.APP_STORE_CONNECT_API_KEY_P8 }}
+        run: |
+          VENV="$RUNNER_TEMP/api-signing/venv"
+          if [[ ! -x "$VENV/bin/python" ]]; then
+            VENV="$RUNNER_TEMP/asc-build-number"
+            python3 -m venv "$VENV"
+            "$VENV/bin/python" -I -m pip install 'PyJWT==2.10.1' 'cryptography==44.0.3'
+          fi
+          FLOOR=$((55100 + GITHUB_RUN_NUMBER))
+          if (( FLOOR < 55324 )); then FLOOR=55324; fi
+          NUMBER=$(DATEWISE_BUILD_FLOOR="$FLOOR" "$VENV/bin/python" -I tool/asc/api_signing.py next-build)
+          [[ "$NUMBER" =~ ^[5-9][0-9]{4}$ ]]
+          echo "ASC_STAGING_BUILD_NUMBER=$NUMBER" >> "$GITHUB_ENV"
+          echo "Allocated internal iOS build $NUMBER from App Store Connect history."
 
       - name: flutter build ipa
         if: steps.secrets.outputs.ready == 'true'
@@ -544,6 +580,9 @@ jobs:
             # mistaken for, or submitted as, an App Store build. Production
             # users never get it: it reaches only TestFlight testers.
             BUILD_NUMBER=$((50000 + BUILD_NUMBER))
+            if [[ -n "${ASC_STAGING_BUILD_NUMBER:-}" ]]; then
+              BUILD_NUMBER=$ASC_STAGING_BUILD_NUMBER
+            fi
             echo "### ⚠️ STAGING COACH BUILD (COACH_BACKEND_URL=$STAGING_COACH_URL): TestFlight iPhone demo only, do NOT submit for App Store review" >> "$GITHUB_STEP_SUMMARY"
           fi
           echo "Coach backend: $COACH_BACKEND" >> "$GITHUB_STEP_SUMMARY"
@@ -638,7 +677,7 @@ jobs:
           echo "Cloud-managed signing: Apple Distribution, build $BUILD_NUMBER" >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
-        if: steps.secrets.outputs.ready == 'true'
+        if: steps.secrets.outputs.ready == 'true' && !(inputs.coach_backend == 'staging' && inputs.upload_testflight)
         with:
           name: ${{ inputs.coach_backend == 'staging' && 'datewise-ios-ipa-signed-STAGING' || 'datewise-ios-ipa-signed' }}
           path: build/ios/ipa/*.ipa
@@ -648,10 +687,16 @@ jobs:
       - name: Upload to App Store Connect (TestFlight)
         if: steps.secrets.outputs.ready == 'true' && inputs.upload_testflight
         env:
+          COACH_BACKEND: ${{ inputs.coach_backend }}
           ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
           ASC_KEY_P8: ${{ secrets.APP_STORE_CONNECT_API_KEY_P8 }}
         run: |
+          if [[ "$COACH_BACKEND" == staging ]] &&
+             [[ "$(/usr/libexec/PlistBuddy -c 'Print :testFlightInternalTestingOnly' "$RUNNER_TEMP/ExportOptions.plist")" != true ]]; then
+            echo "::error::Staging upload requires an internal-only TestFlight export."
+            exit 1
+          fi
           # altool's old upload-app command is deprecated; Apple's altool documentation
           # names `--upload-package` (App Store Connect API key auth) as its
           # replacement for uploading builds. altool finds the key in
@@ -699,3 +744,28 @@ jobs:
             rm -f "$HOME/Library/MobileDevice/Provisioning Profiles/$PROFILE_UUID.mobileprovision" \
               "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles/$PROFILE_UUID.mobileprovision"
           fi
+
+
+  internal-testflight-access:
+    name: Verify and enable internal TestFlight access
+    if: github.event_name == 'workflow_dispatch' && inputs.internal_build_number > 0 &&
+      !inputs.signed_build && !inputs.upload_testflight
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Prepare the existing ASC API client
+        run: |
+          python3 -m venv "$RUNNER_TEMP/asc-access"
+          "$RUNNER_TEMP/asc-access/bin/python" -I -m pip install 'PyJWT==2.10.1' 'cryptography==44.0.3'
+      - name: Verify the internal-only build and the enrolled group
+        env:
+          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.APP_STORE_CONNECT_API_KEY_P8 }}
+          DATEWISE_INTERNAL_BUILD: ${{ inputs.internal_build_number }}
+          DATEWISE_INTERNAL_REFERENCE: ${{ inputs.internal_reference_build }}
+        run: |
+          set -o pipefail
+          export DATEWISE_INTERNAL_VERSION="$(sed -n 's/^version: *\([0-9.]*\)+.*/\1/p' pubspec.yaml)"
+          "$RUNNER_TEMP/asc-access/bin/python" tool/asc/api_signing.py internal-access | tee -a "$GITHUB_STEP_SUMMARY"

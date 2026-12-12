@@ -737,7 +737,10 @@ async function handleChat(request, env, ctx, body, stagingProbe = false) {
     // A server-side failure (the model stream broke, or ended with no reply)
     // gives the message back; a client that hangs up still uses it.
     const refund = m.outcome === 'error' || (m.outcome === 'done' && !m.produced);
-    const done = ticket.finish(env.BOUNDED_STAGING_QA === '1' ? Math.max(actual, ticket.reserveNeurons) : actual, { refund });
+    // Measured usage is charged, as in production: charging every staging turn
+    // its worst-case reservation used up the 1,000-neuron tester allowance in
+    // 6-8 turns. The reservation still bounds each turn before the model runs.
+    const done = ticket.finish(actual, { refund });
     if (ctx?.waitUntil) ctx.waitUntil(done);
   });
   // Workers AI returns an SSE ReadableStream ("data: {\"response\":\"…\"}\n\n"
@@ -810,7 +813,7 @@ async function stagingProbeRoute(request, env, ctx, url) {
     const claimed = await claimStagingTurn(env, expected, Number(turn));
     if (claimed !== true) return json({ code: 'PROBE_TURN_ALREADY_USED' }, 409);
   } catch {
-    return guardError('GUARD_UNAVAILABLE', corsHeaders(), { retryAfter: 30 });
+    return guardError('GUARD_UNAVAILABLE', corsHeaders(), { retryAfter: 30, reason: 'guard_error' });
   }
   const spanish = Number(turn) % 2 === 1;
   return handleChat(request, env, ctx, {

@@ -108,3 +108,29 @@ test('ten authenticated fixture requests use the bounded model route and redact 
     }
   }
 });
+
+test('a used-up staging allowance says which allowance and when it refills; storage failure says so', async () => {
+  const AI = fakeAi();
+  const env = { ...config, AI, DAILY_NEURON_BUDGET: '1', USAGE_GUARD: fakeDoNamespace() };
+  const response = await post(host + '/__staging/coach?turn=1', env);
+  assert.equal(response.status, 503);
+  const body = JSON.parse(response.text);
+  assert.equal(body.code, 'SERVICE_BUDGET_EXHAUSTED');
+  assert.equal(body.reason, 'daily');
+  const now = new Date();
+  assert.equal(body.resetAt, Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1));
+  const down = await post(host + '/__staging/coach?turn=2', { ...env, DAILY_NEURON_BUDGET: '1000', USAGE_GUARD: fakeDoNamespace({ fail: true }) });
+  assert.equal(JSON.parse(down.text).reason, 'guard_error');
+  assert.equal(AI.calls.length, 0);
+});
+
+test('bounded staging QA charges the measured usage, not the worst-case reservation', async () => {
+  const AI = fakeAi();
+  const env = { ...config, AI, USAGE_GUARD: fakeDoNamespace() };
+  const response = await post(host + '/__staging/coach?turn=3', env);
+  assert.equal(response.status, 200);
+  const remaining = await post(host + '/__staging/guard', env);
+  const { remaining: left, needed } = JSON.parse(remaining.text);
+  const reserve = needed / 10;
+  assert.ok(1000 - left < reserve, `charged ${1000 - left}, reservation ${reserve}`);
+});

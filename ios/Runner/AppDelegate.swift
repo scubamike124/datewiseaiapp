@@ -1,5 +1,6 @@
 import AVFoundation
 import Flutter
+import Speech
 import UIKit
 
 @main
@@ -15,6 +16,7 @@ import UIKit
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "DateWiseSpeechAudio") {
       SpeechAudioChannel.register(with: registrar)
+      ContinuousDictationChannel.register(with: registrar)
     }
   }
 }
@@ -358,4 +360,283 @@ final class SpeechAudioChannel: NSObject, FlutterStreamHandler {
     pendingBuffers = 0
     started = false
   }
+}
+
+/// Continuous input adapted from AI LIVE's AmberDuplexListener. Recognition
+/// segments can turn over while the same tap keeps capturing. No audio file
+/// is written and the recognizer uses the same Apple speech permission.
+private final class ContinuousDictationChannel {
+  static func register(with registrar: FlutterPluginRegistrar) {
+    let channel = FlutterMethodChannel(name: "datewise/continuous_dictation", binaryMessenger: registrar.messenger())
+    let session = ContinuousDictationChannel(channel)
+    channel.setMethodCallHandler { call, reply in session.handle(call, reply) }
+  }
+
+  private final class TapTarget {
+    private let lock = NSLock()
+    private var request: SFSpeechAudioBufferRecognitionRequest?
+    private var holding = false
+    private var overflowed = false
+    private var pending: [AVAudioPCMBuffer] = []
+
+    func beginHandoff() {
+      lock.lock()
+      request = nil
+      holding = true
+      lock.unlock()
+    }
+
+    func attach(_ next: SFSpeechAudioBufferRecognitionRequest) -> Bool {
+      lock.lock()
+      defer { lock.unlock() }
+      guard !overflowed else { return false }
+      for buffer in pending { next.append(buffer) }
+      pending.removeAll(keepingCapacity: true)
+      holding = false
+      request = next
+      return true
+    }
+
+    func discard() {
+      lock.lock()
+      request = nil
+      holding = false
+      overflowed = false
+      pending.removeAll(keepingCapacity: false)
+      lock.unlock()
+    }
+
+    func append(_ buffer: AVAudioPCMBuffer) {
+      lock.lock()
+      defer { lock.unlock() }
+      if let request {
+        request.append(buffer)
+      } else if holding && buffer.frameLength > 0 {
+        guard pending.count < 160, let copy = AVAudioPCMBuffer(
+          pcmFormat: buffer.format, frameCapacity: buffer.frameLength
+        ) else {
+          overflowed = true
+          return
+        }
+        copy.frameLength = buffer.frameLength
+        let source = UnsafeMutableAudioBufferListPointer(buffer.mutableAudioBufferList)
+        let destination = UnsafeMutableAudioBufferListPointer(copy.mutableAudioBufferList)
+        for (input, output) in zip(source, destination) {
+          if let from = input.mData, let to = output.mData {
+            memcpy(to, from, Int(input.mDataByteSize))
+          }
+        }
+        pending.append(copy)
+      }
+    }
+  }
+
+  private final class Segment {
+    let recognizer: SFSpeechRecognizer
+    let request = SFSpeechAudioBufferRecognitionRequest()
+    var task: SFSpeechRecognitionTask?
+    var text = ""
+    var complete = false
+
+    init(recognizer: SFSpeechRecognizer) {
+      self.recognizer = recognizer
+      request.taskHint = .dictation
+      request.shouldReportPartialResults = true
+    }
+  }
+
+  private let channel: FlutterMethodChannel
+  private let target = TapTarget()
+  private var engine: AVAudioEngine?
+  private var timer: Timer?
+  private var locale = ""
+  private var segments: [Segment] = []
+  private var stopReply: FlutterResult?
+  private var consecutiveErrors = 0
+  private var rotating = false
+  private var observers: [NSObjectProtocol] = []
+
+  private init(_ channel: FlutterMethodChannel) {
+    self.channel = channel
+  }
+
+  private var transcript: String {
+    segments.map(\.text).filter { !$0.isEmpty }.joined(separator: " ")
+  }
+
+  private func handle(_ call: FlutterMethodCall, _ reply: @escaping FlutterResult) {
+    switch call.method {
+    case "start":
+      guard let locale = call.arguments as? String else { reply(false); return }
+      reply(start(locale))
+    case "stop":
+      guard engine != nil, stopReply == nil else { reply(""); return }
+      stopReply = reply
+      stopInput()
+      if !rotating { segments.last?.request.endAudio() }
+      finishIfReady()
+    case "cancel":
+      let pending = stopReply
+      stopReply = nil
+      reset()
+      pending?(nil)
+      reply(nil)
+    default:
+      reply(FlutterMethodNotImplemented)
+    }
+  }
+
+  private func start(_ locale: String) -> Bool {
+    guard engine == nil, stopReply == nil,
+          SFSpeechRecognizer.authorizationStatus() == .authorized else { return false }
+    let audio = AVAudioSession.sharedInstance()
+    self.locale = locale
+    do {
+      try audio.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetooth])
+      try audio.setActive(true)
+      ownsAudio = true
+      guard audio.isInputAvailable else { reset(); return false }
+      let inputEngine = AVAudioEngine()
+      let input = inputEngine.inputNode
+      let format = input.outputFormat(forBus: 0)
+      guard format.sampleRate > 0, format.channelCount > 0 else { reset(); return false }
+      guard startSegment() else { reset(); return false }
+      let tap = target
+      input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in tap.append(buffer) }
+      engine = inputEngine
+      inputEngine.prepare()
+      try inputEngine.start()
+      observeInterruptions(inputEngine)
+      return true
+    } catch {
+      reset()
+      return false
+    }
+  }
+
+  private func observeInterruptions(_ inputEngine: AVAudioEngine) {
+    let center = NotificationCenter.default
+    for (name, object) in [
+      (UIApplication.didEnterBackgroundNotification, nil),
+      (AVAudioSession.interruptionNotification, nil),
+      (AVAudioSession.routeChangeNotification, nil),
+      (.AVAudioEngineConfigurationChange, inputEngine)
+    ] as [(Notification.Name, AnyObject?)] {
+      observers.append(center.addObserver(forName: name, object: object, queue: .main) { [weak self, weak inputEngine] notice in
+        guard let self, let inputEngine, self.engine === inputEngine else { return }
+        if notice.name == AVAudioSession.interruptionNotification,
+           notice.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt != AVAudioSession.InterruptionType.began.rawValue {
+          return
+        }
+        if notice.name == AVAudioSession.routeChangeNotification,
+           notice.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt != AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue {
+          return
+        }
+        self.fail()
+      })
+    }
+  }
+
+  private func startSegment() -> Bool {
+    guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: locale)),
+          recognizer.isAvailable else { return false }
+    let segment = Segment(recognizer: recognizer)
+    segments.append(segment)
+    segment.task = recognizer.recognitionTask(with: segment.request) { [weak self, weak segment] result, error in
+      DispatchQueue.main.async {
+        guard let self, let segment else { return }
+        self.receive(result, error, segment)
+      }
+    }
+    guard target.attach(segment.request) else { return false }
+    rotating = false
+    timer?.invalidate()
+    if stopReply != nil {
+      segment.request.endAudio()
+    } else {
+      timer = Timer.scheduledTimer(withTimeInterval: 45, repeats: false) { [weak self] _ in
+        self?.rotate()
+      }
+    }
+    return true
+  }
+
+  private func rotate() {
+    guard engine != nil, stopReply == nil, let segment = segments.last, !segment.complete else { return }
+    rotating = true
+    target.beginHandoff()
+    segment.request.endAudio()
+    timer = Timer.scheduledTimer(withTimeInterval: 3, repeats: false) { [weak self] _ in self?.fail() }
+  }
+
+  private func receive(_ result: SFSpeechRecognitionResult?, _ error: Error?, _ segment: Segment) {
+    guard segments.contains(where: { $0 === segment }), !segment.complete else { return }
+    if let result {
+      segment.text = result.bestTranscription.formattedString
+      channel.invokeMethod("words", arguments: transcript)
+    }
+    guard result?.isFinal == true || error != nil else { return }
+    if result?.isFinal == true {
+      consecutiveErrors = 0
+    } else {
+      // A recognizer can report no speech after silence. An error with
+      // words leaves the whole turn as an unsent draft.
+      let failure = error as NSError?
+      let silence = failure?.domain == "kAFAssistantErrorDomain" && failure?.code == 1110
+      consecutiveErrors += 1
+      if !silence || !segment.text.isEmpty || consecutiveErrors > 4 { fail(); return }
+    }
+    segment.complete = true
+    // Release Apple's earlier task before starting the next one.
+    segment.task?.cancel()
+    segment.task = nil
+    if rotating || stopReply == nil {
+      if !startSegment() { fail() }
+    } else {
+      finishIfReady()
+    }
+  }
+
+  private func finishIfReady() {
+    guard let reply = stopReply, segments.allSatisfy(\.complete) else { return }
+    let text = transcript
+    stopReply = nil
+    reset()
+    reply(text)
+  }
+
+  private func fail() {
+    let reply = stopReply
+    stopReply = nil
+    reset()
+    if let reply { reply(FlutterError(code: "incomplete", message: nil, details: nil)) }
+    else { channel.invokeMethod("interrupted", arguments: nil) }
+  }
+
+  private func stopInput() {
+    for observer in observers { NotificationCenter.default.removeObserver(observer) }
+    observers.removeAll()
+    timer?.invalidate()
+    timer = nil
+    if !rotating { target.discard() }
+    if let engine {
+      engine.stop()
+      engine.inputNode.removeTap(onBus: 0)
+      self.engine = nil
+    }
+  }
+
+  private func reset() {
+    rotating = false
+    stopInput()
+    for segment in segments { segment.task?.cancel() }
+    segments.removeAll()
+    consecutiveErrors = 0
+    if ownsAudio {
+      try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+      ownsAudio = false
+    }
+  }
+
+  private var ownsAudio = false
 }

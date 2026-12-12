@@ -224,20 +224,10 @@ void main() {
       await t.pump(const Duration(milliseconds: 100));
     }
     expect(voice.spoken.length, 1, reason: 'spoken once');
-    // Unrelated rebuilds (captions toggle, timer ticks) do not speak it again.
-    await t.tap(find.byKey(const ValueKey('toggle-captions')));
-    await t.pump(const Duration(seconds: 2));
-    await t.tap(find.byKey(const ValueKey('toggle-captions')));
-    await t.pump(const Duration(seconds: 2));
-    expect(voice.spoken.length, 1);
-
-    // A distinctive sentence from the end of the reply is on screen exactly once
-    // (the message bubble); the subtitle is a short sentence, never the whole reply.
+    // The transcript is the only visual copy of the reply.
     final tail = RegExp(r'Tu paso de hoy');
     expect(find.textContaining(tail, findRichText: true).evaluate().length, 1);
-    final caption = t.widget<Text>(find.byKey(const ValueKey('voice-caption'))).data!;
-    expect(caption.length, lessThan(_expected.length ~/ 2));
-    expect(_expected, contains(caption.replaceAll(RegExp(r'\s+'), ' ').split('…').first.trim()));
+    expect(find.byKey(const ValueKey('voice-caption')), findsNothing);
   });
 }
 

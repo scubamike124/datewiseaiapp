@@ -56,13 +56,17 @@ void main() {
 
   test('ios-build.yml: no job-level secrets; signing files removed in an always() step', () {
     final s = File('.github/workflows/ios-build.yml').readAsStringSync();
-    final job = s.substring(s.indexOf('  signed-testflight:'));
+    final access = s.substring(s.indexOf('  internal-testflight-access:'));
+    final job = s.substring(s.indexOf('  signed-testflight:'), s.indexOf('  internal-testflight-access:'));
     final beforeSteps = job.substring(0, job.indexOf('    steps:'));
     expect(beforeSteps, isNot(contains('secrets.')));
+    expect(access.substring(0, access.indexOf('    steps:')), isNot(contains('secrets.')));
+    expect(RegExp(r'secrets\.APP_STORE_CONNECT_API_KEY_P8 \}\}').allMatches(access).length, 1);
+    expect(access, contains('set -o pipefail'));
     // Each secret value is mapped only into the step(s) that use it.
     // The .p8: the cloud-signing export, the API-signing create and cleanup
-    // steps, and the TestFlight upload.
-    expect(RegExp(r'secrets\.APP_STORE_CONNECT_API_KEY_P8 \}\}').allMatches(job).length, 4);
+    // steps, TestFlight build number allocation, and upload.
+    expect(RegExp(r'secrets\.APP_STORE_CONNECT_API_KEY_P8 \}\}').allMatches(job).length, 5);
     expect(RegExp(r'secrets\.IOS_DIST_CERT_P12_BASE64 \}\}').allMatches(job).length, 1);
     final cleanup = job.substring(job.indexOf('- name: Clean up signing material'));
     expect(cleanup, contains('if: always()'));
@@ -98,6 +102,18 @@ void main() {
     final job = s.substring(s.indexOf('  signed-testflight:'));
     final build = job.substring(job.indexOf('- name: flutter build ipa'), job.indexOf('- uses: actions/upload-artifact'));
     const stagingUrl = 'https://datewise-coach-staging.scubamike124.workers.dev';
+
+    test('staging uploads require internal-only export and skip downloadable app artifacts', () {
+      final restrict = job.indexOf('Restrict staging export to internal TestFlight');
+      final upload = job.indexOf('Upload to App Store Connect (TestFlight)');
+      expect(restrict, greaterThanOrEqualTo(0));
+      expect(restrict, lessThan(job.indexOf('- name: flutter build ipa')));
+      expect(job.substring(restrict, upload), contains("inputs.coach_backend == 'staging'"));
+      expect(job.substring(restrict, upload), contains('Add :testFlightInternalTestingOnly bool true'));
+      expect(job.substring(upload), contains('Staging upload requires an internal-only TestFlight export.'));
+      expect(job, contains("!(inputs.coach_backend == 'staging' && inputs.upload_testflight)"));
+      expect(unsigned, contains("!(inputs.signed_build && inputs.upload_testflight && inputs.coach_backend == 'staging')"));
+    });
 
     test('coach_backend is a choice input, production by default (never a free-form URL)', () {
       expect(s, contains("      coach_backend:\n"));
@@ -155,8 +171,10 @@ void main() {
     });
 
     test('concurrency: staging, production and unsigned runs never cancel each other', () {
-      final group = RegExp(r'^  group: (.*)$', multiLine: true).firstMatch(s)![1]!;
-      expect(group, contains(r'${{ github.ref }}'));
+      final group = s.substring(s.indexOf('  group:'), s.indexOf('  cancel-in-progress:'));
+      expect(group, contains('github.ref'));
+      expect(group, contains("inputs.signed_build && inputs.upload_testflight && inputs.coach_backend == 'staging' && 'ios-build-staging-upload'"));
+      expect(s, contains("cancel-in-progress: \${{ !(inputs.signed_build && inputs.upload_testflight && inputs.coach_backend == 'staging') }}"));
       expect(group, contains("inputs.signed_build && 'signed' || 'unsigned'"));
       expect(group, contains("inputs.coach_backend || 'production'"));
       expect(group, contains("inputs.signing || 'manual'"));

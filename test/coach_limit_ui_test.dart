@@ -27,9 +27,10 @@ import 'helpers.dart';
 
 /// Refuses every reply with [code] (HTTP [status]).
 class _RefusingAI implements AIService {
-  _RefusingAI(this.status, this.code);
+  _RefusingAI(this.status, this.code, {this.retryAfter});
   final int status;
   final String code;
+  final int? retryAfter;
 
   @override
   String get providerLabel => 'refusing';
@@ -41,7 +42,7 @@ class _RefusingAI implements AIService {
     UserProfile? profile,
     Coach? coach,
   }) =>
-      Stream.error(CoachUnavailableException('http', statusCode: status, code: code));
+      Stream.error(CoachUnavailableException('http', statusCode: status, code: code, retryAfter: retryAfter));
 }
 
 Future<TestApp> _pumpChat(WidgetTester tester, AIService ai, Map<String, Object> prefs) async {
@@ -81,7 +82,13 @@ void main() {
     ('es', spanishPrefs(), CoachLimitCode.rateLimited, 429,
         'Estás enviando mensajes muy rápido. Espera un momento e inténtalo de nuevo.', true),
     ('en', onboardedPrefs(), CoachLimitCode.serviceBudgetExhausted, 503,
-        'Coaching is busy right now. Please try again later.', true),
+        "Today's coaching allowance is used up. Please try again later.", true),
+    ('es', spanishPrefs(), CoachLimitCode.serviceBudgetExhausted, 503,
+        'Se agotó el cupo de coaching de hoy. Inténtalo más tarde.', true),
+    ('en', onboardedPrefs(), CoachLimitCode.guardUnavailable, 503,
+        "Your coach's service is having a problem right now. We're on it. Please try again in a minute.", true),
+    ('es', spanishPrefs(), CoachLimitCode.guardUnavailable, 503,
+        'El servicio de tu coach tiene un problema en este momento. Ya estamos trabajando en ello. Inténtalo de nuevo en un minuto.', true),
     ('es', spanishPrefs(), CoachLimitCode.subscriptionExpired, 403,
         'Tu suscripción a DateWise Premium no está activa. Renuévala para seguir chateando.', true),
     ('en', onboardedPrefs(), CoachLimitCode.subscriptionRevoked, 403,
@@ -134,6 +141,25 @@ void main() {
       await _send(tester, 'Hi');
       expect(find.byKey(const ValueKey('reply-failed-notice')), findsOneWidget);
       expect(find.byKey(const ValueKey('reply-paywall')), findsNothing);
+    });
+  }
+
+  for (final (lang, prefs, prefix) in [
+    ('en', onboardedPrefs(), "Today's coaching allowance is used up. Your coach will be back at "),
+    ('es', spanishPrefs(), 'Se agotó el cupo de coaching de hoy. Tu coach volverá a las '),
+  ]) {
+    testWidgets('[$lang] a used-up allowance names the local time it refills, saved with the reply', (tester) async {
+      final app = await _pumpChat(
+          tester, _RefusingAI(503, CoachLimitCode.serviceBudgetExhausted, retryAfter: 3 * 3600), prefs);
+      await _send(tester, 'Hi');
+      final notice = _notice(tester);
+      expect(notice, startsWith(prefix));
+      expect(notice, isNot(contains('busy')));
+      expect(RegExp(r'\d{1,2}:\d{2}').hasMatch(notice), isTrue, reason: notice);
+      final saved = app.state.activeThread!.messages.last;
+      expect(saved.failedRetryAt, isNotNull);
+      final restored = ChatMessage.fromJson(jsonDecode(jsonEncode(saved.toJson())) as Map<String, dynamic>);
+      expect(restored.failedRetryAt!.isAtSameMomentAs(saved.failedRetryAt!), isTrue);
     });
   }
 

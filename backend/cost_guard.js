@@ -507,13 +507,15 @@ export class UsageGuard {
     if (s.month !== month) Object.assign(s, { month, monthSpent: 0 });
     s.anonSpent = s.anonSpent || 0;
     s.sbxSpent = s.sbxSpent || 0;
-    const refuse = (retryAt) => ({ ok: false, code: 'SERVICE_BUDGET_EXHAUSTED', retryAfter: (retryAt - now) / 1000 });
-    if (s.spent + neurons > daily) return refuse(nextDay(now));
-    if (anon && s.anonSpent + neurons > anonDaily) return refuse(nextDay(now));
+    // reason says which allowance is used up and resetAt when it refills (UTC),
+    // so the app can say so precisely instead of a generic "busy".
+    const refuse = (retryAt, reason) => ({ ok: false, code: 'SERVICE_BUDGET_EXHAUSTED', reason, resetAt: retryAt, retryAfter: (retryAt - now) / 1000 });
+    if (s.spent + neurons > daily) return refuse(nextDay(now), 'daily');
+    if (anon && s.anonSpent + neurons > anonDaily) return refuse(nextDay(now), 'anon_daily');
     // Sandbox (TestFlight, App Review) has its own slice: it cannot use up the
     // subscribers' budget, and v1 traffic cannot starve App Review.
-    if (sandbox && s.sbxSpent + neurons > sandboxDaily) return refuse(nextDay(now));
-    if (monthly > 0 && s.monthSpent + neurons > monthly) return refuse(nextMonth(now));
+    if (sandbox && s.sbxSpent + neurons > sandboxDaily) return refuse(nextDay(now), 'sandbox_daily');
+    if (monthly > 0 && s.monthSpent + neurons > monthly) return refuse(nextMonth(now), 'monthly');
     s.spent += neurons;
     s.monthSpent += neurons;
     if (anon) s.anonSpent += neurons;
@@ -649,8 +651,8 @@ export async function admit(request, env, cors, { kind, model, inTokens, outToke
   // counts. The existing production log schema is maintained.
   const usage = (fields) => {
     if (env.BOUNDED_STAGING_QA === '1') {
-      const { kind, outcome, scope, phase, reserve, neurons } = fields;
-      logUsage({ kind, outcome, scope, phase, reserve, neurons });
+      const { kind, outcome, scope, phase, reserve, neurons, reason } = fields;
+      logUsage({ kind, outcome, scope, phase, reserve, neurons, reason });
     } else {
       logUsage(fields);
     }
@@ -738,7 +740,7 @@ export async function admit(request, env, cors, { kind, model, inTokens, outToke
 
   const closed = (phase) => {
     usage({ kind, who, outcome: 'GUARD_UNAVAILABLE', phase });
-    return { response: guardError('GUARD_UNAVAILABLE', cors, { retryAfter: 30 }) };
+    return { response: guardError('GUARD_UNAVAILABLE', cors, { retryAfter: 30, reason: 'guard_error' }) };
   };
   // A Durable Object call threw: a verified Production subscriber may get the
   // opt-in bounded allowance (see failOpenAllowed); everyone else is refused.
@@ -800,8 +802,11 @@ export async function admit(request, env, cors, { kind, model, inTokens, outToke
   }
   if (!budget.ok) {
     await releaseSub(true);
-    usage({ kind, who, outcome: 'SERVICE_BUDGET_EXHAUSTED', reserve: reserveNeurons, anon });
-    return { response: guardError('SERVICE_BUDGET_EXHAUSTED', cors, { retryAfter: budget.retryAfter }) };
+    usage({ kind, who, outcome: 'SERVICE_BUDGET_EXHAUSTED', reserve: reserveNeurons, anon, reason: budget.reason });
+    const detail = { retryAfter: budget.retryAfter };
+    if (typeof budget.reason === 'string') detail.reason = budget.reason;
+    if (Number.isSafeInteger(budget.resetAt)) detail.resetAt = budget.resetAt;
+    return { response: guardError('SERVICE_BUDGET_EXHAUSTED', cors, detail) };
   }
 
   const headers = {

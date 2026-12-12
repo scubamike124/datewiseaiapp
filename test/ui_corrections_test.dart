@@ -359,7 +359,7 @@ void main() {
         // No way to send, and the preview is not a conversation.
         expect(find.byKey(const ValueKey('composer')), findsNothing);
         expect(find.byKey(const ValueKey('send')), findsNothing);
-        expect(find.byKey(const ValueKey('hold-to-talk')), findsNothing);
+        expect(find.byKey(const ValueKey('voice-mic')), findsNothing);
         expect(app.state.threadsFor(coach), isEmpty);
         expect(app.state.canChat, isFalse);
         // See Premium is still above the fold, above the preview.

@@ -413,10 +413,23 @@ class AppLocalizationsEs extends AppLocalizations {
   String get send => 'Enviar';
 
   @override
+  String get voiceRecognitionLanguage => 'Idioma del micrófono';
+
+  @override
+  String get voiceLanguageAutomatic => 'Automático';
+
+  @override
+  String get voiceStop => 'Detener';
+
+  @override
   String get stopReply => 'Detener respuesta';
 
   @override
-  String get listening => 'Escuchando…';
+  String get listening => 'Grabando…';
+
+  @override
+  String get voiceRecordingIncomplete =>
+      'No se pudo finalizar la grabación. Revisa tu mensaje e inténtalo de nuevo.';
 
   @override
   String get typeInstead => 'Escribir en lugar de hablar';
@@ -580,6 +593,9 @@ class AppLocalizationsEs extends AppLocalizations {
       'Suscripción mensual al precio indicado por el App Store. El pago se carga a tu Cuenta de Apple al confirmar la compra. La suscripción se renueva automáticamente cada mes a ese precio, salvo que la canceles al menos 24 horas antes de que termine el período actual. Cancela cuando quieras en Configuración › [tu nombre] › Suscripciones.';
 
   @override
+  String get tapToTalk => 'Toca para hablar';
+
+  @override
   String get tapToSend => 'Detener y enviar';
 
   @override
@@ -587,7 +603,8 @@ class AppLocalizationsEs extends AppLocalizations {
       'Toca dos veces para empezar a hablar y vuelve a tocar dos veces para enviar';
 
   @override
-  String get coachPlaybackUnavailable => 'El audio del coach no está disponible en este momento. Puedes leer la respuesta aquí.';
+  String get coachPlaybackUnavailable =>
+      'El audio del coach no está disponible en este momento. Puedes leer la respuesta aquí.';
 
   @override
   String get voiceRecognitionUnavailable =>
@@ -957,6 +974,19 @@ class AppLocalizationsEs extends AppLocalizations {
       'Hay mucha demanda de coaching en este momento. Inténtalo más tarde.';
 
   @override
+  String coachLimitBudgetUsedUpAt(String time) {
+    return 'Se agotó el cupo de coaching de hoy. Tu coach volverá a las $time.';
+  }
+
+  @override
+  String get coachLimitBudgetUsedUp =>
+      'Se agotó el cupo de coaching de hoy. Inténtalo más tarde.';
+
+  @override
+  String get coachLimitServiceProblem =>
+      'El servicio de tu coach tiene un problema en este momento. Ya estamos trabajando en ello. Inténtalo de nuevo en un minuto.';
+
+  @override
   String get coachLimitSubscriptionInactive =>
       'Tu suscripción a DateWise Premium no está activa. Renuévala para seguir chateando.';
 
@@ -1010,7 +1040,7 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get voiceNoSpeech =>
-      'No te escuché. Mantén presionado el botón e inténtalo de nuevo.';
+      'No te escuché. Toca el micrófono e inténtalo de nuevo.';
 
   @override
   String get voiceKeptInComposer =>
@@ -1043,7 +1073,8 @@ class AppLocalizationsEs extends AppLocalizations {
   String get voiceQualityTitle => 'Consigue voces más naturales';
 
   @override
-  String get voiceQualityBody => 'Si tu coach usa una voz del sistema, las voces Premium o Mejoradas son opcionales. Encuéntralas en Configuración › Accesibilidad › Contenido leído › Voces.';
+  String get voiceQualityBody =>
+      'Si tu coach usa una voz del sistema, las voces Premium o Mejoradas son opcionales. Encuéntralas en Configuración › Accesibilidad › Contenido leído › Voces.';
 
   @override
   String get voiceQualityDone => 'Entendido';

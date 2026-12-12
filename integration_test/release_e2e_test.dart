@@ -14,8 +14,7 @@
 //     launched OpenTable, Google Maps and Apple Maps URLs recorded through the
 //     sheet's launch hook (nothing is opened);
 //  3. the voice conversation with each coach (Ava, Ethan, Sofía, Diego): the
-//     reply is read aloud through the real native speech path, and the
-//     avatar's rendered poses (mouth shapes, jaw, blinks) are recorded.
+//     transcript is visible, replies use native audio, and Stop silences playback.
 //
 // Evidence: PNG screenshots and summary.json, written to E2E_OUT_DIR (a host
 // directory; simulator apps can write there) and to the app's own tmp
@@ -28,8 +27,6 @@ import 'dart:ui' as ui;
 
 import 'package:datewise_ai/app.dart';
 import 'package:datewise_ai/avatar/speech_audio.dart';
-import 'package:datewise_ai/avatar/talking_avatar.dart';
-import 'package:datewise_ai/avatar/viseme.dart';
 import 'package:datewise_ai/dev/review_mode.dart';
 import 'package:datewise_ai/l10n/l10n.dart';
 import 'package:datewise_ai/models/chat_message.dart';
@@ -351,90 +348,52 @@ void main() {
   });
 
   for (final id in ['ava', 'ethan', 'sofia', 'diego']) {
-    _scenario('avatar ($id): voice conversation, reply read aloud through the native audio path', (t, r) async {
+    _scenario('voice ($id): bilingual transcript and native playback', (t, r) async {
       final coach = Coaches.byId(id);
       final es = coach.language == CoachLanguage.es;
       final app = await _launch(t, coach: id, language: coach.language);
-      _speech.transcript = es ? 'Hola, ¿qué le contesto?' : 'What should I send?';
-      final problems = <String>[];
-
+      final prompt = es ? 'Hola, ¿qué le contesto?' : 'What should I send?';
+      _speech.transcript = prompt;
       await _tap(t, const ValueKey('voice-mode'));
-      final window = find.byKey(const ValueKey('avatar-window'));
-      await _until(t, () => window.evaluate().isNotEmpty, 'voice stage with the avatar window');
-      final avatar = find.byType(TalkingAvatar);
-      await _until(t, () => avatar.evaluate().isNotEmpty, 'talking avatar');
-      final st = t.state<TalkingAvatarState>(avatar);
-      await _until(t, () => st.frames != null, 'avatar frames decoded', timeout: const Duration(seconds: 20));
-      final rec = _PoseRecorder(st);
-      await _settle(t, const Duration(milliseconds: 1200));
-      await _shot(t, 'avatar-$id-0-idle');
+      final mic = find.byKey(const ValueKey('voice-mic'));
+      expect(mic, findsOneWidget);
+      expect(find.byKey(const ValueKey('voice-stop')), findsOneWidget);
+      expect(find.byKey(const ValueKey('avatar-window')), findsNothing);
 
-      // Hold to talk: the fake recognizer hears the transcript; the reply is
-      // then read aloud by the real voice service.
+      // The recognizer is scripted. AVSpeechSynthesizer and playback are real.
       _audio.reset();
-      final g = await t.startGesture(t.getCenter(find.byKey(const ValueKey('hold-to-talk'))));
       await _settle(t, const Duration(milliseconds: 900));
-      await _shot(t, 'avatar-$id-1-listening');
-      await g.up();
-      await t.pump();
-      await _until(t, () => app.state.isResponding || _voice.speaking.value, 'reply started');
-      await _shot(t, 'avatar-$id-2-thinking');
-      await _until(t, () => _voice.speaking.value, 'coach speaking', timeout: const Duration(seconds: 40));
-      final speakStart = rec.now;
-      var hasAudio = false;
-      var maxHop = 0.0;
-      final shotsAt = [700, 1800, 3000, 4500];
-      var shot = 0;
-      final endBy = DateTime.now().add(const Duration(seconds: 90));
-      while (_voice.speaking.value && DateTime.now().isBefore(endBy)) {
-        if (_voice.lipSync.hasAudio) hasAudio = true;
-        if (shot < shotsAt.length && rec.now - speakStart >= shotsAt[shot]) {
-          await _shot(t, 'avatar-$id-3-speaking-${shot + 1}');
-          shot++;
-        }
-        maxHop = maxHop < _audio.lastHop ? _audio.lastHop : maxHop;
-        await Future<void>.delayed(const Duration(milliseconds: 16));
-        await t.pump();
-      }
-      final speakMs = rec.now - speakStart;
-      if (_voice.speaking.value) problems.add('still speaking after 90 s');
-      await _settle(t, const Duration(milliseconds: 1500));
-      await _shot(t, 'avatar-$id-4-after');
-      final end = rec.last;
-      rec.dispose();
+      final clock = Stopwatch()..start();
+      await t.tap(mic);
+      await _until(t, () => _audio.starts > 0, 'first native audio', timeout: const Duration(seconds: 40));
+      r['firstNativeAudioMs'] = clock.elapsedMilliseconds;
+      await _until(t, () => !app.state.isResponding, 'reply completed');
+      _expectFullReply(t, app, prompt);
+      await _shot(t, 'voice-$id-first-reply');
+      await _until(t, () => !_voice.speaking.value, 'playback completed', timeout: const Duration(seconds: 90));
 
-      final m = rec.metrics(speakStart);
-      final path = _audio.levelValues > 0 && _audio.starts > 0 ? 'native AVSpeechSynthesizer.write' : 'flutter_tts fallback (no native audio)';
+      expect(_audio.starts, greaterThan(0));
+      expect(_audio.levelValues, greaterThan(0), reason: 'native PCM must be audible');
+      expect(_audio.errors, isEmpty);
       r.addAll({
         'voicePicked': _describe(DeviceVoiceService.pickVoiceDistinct(_voices, coach, coach.language)),
-        'nativeSpeakCalls': [..._audio.speakCalls],
         'nativeTimeline': [..._audio.timeline],
-        'chunksPlayedNatively': '${_audio.playedNatively.where((b) => b).length}/${_audio.playedNatively.length}',
-        'audioSecondsPerCall': [for (final s in _audio.audioSeconds) double.parse(s.toStringAsFixed(2))],
-        'audioPath': path,
         'nativeEvents': _audio.counts(),
         'levelValues': _audio.levelValues,
-        'levelHopSeconds': maxHop,
-        'markers': _audio.markers,
         'errors': [..._audio.errors],
-        'lipSyncHasAudio': hasAudio,
-        'speakingMs': speakMs,
-        ...m,
-        'restAfterEnd': {'mouth': end?.mouth, 'jaw': end?.jaw, 'mood': end?.speaking},
       });
-      _log('avatar $id: $r');
 
-      if (_audio.speakCalls.isEmpty) problems.add('the native audio path was never asked to speak');
-      if (_audio.starts == 0) problems.add('no native "start" event (playback never started)');
-      if (_audio.levelValues == 0) problems.add('no native loudness levels (AVSpeechSynthesizer.write produced no buffers)');
-      if (!hasAudio) problems.add('LipSyncDriver.hasAudio never true');
-      final distinct = (m['distinctVisemes'] as List).length;
-      if (distinct < 3) problems.add('only $distinct distinct mouth shapes while speaking');
-      if ((m['closuresBetweenWords'] as int) < 1) problems.add('the mouth never rested or closed between words');
-      final firstBlink = m['firstBlinkMs'] as int?;
-      if (firstBlink == null || firstBlink > 6000) problems.add('no blink within 6 s of the stage (first: $firstBlink ms)');
-      if (end == null || end.mouth != 'rest' || end.jaw > 0.01) problems.add('mouth not at rest after speech: ${end?.mouth} jaw ${end?.jaw}');
-      if (problems.isNotEmpty) fail(problems.join('; '));
+      final followUp = es ? '¿Y ahora qué?' : 'What should I say next?';
+      _speech.transcript = followUp;
+      await t.tap(mic);
+      await _settle(t, const Duration(milliseconds: 300));
+      await t.tap(mic);
+      await _until(t, () => !app.state.isResponding && _voice.speaking.value, 'follow-up playback');
+      _expectFullReply(t, app, followUp);
+      expect(_userCount(app), 2);
+      await _tap(t, const ValueKey('voice-stop'));
+      await _until(t, () => !_voice.speaking.value, 'Stop silenced the follow-up');
+      expect(_userCount(app), 2);
     });
   }
 
@@ -716,85 +675,6 @@ class _TapBackend implements SpeechAudioBackend {
   }
 }
 
-/// One rendered avatar frame: what the painter drew.
-class _Pose {
-  _Pose(this.ms, this.speaking, this.mouth, this.jaw, this.blink);
-  final int ms;
-  final bool speaking;
-  final String mouth; // viseme asset name, or 'rest'
-  final double jaw;
-  final bool blink;
-}
-
-/// Records every pose the avatar's ticker hands to its painter.
-class _PoseRecorder {
-  _PoseRecorder(this._st) {
-    _st.pose.addListener(_on);
-  }
-  final TalkingAvatarState _st;
-  final _clock = Stopwatch()..start();
-  final poses = <_Pose>[];
-  static final _mouths = {for (final v in Viseme.values) if (v.asset != null) v.asset!: v};
-
-  int get now => _clock.elapsedMilliseconds;
-  _Pose? get last => poses.isEmpty ? null : poses.last;
-
-  void _on() {
-    final p = _st.pose.value;
-    String mouth = 'rest';
-    var blink = false;
-    for (final l in p.layers) {
-      if (l.patch.startsWith('blink')) blink = true;
-      // The topmost mouth patch with any opacity is the one seen.
-      if (_mouths.containsKey(l.patch) && l.opacity > 0.5) mouth = l.patch;
-    }
-    poses.add(_Pose(now, _voice.speaking.value, mouth, p.jaw, blink));
-  }
-
-  void dispose() => _st.pose.removeListener(_on);
-
-  Map<String, Object?> metrics(int speakStart) {
-    final speaking = poses.where((p) => p.speaking && p.ms >= speakStart).toList();
-    final distinct = <String>{for (final p in speaking) if (p.mouth != 'rest') p.mouth};
-    bool closed(String m) => m == 'rest' || (_mouths[m]?.closed ?? false);
-    var closures = 0;
-    var sawOpen = false;
-    var changes = 0;
-    String? prev;
-    for (final p in speaking) {
-      if (prev != null && p.mouth != prev) changes++;
-      if (!closed(p.mouth)) {
-        sawOpen = true;
-      } else if (sawOpen && prev != null && !closed(prev)) {
-        closures++;
-      }
-      prev = p.mouth;
-    }
-    final blinks = <int>[];
-    for (var i = 0; i < poses.length; i++) {
-      if (poses[i].blink && (i == 0 || !poses[i - 1].blink)) blinks.add(poses[i].ms);
-    }
-    final jaws = [for (final p in speaking) p.jaw];
-    final timeline = <String>[];
-    for (final p in speaking) {
-      if (timeline.isEmpty || !timeline.last.endsWith(' ${p.mouth}')) timeline.add('${p.ms - speakStart} ${p.mouth}');
-    }
-    return {
-      'framesRecorded': poses.length,
-      'framesWhileSpeaking': speaking.length,
-      'distinctVisemes': distinct.toList()..sort(),
-      'mouthChanges': changes,
-      'closuresBetweenWords': closures,
-      'jawMax': jaws.isEmpty ? 0 : jaws.reduce((a, b) => a > b ? a : b),
-      'framesWithJaw': jaws.where((j) => j > 0.05).length,
-      'blinkCount': blinks.length,
-      'firstBlinkMs': blinks.isEmpty ? null : blinks.first,
-      'blinkTimesMs': blinks,
-      'mouthTimeline': timeline.take(80).toList(),
-    };
-  }
-}
-
 String? _describe(Map<String, String>? v) =>
     v == null ? null : '${v['name']} (${v['locale']}, quality ${v['quality'] ?? '?'}, ${v['identifier'] ?? 'no id'})';
 
@@ -893,8 +773,7 @@ void _save(String name, List<int> bytes) {
   }
 }
 
-/// The whole app (as drawn by Flutter) and, on the voice stage, the avatar
-/// window at 3x.
+/// Screenshot of the whole app as drawn by Flutter.
 Future<void> _shot(WidgetTester t, String name) async {
   for (var attempt = 0; attempt < 3; attempt++) {
     try {
@@ -902,11 +781,6 @@ Future<void> _shot(WidgetTester t, String name) async {
       final root = _rootKey.currentContext?.findRenderObject();
       if (root is! RenderRepaintBoundary) return;
       await _savePng(root, '$name.png', t.view.devicePixelRatio);
-      final win = find.descendant(of: find.byKey(const ValueKey('avatar-window')), matching: find.byType(RepaintBoundary));
-      if (win.evaluate().isNotEmpty) {
-        final ro = t.renderObject(win.first);
-        if (ro is RenderRepaintBoundary) await _savePng(ro, '$name-avatar.png', 3);
-      }
       return;
     } catch (e) {
       if (attempt == 2) _notes.add('screenshot $name failed: $e');

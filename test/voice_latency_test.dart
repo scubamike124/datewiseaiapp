@@ -494,7 +494,7 @@ void main() {
     test('voice notices are shown in the language being recognized', () {
       final es = lookupAppLocalizations(AppLocales.of(CoachLanguage.es));
       final en = lookupAppLocalizations(AppLocales.of(CoachLanguage.en));
-      expect(es.voiceNoSpeech, 'No te escuché. Mantén presionado el botón e inténtalo de nuevo.');
+      expect(es.voiceNoSpeech, 'No te escuché. Toca el micrófono e inténtalo de nuevo.');
       for (final (a, b) in [
         (es.voiceNoSpeech, en.voiceNoSpeech),
         (es.coachPlaybackUnavailable, en.coachPlaybackUnavailable),
@@ -508,12 +508,12 @@ void main() {
       expect(chat, contains('ReplyLanguage.forMic(_state.selectedCoach, _state.activeThread?.messages'));
     });
 
-    test('iOS recognition keeps the 55319 fixes: hyphenated locale, Apple-chosen mode, quick end, final result wait', () {
+    test('iOS continuous dictation preserves locale and Apple recognition availability', () {
       final speech = File('lib/services/speech_service.dart').readAsStringSync();
-      expect(speech, contains("localeId: defaultTargetPlatform == TargetPlatform.iOS ? locale : locale.replaceAll('-', '_')"));
-      expect(speech, contains('onDevice: defaultTargetPlatform != TargetPlatform.iOS'));
-      expect(speech, contains('pauseFor: const Duration(milliseconds: 950)'));
-      expect(speech, contains('_finalResult?.future.timeout(const Duration(milliseconds: 250)'));
+      expect(speech, contains("invokeMethod<bool>('start', locale.replaceAll('_', '-'))"));
+      final swift = File('ios/Runner/AppDelegate.swift').readAsStringSync();
+      expect(swift, contains('SFSpeechRecognizer(locale: Locale(identifier: locale))'));
+      expect(swift, isNot(contains('requiresOnDeviceRecognition = true')));
     });
   });
 }

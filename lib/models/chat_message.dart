@@ -31,6 +31,7 @@ class ChatMessage {
     this.status = MessageStatus.ok,
     this.failedStatus,
     this.failedCode,
+    this.failedRetryAt,
     this.failure,
   });
 
@@ -61,6 +62,10 @@ class ChatMessage {
   /// [failedStatus]; it picks the localized limit notice.
   String? failedCode;
 
+  /// When the backend said the refusal ends (from `Retry-After`), for a
+  /// precise notice such as "back at 4:00 PM". Persisted like [failedCode].
+  DateTime? failedRetryAt;
+
   /// See [ReplyFailure]. Persisted.
   ReplyFailure? failure;
 
@@ -88,6 +93,7 @@ class ChatMessage {
       if (saved != MessageStatus.ok) 'status': saved.name,
       if (saved == MessageStatus.failed && failedStatus != null) 'failedStatus': failedStatus,
       if (saved == MessageStatus.failed && failedCode != null) 'failedCode': failedCode,
+      if (saved == MessageStatus.failed && failedRetryAt != null) 'failedRetryAt': failedRetryAt!.toUtc().toIso8601String(),
       if (saved == MessageStatus.failed && failure != null) 'failure': failure!.name,
     };
   }
@@ -113,6 +119,7 @@ class ChatMessage {
               ),
         failedStatus: json['failedStatus'] is int ? json['failedStatus'] as int : null,
         failedCode: _codeFrom(json['failedCode']),
+        failedRetryAt: json['failedRetryAt'] is String ? DateTime.tryParse(json['failedRetryAt'] as String) : null,
         failure: ReplyFailure.values.where((f) => f.name == json['failure']).firstOrNull,
       ).._legacyPhoto.addEntries(
           json.entries.where((entry) => _legacyPhotoKeys.contains(entry.key)),
