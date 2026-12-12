@@ -17,7 +17,7 @@ Use Apple's Bundle IDs and subscription catalog APIs for explicitly approved cha
 3. Verify the signed payload, app, product, environment, revocation and expiry before invoking a live workflow. Use a bounded probe for the authorized staging endpoint.
 4. Reuse the app's existing signing lane and provisioning profiles. Keep internal TestFlight uploads and App Store submissions separate. New registration, paid CI, credential revocation and public submission each require existing authorization.
 
-DateWise can run the existing Ava verification with a valid `DW_TEST_JWS` or these repository secrets: `APPLE_IAP_KEY_ID`, `APPLE_IAP_ISSUER_ID`, `APPLE_IAP_KEY_P8`, and `APPLE_SANDBOX_TRANSACTION_ID`. The Apple API recovery verifies a current signed Sandbox purchase and passes the result directly to the probe in memory. It checks two conversations, Kokoro rendering and WAV delivery without creating a new purchase or persisting the transaction.
+DateWise can run the existing Ava verification with a valid `DW_TEST_JWS` or these repository secrets: `APPLE_IAP_KEY_ID`, `APPLE_IAP_ISSUER_ID`, `APPLE_IAP_KEY_P8`, and `APPLE_SANDBOX_TRANSACTION_ID`. The Apple API recovery verifies a current signed Sandbox purchase and passes the result directly to the probe in memory. After verifying headroom for both DateWise staging and the shared Cloudflare account, explicitly enable `ava_headroom_verified` to check two conversations, Kokoro rendering and WAV delivery. The default mode verifies the entitlement without inference. Neither mode creates a new purchase or persists the transaction.
 
 ## Smart Remote comparison
 

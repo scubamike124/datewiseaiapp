@@ -39,6 +39,7 @@ try {
   const token = appleToken({ keyId: ASC_KEY_ID, issuer: ASC_ISSUER_ID, privateKey: ASC_KEY_P8 });
   const apps = await list('/v1/apps', token, { 'filter[bundleId]': bundle });
   const app = apps.find((item) => item.attributes?.bundleId === bundle && /^\d+$/.test(item.id));
+  if (app) console.log('::notice title=Apple catalog::App record found for ' + bundle);
   if (!app) throw new Error('No App Store Connect app record matches the requested bundle');
   const groups = await list('/v1/apps/' + app.id + '/subscriptionGroups', token);
   const catalog = new Map();
@@ -48,7 +49,7 @@ try {
   }
   for (const product of products) {
     const state = catalog.get(product);
-    console.log(product + ': ' + (/^[A-Z_]+$/.test(state ?? '') ? state : state ? 'configured' : 'missing'));
+    console.log('::notice title=Apple catalog::' + product + ': ' + (/^[A-Z_]+$/.test(state ?? '') ? state : state ? 'configured' : 'missing'));
     if (!state) process.exitCode = 1;
   }
 } catch (error) {

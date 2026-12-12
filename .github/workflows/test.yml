@@ -15,6 +15,10 @@ on:
         description: Read DateWise app and subscription configuration from Apple
         type: boolean
         default: false
+      ava_headroom_verified:
+        description: Allow Ava inference after verifying DateWise and shared-account headroom
+        type: boolean
+        default: false
       ava_audio_probe:
         description: Run two bounded authenticated Ava conversations and WAV checks
         type: boolean
@@ -77,6 +81,7 @@ jobs:
           APPLE_IAP_ISSUER_ID: ${{ secrets.APPLE_IAP_ISSUER_ID }}
           APPLE_IAP_KEY_P8: ${{ secrets.APPLE_IAP_KEY_P8 }}
           APPLE_SANDBOX_TRANSACTION_ID: ${{ secrets.APPLE_SANDBOX_TRANSACTION_ID }}
+          AVA_HEADROOM_VERIFIED: ${{ inputs.ava_headroom_verified }}
 
   staging-log-probe:
     if: github.event_name == 'workflow_dispatch' && inputs.staging_log_probe

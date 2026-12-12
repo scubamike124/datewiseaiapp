@@ -48,7 +48,8 @@ def run(token):
         deployed = json.load(response)
     limits = deployed.get("limits") or {}
     if (deployed.get("version") != "chat-v7-cost-guard" or limits.get("dailyNeurons") != 1000
-            or limits.get("sandboxNeurons") != 1000 or limits.get("boundedStagingQa") is not True):
+            or limits.get("sandboxNeurons") != 1000 or limits.get("boundedStagingQa") is not True
+            or limits.get("maxInputTokens") != 4000 or limits.get("maxOutputTokens") != 300):
         raise RuntimeError("Staging quota verification failed before any inference")
 
     for number, opener in enumerate((

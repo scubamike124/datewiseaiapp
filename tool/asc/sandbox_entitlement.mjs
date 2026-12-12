@@ -41,7 +41,7 @@ export async function recoverSandbox({
 }
 
 async function runDateWise() {
-  let signed = process.env.DW_TEST_JWS;
+  let signed = process.env.DW_TEST_JWS || undefined;
   const bundleId = 'com.datewise.datewiseAi';
   const productId = 'datewise_premium_monthly';
   if (signed) {
@@ -56,6 +56,10 @@ async function runDateWise() {
     issuer: process.env.APPLE_IAP_ISSUER_ID, privateKey: process.env.APPLE_IAP_KEY_P8,
     transactionId: process.env.APPLE_SANDBOX_TRANSACTION_ID,
   });
+  if (process.env.AVA_HEADROOM_VERIFIED !== 'true') {
+    console.log('::notice title=DateWise Sandbox::A fresh Apple-signed Sandbox transaction was verified. Inference is disabled for this run.');
+    return;
+  }
   const { APPLE_IAP_KEY_ID, APPLE_IAP_ISSUER_ID, APPLE_IAP_KEY_P8, APPLE_SANDBOX_TRANSACTION_ID,
     ...childEnv } = process.env;
   const script = fileURLToPath(new URL('../live/ava_audio_smoke.py', import.meta.url));
