@@ -1702,7 +1702,7 @@ abstract class AppLocalizations {
   /// Premium-voice tip: steps (iOS Settings path).
   ///
   /// In en, this message translates to:
-  /// **'Coaches speak with your iPhone\'s own voices, on your device. For the most natural sound, download one of Apple\'s Premium or Enhanced voices:\n\n1. Open the Settings app › Accessibility › Spoken Content › Voices.\n2. Choose English or Spanish.\n3. Download a voice marked Premium or Enhanced (for example Ava or Zoe, Evan or Nathan, Paulina or Juan).\n\nDateWise uses it automatically the next time a coach speaks. Each coach keeps a distinct voice when several are installed.'**
+  /// **'If your coach uses a system voice, Premium or Enhanced voices are optional. Find them in Settings › Accessibility › Spoken Content › Voices.'**
   String get voiceQualityBody;
 
   /// Premium-voice tip: close button.

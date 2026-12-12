@@ -343,6 +343,12 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
 
+      - name: Test bilingual Kokoro audio before internal upload
+        if: steps.secrets.outputs.ready == 'true' && inputs.kokoro_sandbox_bootstrap && inputs.run_tests
+        run: |
+          flutter pub get
+          flutter test test/kokoro_audio_backend_test.dart test/voice_kokoro_repair_test.dart test/voice_language_test.dart test/qa_sweep_voice_test.dart test/speech_pacing_test.dart
+
       - name: Install certificate and provisioning profile
         if: steps.secrets.outputs.ready == 'true' && inputs.signing != 'cloud' && inputs.signing != 'api'
         env:

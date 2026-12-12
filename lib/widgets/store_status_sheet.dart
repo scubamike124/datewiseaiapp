@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../l10n/l10n.dart';
 import '../services/owner_access.dart';
 import '../services/store_service.dart';
+import '../services/voice_timing.dart';
 import '../theme/app_theme.dart';
 
 /// The hidden "Store status" readout: what StoreKit returned for the product
@@ -44,6 +45,7 @@ class StoreStatusSheet extends StatelessWidget {
         ? [for (final (f, v) in d.entries(words)) (storeStatusLabel(l, f), v)]
         : [(l.storeStatusStore, l.storeStatusNoStoreKit('${store.runtimeType}'))];
     final text = d?.toString() ?? 'Store: ${store.runtimeType} (no StoreKit in this build)';
+    final voiceTiming = VoiceTiming.report;
     return SafeArea(
       child: SingleChildScrollView(
         key: const ValueKey('store-status'),
@@ -74,7 +76,9 @@ class StoreStatusSheet extends StatelessWidget {
               children: [
                 TextButton(
                   key: const ValueKey('store-status-copy'),
-                  onPressed: () => Clipboard.setData(ClipboardData(text: text)),
+                  onPressed: () => Clipboard.setData(ClipboardData(
+                    text: voiceTiming.isEmpty ? text : '$text\n\n$voiceTiming',
+                  )),
                   child: Text(l.storeStatusCopy),
                 ),
                 // Hidden owner-only access (not localized, never shown to customers): see docs/OWNER_ACCESS.md.

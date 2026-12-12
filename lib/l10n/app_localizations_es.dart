@@ -1043,8 +1043,7 @@ class AppLocalizationsEs extends AppLocalizations {
   String get voiceQualityTitle => 'Consigue voces más naturales';
 
   @override
-  String get voiceQualityBody =>
-      'Los coaches hablan con las voces de tu iPhone, en tu dispositivo. Para un sonido más natural, descarga una voz Premium o Mejorada de Apple:\n\n1. Abre la app Configuración › Accesibilidad › Contenido leído › Voces.\n2. Elige Español o Inglés.\n3. Descarga una voz marcada como Premium o Mejorada (por ejemplo Paulina o Juan, Ava o Evan).\n\nDateWise la usa automáticamente la próxima vez que hable tu coach. Cada coach conserva una voz distinta si tienes varias instaladas.';
+  String get voiceQualityBody => 'Si tu coach usa una voz del sistema, las voces Premium o Mejoradas son opcionales. Encuéntralas en Configuración › Accesibilidad › Contenido leído › Voces.';
 
   @override
   String get voiceQualityDone => 'Entendido';
