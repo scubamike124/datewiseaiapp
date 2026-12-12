@@ -1,0 +1,51 @@
+// Read-only incident triage. Never print Cloudflare response bodies or log fields.
+const account = process.env.CLOUDFLARE_ACCOUNT_ID;
+const token = process.env.CLOUDFLARE_API_TOKEN;
+if (!account || !token) throw new Error('Protected Cloudflare credentials unavailable');
+
+const api = 'https://api.cloudflare.com/client/v4/accounts/' + encodeURIComponent(account);
+const script = 'datewise-coach-staging';
+const headers = { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' };
+
+async function cloudflare(path, body) {
+  const response = await fetch(api + path, {
+    headers,
+    ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}),
+    redirect: 'error',
+    signal: AbortSignal.timeout(15000),
+  });
+  const data = await response.json();
+  if (!response.ok || data.success !== true) {
+    const codes = (data.errors ?? []).map(({ code }) => Number(code)).filter(Number.isFinite);
+    console.log('::notice title=Cloudflare diagnostic access::HTTP ' + response.status + ' API codes ' + codes.join(','));
+    return null;
+  }
+  return data.result;
+}
+
+const settings = await cloudflare('/workers/scripts/' + script + '/settings');
+if (settings) {
+  const logs = settings.observability?.logs?.enabled ?? settings.observability?.enabled;
+  console.log('::notice title=Staging telemetry settings::Workers Logs enabled: ' + (logs ?? 'unknown'));
+}
+
+const to = Date.now();
+const base = { key: '$metadata.service', operation: 'eq', type: 'string', value: script };
+for (const code of [
+  'SERVICE_BUDGET_EXHAUSTED', 'SUBSCRIPTION_REQUIRED', 'SUBSCRIPTION_INVALID',
+  'SUBSCRIPTION_EXPIRED', 'GUARD_UNAVAILABLE', 'Workers AI error',
+]) {
+  const result = await cloudflare('/workers/observability/telemetry/query', {
+    queryId: 'datewise-read-only-incident',
+    timeframe: { from: to - 6 * 60 * 60 * 1000, to },
+    view: 'calculations',
+    parameters: {
+      filters: [base, { key: '$metadata.message', operation: 'includes', type: 'string', value: code }],
+      calculations: [{ operator: 'count' }],
+    },
+  });
+  if (!result) break;
+  const count = (result.calculations ?? []).flatMap((item) => item.aggregates ?? [])
+    .reduce((total, item) => total + (Number(item.count) || 0), 0);
+  console.log('::notice title=Staging telemetry::' + code + ' matched events (last 6h): ' + count);
+}
