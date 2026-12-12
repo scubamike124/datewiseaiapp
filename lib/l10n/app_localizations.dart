@@ -1705,6 +1705,42 @@ abstract class AppLocalizations {
   /// **'I didn\'t catch that. Tap the microphone and try again.'**
   String get voiceNoSpeech;
 
+  /// No description provided for @voiceNoSpeechListening.
+  ///
+  /// In en, this message translates to:
+  /// **'I didn\'t catch that. Go ahead, I\'m listening.'**
+  String get voiceNoSpeechListening;
+
+  /// No description provided for @voiceIdleEnd.
+  ///
+  /// In en, this message translates to:
+  /// **'I\'ll be here when you\'re ready.'**
+  String get voiceIdleEnd;
+
+  /// No description provided for @voiceThinking.
+  ///
+  /// In en, this message translates to:
+  /// **'Thinking…'**
+  String get voiceThinking;
+
+  /// No description provided for @voiceSpeakingHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap the microphone to interrupt'**
+  String get voiceSpeakingHint;
+
+  /// No description provided for @voiceEndConversation.
+  ///
+  /// In en, this message translates to:
+  /// **'End conversation'**
+  String get voiceEndConversation;
+
+  /// No description provided for @voicePausedHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap the microphone to keep talking'**
+  String get voicePausedHint;
+
   /// No description provided for @voiceKeptInComposer.
   ///
   /// In en, this message translates to:

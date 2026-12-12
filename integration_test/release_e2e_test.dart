@@ -370,6 +370,11 @@ void main() {
       await _until(t, () => !app.state.isResponding, 'reply completed');
       _expectFullReply(t, app, prompt);
       await _shot(t, 'voice-$id-first-reply');
+      // Hands-free: when the coach finishes, the microphone re-opens by itself and the next words are sent after a
+      // natural pause (no tap per turn).
+      final followUp = es ? '¿Y ahora qué le digo?' : 'What should I say next?';
+      _speech.transcript = followUp;
+      final startsBefore = _speech.starts;
       await _until(t, () => !_voice.speaking.value, 'playback completed', timeout: const Duration(seconds: 90));
 
       expect(_audio.starts, greaterThan(0));
@@ -383,11 +388,8 @@ void main() {
         'errors': [..._audio.errors],
       });
 
-      final followUp = es ? '¿Y ahora qué?' : 'What should I say next?';
-      _speech.transcript = followUp;
-      await t.tap(mic);
-      await _settle(t, const Duration(milliseconds: 300));
-      await t.tap(mic);
+      await _until(t, () => _speech.starts > startsBefore, 'microphone re-opened after the reply');
+      await _until(t, () => _userCount(app) == 2, 'follow-up sent on the pause');
       await _until(t, () => !app.state.isResponding && _voice.speaking.value, 'follow-up playback');
       _expectFullReply(t, app, followUp);
       expect(_userCount(app), 2);
@@ -545,6 +547,7 @@ class _PacedAI implements AIService {
 /// "hears" [transcript] while the talk button is held.
 class _FakeSpeech implements SpeechService {
   String transcript = '';
+  int starts = 0;
   @override
   bool get available => true;
   @override
@@ -565,6 +568,7 @@ class _FakeSpeech implements SpeechService {
     void Function()? onUnsupported,
     void Function(String words)? onEnded,
   }) async {
+    starts++;
     onWords(transcript);
     return SpeechStart.started;
   }

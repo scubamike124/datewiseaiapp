@@ -1043,6 +1043,24 @@ class AppLocalizationsEs extends AppLocalizations {
       'No te escuché. Toca el micrófono e inténtalo de nuevo.';
 
   @override
+  String get voiceNoSpeechListening => 'No te escuché. Adelante, te escucho.';
+
+  @override
+  String get voiceIdleEnd => 'Aquí estaré cuando quieras seguir.';
+
+  @override
+  String get voiceThinking => 'Pensando…';
+
+  @override
+  String get voiceSpeakingHint => 'Toca el micrófono para interrumpir';
+
+  @override
+  String get voiceEndConversation => 'Terminar conversación';
+
+  @override
+  String get voicePausedHint => 'Toca el micrófono para seguir hablando';
+
+  @override
   String get voiceKeptInComposer =>
       'Tu coach todavía está respondiendo. Lo que dijiste está en el cuadro de mensaje.';
 

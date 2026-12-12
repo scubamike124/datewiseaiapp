@@ -1,7 +1,26 @@
 import 'package:intl/intl.dart';
 
 import '../l10n/app_localizations.dart';
+import '../models/chat_message.dart';
 import 'coach_usage.dart';
+
+/// The notice under a reply that was not delivered, exactly as the chat shows
+/// it (and as the coach says it aloud in a voice conversation): stopped,
+/// interrupted, a known backend refusal (see [coachLimitMessage]) or the
+/// busy / offline / server / generic notice.
+String replyFailureNotice(AppLocalizations l,
+        {required MessageStatus status, ReplyFailure? failure, String? code, DateTime? retryAt, DateTime? now}) =>
+    switch (status) {
+      MessageStatus.stopped => l.chatErrorStopped,
+      MessageStatus.interrupted => l.chatErrorInterrupted,
+      _ => coachLimitMessage(l, code, retryAt: retryAt, now: now) ??
+          switch (failure) {
+            ReplyFailure.busy => l.chatErrorBusy,
+            ReplyFailure.offline => l.chatErrorOffline,
+            ReplyFailure.server => l.chatErrorServer,
+            null => l.chatErrorUnavailable,
+          },
+    };
 
 /// The localized chat notice for a coach backend refusal code (see
 /// [CoachLimitCode]), or null when the code is unknown or absent (the chat

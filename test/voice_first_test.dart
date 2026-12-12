@@ -1,0 +1,534 @@
+// Voice first: in a voice conversation the coach says every notice aloud (the
+// built-in device voice; no server, no AI tokens) and the conversation is
+// hands-free: the microphone re-opens after she speaks, the user's turn ends
+// on a natural pause, and listening stops for privacy when the app leaves the
+// foreground. The recognizer is scripted with partial-result timelines; the
+// voice is ScriptedVoice (what the screen asks the voice to say is recorded).
+
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_tts/flutter_tts.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:datewise_ai/app.dart';
+import 'package:datewise_ai/l10n/l10n.dart';
+import 'package:datewise_ai/models/chat_message.dart';
+import 'package:datewise_ai/models/coach.dart';
+import 'package:datewise_ai/models/tier.dart';
+import 'package:datewise_ai/models/user_profile.dart';
+import 'package:datewise_ai/screens/shell.dart';
+import 'package:datewise_ai/services/ai_service.dart';
+import 'package:datewise_ai/services/backend_ai_service.dart';
+import 'package:datewise_ai/services/coach_limit_messages.dart';
+import 'package:datewise_ai/services/coach_usage.dart';
+import 'package:datewise_ai/services/mock_ai_service.dart';
+import 'package:datewise_ai/services/speech_service.dart';
+import 'package:datewise_ai/services/storage_service.dart';
+import 'package:datewise_ai/services/store_service.dart';
+import 'package:datewise_ai/services/voice_service.dart';
+import 'package:datewise_ai/services/voice_turns.dart';
+import 'package:datewise_ai/state/app_state.dart';
+
+import 'fake_voice.dart';
+import 'helpers.dart';
+
+final _en = lookupAppLocalizations(const Locale('en'));
+final _es = lookupAppLocalizations(const Locale('es'));
+
+/// A recognizer that plays one scripted timeline of partial results per
+/// listening session (time since the session started, transcript so far).
+class _Mic implements SpeechService {
+  _Mic([List<List<(Duration, String)>> sessions = const []]) : _sessions = [...sessions];
+  final List<List<(Duration, String)>> _sessions;
+  int starts = 0, stops = 0, cancels = 0;
+  bool active = false;
+  String _words = '';
+  final _timers = <Timer>[];
+
+  @override
+  bool get available => true;
+  @override
+  bool get permissionDenied => false;
+  @override
+  bool get canOpenSettings => false;
+  @override
+  Future<void> openSettings() async {}
+  @override
+  Future<bool> ensureReady() async => true;
+  @override
+  Future<void> recheckPermission() async {}
+
+  @override
+  Future<SpeechStart> start({
+    required String localeId,
+    List<String> fallbackLocales = const [],
+    required void Function(String words) onWords,
+    void Function()? onUnsupported,
+    void Function(String words)? onEnded,
+  }) async {
+    final timeline = starts < _sessions.length ? _sessions[starts] : const <(Duration, String)>[];
+    starts++;
+    active = true;
+    _words = '';
+    for (final (at, words) in timeline) {
+      _timers.add(Timer(at, () {
+        if (!active) return;
+        _words = words;
+        onWords(words);
+      }));
+    }
+    return SpeechStart.started;
+  }
+
+  void _end() {
+    active = false;
+    for (final t in _timers) {
+      t.cancel();
+    }
+    _timers.clear();
+  }
+
+  @override
+  Future<String> stop() async {
+    stops++;
+    _end();
+    final w = _words;
+    _words = '';
+    return w;
+  }
+
+  @override
+  Future<void> cancel() async {
+    cancels++;
+    _end();
+    _words = '';
+  }
+}
+
+/// Refuses every reply like the coach backend does.
+class _FailingAI implements AIService {
+  _FailingAI(this.error);
+  final CoachUnavailableException error;
+  int requests = 0;
+  @override
+  String get providerLabel => 'failing';
+  @override
+  Stream<String> streamReply(
+      {required List<ChatMessage> history, required SubscriptionTier tier, UserProfile? profile, Coach? coach}) {
+    requests++;
+    return Stream.error(error);
+  }
+}
+
+Future<TestApp> _pump(WidgetTester t,
+    {required SpeechService speech, required VoiceService voice, AIService? ai, Map<String, Object>? prefs}) async {
+  setSurface(t, const Size(390, 844), 1);
+  SharedPreferences.setMockInitialValues(prefs ?? onboardedPrefs());
+  final storage = await StorageService.create();
+  final store = FakeStoreService(entitled: true);
+  final app = TestApp(AppState(storage: storage, ai: ai ?? MockAIService(), store: store), store, storage);
+  await t.pumpWidget(wrap(app, const DateWiseApp(initialTab: AppTab.chat), speech: speech, voice: voice));
+  await t.pump();
+  return app;
+}
+
+/// Opens the voice conversation (it starts listening at once).
+Future<void> _talk(WidgetTester t) async {
+  await t.tap(find.byKey(const ValueKey('voice-mode')));
+  await t.pump();
+}
+
+Future<void> _advance(WidgetTester t, Duration d) async {
+  const step = Duration(milliseconds: 50);
+  for (var e = Duration.zero; e < d; e += step) {
+    await t.pump(step);
+  }
+}
+
+List<String> _users(TestApp app) =>
+    [for (final m in app.state.activeThread?.messages ?? const <ChatMessage>[]) if (m.isUser) m.text];
+
+const _ms = Duration(milliseconds: 1);
+
+void main() {
+  tearDown(() => CoachUsage.state.value = null);
+
+  group('end of turn (adaptive)', () {
+    test('a complete-sounding phrase ends after the short pause', () {
+      expect(VoiceTurns.endOfTurnPause('Where should we go for dinner'), VoiceTurns.completePause);
+      expect(VoiceTurns.endOfTurnPause('I think so.'), VoiceTurns.completePause);
+      expect(VoiceTurns.endOfTurnPause('¿Qué le contesto a Ana?'), VoiceTurns.completePause);
+    });
+
+    test('a phrase that stops mid-sentence waits longer', () {
+      for (final w in [
+        'I was thinking about asking her and',
+        'I want to say something but',
+        'So, um',
+        'It went well, so',
+        'Quiero invitarla pero',
+        'No sé porque',
+        'Okay,',
+        'Hi', // very short
+        'Well yeah',
+      ]) {
+        expect(VoiceTurns.endOfTurnPause(w), VoiceTurns.midSentencePause, reason: w);
+      }
+      expect(VoiceTurns.midSentencePause, greaterThan(VoiceTurns.completePause));
+      expect(VoiceTurns.completePause, const Duration(milliseconds: 1500));
+      expect(VoiceTurns.midSentencePause.inMilliseconds, inInclusiveRange(2500, 3000));
+      expect(VoiceTurns.idleTimeout.inSeconds, inInclusiveRange(20, 30));
+    });
+
+    test('a used-up allowance ends the conversation; a passing failure does not', () {
+      for (final code in [
+        CoachLimitCode.dailyLimit,
+        CoachLimitCode.monthlyLimit,
+        CoachLimitCode.serviceBudgetExhausted,
+        CoachLimitCode.subscriptionExpired,
+        CoachLimitCode.subscriptionRevoked,
+        CoachLimitCode.appUpdateRequired,
+      ]) {
+        expect(VoiceTurns.failureEndsConversation(code), isTrue, reason: code);
+      }
+      for (final code in [null, CoachLimitCode.rateLimited, CoachLimitCode.guardUnavailable]) {
+        expect(VoiceTurns.failureEndsConversation(code), isFalse, reason: code);
+      }
+    });
+  });
+
+  testWidgets('a thinking pause mid-sentence is not cut off; the turn ends 1.5 s after a complete phrase', (t) async {
+    final mic = _Mic([
+      [
+        (_ms * 100, 'So I was thinking about'),
+        // 2.2 s of thinking: longer than the 1.5 s pause, shorter than the mid-sentence one.
+        (_ms * 2300, 'So I was thinking about asking her out for coffee'),
+      ],
+    ]);
+    final voice = ScriptedVoice();
+    final app = await _pump(t, speech: mic, voice: voice);
+    await _talk(t);
+    expect(mic.starts, 1);
+
+    await _advance(t, const Duration(milliseconds: 2250));
+    expect(mic.stops, 0, reason: 'still listening while the user thinks');
+    expect(_users(app), isEmpty);
+
+    await _advance(t, const Duration(milliseconds: 1400)); // 3.65 s: 1.35 s after the last words
+    expect(mic.stops, 0);
+    await _advance(t, const Duration(milliseconds: 300)); // past 2.3 + 1.5 s
+    expect(mic.stops, 1, reason: 'the turn ended on the natural pause');
+    expect(_users(app), ['So I was thinking about asking her out for coffee'], reason: 'sent at once');
+    await settleReply(t, app.state);
+  });
+
+  testWidgets('turn-taking: listening, thinking, speaking, listening again (hands-free)', (t) async {
+    final mic = _Mic([
+      [(Duration.zero, 'How do I start a conversation with her')],
+      const [],
+    ]);
+    final voice = ScriptedVoice();
+    final app = await _pump(t, speech: mic, voice: voice);
+    await _talk(t);
+    expect(find.text(_en.listening), findsOneWidget);
+
+    await _advance(t, const Duration(milliseconds: 1600));
+    expect(app.state.isResponding, isTrue);
+    expect(find.text(_en.voiceThinking), findsOneWidget, reason: 'a short thinking cue');
+
+    await settleReply(t, app.state);
+    expect(voice.spoken, hasLength(1), reason: 'the reply is read aloud');
+    expect(voice.speaking.value, isTrue);
+    expect(find.text(_en.voiceSpeakingHint), findsOneWidget);
+    expect(mic.starts, 1, reason: 'never listening while the coach speaks');
+
+    voice.finish();
+    await t.pump();
+    await t.pump();
+    expect(mic.starts, 2, reason: 'the microphone re-opened by itself');
+    expect(find.text(_en.listening), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('voice-stop')));
+    await t.pump();
+  });
+
+  testWidgets('tapping the microphone while the coach speaks interrupts her and listens', (t) async {
+    final mic = _Mic([
+      [(Duration.zero, 'What should I wear tonight')],
+      const [],
+    ]);
+    final voice = ScriptedVoice();
+    final app = await _pump(t, speech: mic, voice: voice);
+    await _talk(t);
+    await _advance(t, const Duration(milliseconds: 1600));
+    await settleReply(t, app.state);
+    expect(voice.speaking.value, isTrue);
+
+    await t.tap(find.byKey(const ValueKey('voice-mic')));
+    await t.pump();
+    await t.pump();
+    expect(voice.speaking.value, isFalse, reason: 'she stopped');
+    expect(mic.starts, 2, reason: 'and the user has the floor');
+    await _advance(t, const Duration(seconds: 2));
+    expect(mic.starts, 2, reason: 'an interrupted speech does not open a second session');
+    await t.tap(find.byKey(const ValueKey('voice-stop')));
+    await t.pump();
+  });
+
+  for (final (lang, prefs, said, l) in [
+    ('en', onboardedPrefs(), 'What should I text her tonight', _en),
+    ('es', spanishPrefs(), 'Qué le escribo esta noche a Ana', _es),
+  ]) {
+    testWidgets('the used-up allowance notice with its reset time is spoken, exactly as shown ($lang)', (t) async {
+      final mic = _Mic([
+        [(Duration.zero, said)],
+      ]);
+      final voice = ScriptedVoice();
+      final ai = _FailingAI(CoachUnavailableException('http',
+          statusCode: 429, code: CoachLimitCode.serviceBudgetExhausted, retryAfter: 3 * 3600));
+      final app = await _pump(t, speech: mic, voice: voice, ai: ai, prefs: prefs);
+      await _talk(t);
+      await _advance(t, const Duration(milliseconds: 1700));
+      await t.pump();
+
+      expect(ai.requests, 1);
+      final reply = app.state.activeThread!.messages.last;
+      expect(reply.status, MessageStatus.failed);
+      final shown = t.widget<Text>(find.byKey(const ValueKey('reply-failed-notice'))).data!;
+      final expected = replyFailureNotice(l,
+          status: MessageStatus.failed, code: reply.failedCode, retryAt: reply.failedRetryAt);
+      expect(shown, expected);
+      expect(expected, isNot(l.coachLimitBudgetUsedUp), reason: 'names the time it is back');
+      expect(voice.spoken, [expected], reason: 'Ava says the notice aloud');
+
+      // The allowance is used up: the conversation ends gracefully instead of listening again.
+      voice.finish();
+      await _advance(t, const Duration(seconds: 3));
+      expect(mic.starts, 1);
+      expect(ai.requests, 1);
+    });
+  }
+
+  testWidgets('a network error is spoken, then the microphone re-opens', (t) async {
+    final mic = _Mic([
+      [(Duration.zero, 'Can you help me plan a date')],
+      const [],
+    ]);
+    final voice = ScriptedVoice();
+    final ai = _FailingAI(const CoachUnavailableException('network'));
+    await _pump(t, speech: mic, voice: voice, ai: ai);
+    await _talk(t);
+    await _advance(t, const Duration(milliseconds: 1700));
+    await t.pump();
+    expect(voice.spoken, [_en.chatErrorOffline]);
+    expect(mic.starts, 1);
+    voice.finish();
+    await t.pump();
+    await t.pump();
+    expect(mic.starts, 2);
+    await t.tap(find.byKey(const ValueKey('voice-stop')));
+    await t.pump();
+  });
+
+  testWidgets('guard and server errors are spoken in Spanish with a Spanish coach', (t) async {
+    final mic = _Mic([
+      [(Duration.zero, 'Hola, necesito un consejo')],
+      const [],
+    ]);
+    final voice = ScriptedVoice();
+    final ai = _FailingAI(const CoachUnavailableException('http', statusCode: 503, code: CoachLimitCode.guardUnavailable));
+    await _pump(t, speech: mic, voice: voice, ai: ai, prefs: spanishPrefs());
+    await _talk(t);
+    await _advance(t, const Duration(milliseconds: 1700));
+    await t.pump();
+    expect(voice.spoken, [_es.coachLimitServiceProblem]);
+    await t.tap(find.byKey(const ValueKey('voice-stop')));
+    await t.pump();
+  });
+
+  testWidgets('"I didn\'t catch that" is spoken and the microphone re-opens', (t) async {
+    final mic = _Mic([const [], const []]);
+    final voice = ScriptedVoice();
+    await _pump(t, speech: mic, voice: voice);
+    await _talk(t);
+    await t.tap(find.byKey(const ValueKey('voice-mic'))); // ends the turn with nothing heard
+    await t.pump();
+    await t.pump();
+    expect(voice.spoken, [_en.voiceNoSpeechListening]);
+    expect(find.text(_en.voiceNoSpeechListening), findsOneWidget, reason: 'shown as well');
+    voice.finish();
+    await t.pump();
+    await t.pump();
+    expect(mic.starts, 2);
+    await t.tap(find.byKey(const ValueKey('voice-stop')));
+    await t.pump();
+  });
+
+  testWidgets('silence ends listening after the idle timeout, with a spoken goodbye', (t) async {
+    final mic = _Mic([const []]);
+    final voice = ScriptedVoice();
+    await _pump(t, speech: mic, voice: voice);
+    await _talk(t);
+    await _advance(t, VoiceTurns.idleTimeout - const Duration(seconds: 1));
+    expect(find.text(_en.listening), findsOneWidget);
+    expect(voice.spoken, isEmpty);
+
+    await _advance(t, const Duration(seconds: 2));
+    expect(mic.cancels, greaterThanOrEqualTo(1), reason: 'the microphone is released');
+    expect(find.text(_en.listening), findsNothing);
+    expect(voice.spoken, [_en.voiceIdleEnd]);
+    voice.finish();
+    await _advance(t, const Duration(seconds: 2));
+    expect(mic.starts, 1, reason: 'listening does not resume by itself');
+  });
+
+  for (final states in [
+    [AppLifecycleState.inactive],
+    [AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused],
+  ]) {
+    testWidgets('leaving the foreground (${states.last.name}) stops listening at once and never resumes by itself',
+        (t) async {
+      final mic = _Mic([
+        [(Duration.zero, 'I want to tell you about my date')],
+      ]);
+      final voice = ScriptedVoice();
+      final app = await _pump(t, speech: mic, voice: voice);
+      await _talk(t);
+      await t.pump(const Duration(milliseconds: 500));
+      expect(mic.active, isTrue);
+
+      for (final s in states) {
+        t.binding.handleAppLifecycleStateChanged(s);
+      }
+      await t.pump();
+      expect(mic.active, isFalse, reason: 'recognizer canceled: microphone and audio session released');
+      expect(mic.cancels, greaterThanOrEqualTo(1));
+      expect(mic.stops, 0, reason: 'nothing is kept or sent');
+      expect(find.text(_en.listening), findsNothing);
+
+      for (final s in states.reversed.skip(1)) {
+        t.binding.handleAppLifecycleStateChanged(s);
+      }
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await _advance(t, const Duration(seconds: 5));
+      expect(mic.starts, 1, reason: 'the user resumes by tapping the microphone');
+      expect(_users(app), isEmpty);
+    });
+  }
+
+  testWidgets('leaving the foreground while the coach speaks silences her', (t) async {
+    final mic = _Mic([
+      [(Duration.zero, 'Give me an opening line')],
+      const [],
+    ]);
+    final voice = ScriptedVoice();
+    final app = await _pump(t, speech: mic, voice: voice);
+    await _talk(t);
+    await _advance(t, const Duration(milliseconds: 1600));
+    await settleReply(t, app.state);
+    expect(voice.speaking.value, isTrue);
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await t.pump();
+    expect(voice.speaking.value, isFalse);
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await _advance(t, const Duration(seconds: 3));
+    expect(mic.starts, 1);
+  });
+
+  group('device voice (flutter_tts channel)', () {
+    const channel = MethodChannel('flutter_tts');
+    late List<MethodCall> calls;
+
+    setUp(() {
+      calls = [];
+      DeviceVoiceService.useAudioPath = false;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call);
+        return 1;
+      });
+    });
+    tearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, null);
+      DeviceVoiceService.pauseFor = (d) => Future<void>.delayed(d);
+    });
+
+    Future<void> native(String method) async {
+      const codec = StandardMethodCodec();
+      await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .handlePlatformMessage('flutter_tts', codec.encodeMethodCall(MethodCall(method)), (_) {});
+    }
+
+    final voices = [
+      {'name': 'Ava', 'locale': 'en-US', 'gender': 'female', 'quality': 'enhanced', 'identifier': 'com.apple.voice.enhanced.en-US.Ava'},
+      {'name': 'Paulina', 'locale': 'es-MX', 'gender': 'female', 'quality': 'enhanced', 'identifier': 'com.apple.voice.enhanced.es-MX.Paulina'},
+    ];
+
+    String argText(MethodCall c) {
+      final a = c.arguments;
+      return '${a is List ? a.first : a}';
+    }
+
+    List<String> spokenTexts() => [for (final c in calls) if (c.method == 'speak') argText(c)];
+
+    /// Plays every chunk the service hands to the synthesizer: didStart, then didFinish.
+    Future<void> playAll(Future<bool> done) async {
+      var finished = false;
+      unawaited(done.then((_) => finished = true));
+      var handled = 0;
+      for (var i = 0; i < 200 && !finished; i++) {
+        final n = spokenTexts().length;
+        if (n > handled) {
+          handled = n;
+          await native('speak.onStart');
+          await native('speak.onComplete');
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+    }
+
+    test('a limit notice is spoken by the built-in voice; whenDone follows didStart / didFinish', () async {
+      DeviceVoiceService.pauseFor = (_) async {};
+      final s = DeviceVoiceService.forTesting(FlutterTts(), voices);
+      const notice = "Today's coaching allowance is used up. Your coach will be back at 4:00 PM.";
+      await s.speak(notice, Coaches.ava);
+      final done = s.whenDone();
+      expect(spokenTexts(), hasLength(1));
+      expect(spokenTexts().single, contains('coaching allowance is used up'));
+      var finished = false;
+      unawaited(done.then((_) => finished = true));
+      await native('speak.onStart');
+      expect(s.speaking.value, isTrue, reason: 'didStart');
+      await Future<void>.delayed(Duration.zero);
+      expect(finished, isFalse, reason: 'not done before didFinish');
+      await native('speak.onComplete');
+      // A second sentence, if the notice was split, is spoken the same way.
+      await playAll(done);
+      expect(await done, isTrue);
+      expect(s.speaking.value, isFalse);
+      expect(spokenTexts().join(' '), allOf(contains('back at'), contains('4')));
+    });
+
+    test('Spanish text uses a Spanish voice', () async {
+      final s = DeviceVoiceService.forTesting(FlutterTts(), voices);
+      await s.speak('Se agotó el límite de coaching de hoy. Tu coach volverá a las 4:00 p.m.', Coaches.ava);
+      final voice = calls.lastWhere((c) => c.method == 'setVoice').arguments as Map;
+      expect(voice['locale'], 'es-MX');
+    });
+
+    test('a stopped notice reports false (the microphone does not re-open)', () async {
+      final s = DeviceVoiceService.forTesting(FlutterTts(), voices);
+      await s.speak('I didn\'t catch that.', Coaches.ava);
+      final done = s.whenDone();
+      await native('speak.onStart');
+      await s.stop();
+      expect(await done, isFalse);
+    });
+
+    test('nothing to speak reports true at once', () async {
+      final s = DeviceVoiceService.forTesting(FlutterTts(), voices);
+      expect(await s.whenDone(), isTrue);
+    });
+  });
+}

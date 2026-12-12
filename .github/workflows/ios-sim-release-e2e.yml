@@ -24,6 +24,10 @@ on:
         description: Rerun only Maestro, without repeating the voice and avatar suite
         type: boolean
         default: false
+      voice_first:
+        description: Also run the voice-first suite (built-in voice speaks limit/error notices, hands-free turns, latency)
+        type: boolean
+        default: true
   push:
     branches:
       - claude/ios-sim-e2e
@@ -85,8 +89,10 @@ jobs:
           xcrun simctl boot "$UDID" || true
           xcrun simctl bootstatus "$UDID" -b
 
-      - name: flutter test integration_test/release_e2e_test.dart
+      - name: flutter test integration_test/release_e2e_test.dart (+ voice_first_e2e_test.dart)
         if: ${{ !inputs.maestro_only }}
+        env:
+          VOICE_FIRST: ${{ inputs.voice_first != false }}
         run: |
           set -o pipefail
           OUT="$PWD/build/release-e2e"
@@ -103,10 +109,12 @@ jobs:
           # flutter test sometimes never attaches to the app it launched (the app's VM service is up, the tool waits
           # forever; seen in run 45727766889). Each attempt is watched: no test output within 5 minutes of the Xcode
           # build finishing ends it, and it is tried once more (the second build is incremental).
+          TESTS=(integration_test/release_e2e_test.dart)
+          if [ "$VOICE_FIRST" = "true" ]; then TESTS+=(integration_test/voice_first_e2e_test.dart); fi
           for attempt in 1 2; do
             LOG="$OUT/flutter-test-$attempt.log"
             : > "$LOG"
-            flutter test integration_test/release_e2e_test.dart -d "$UDID" -r expanded \
+            flutter test "${TESTS[@]}" -d "$UDID" -r expanded \
               --dart-define=DW_AVATAR_AUDIO_PATH=true \
               --dart-define=DW_MOCK_AI=true \
               --dart-define=DW_FAKE_STORE=true \
@@ -165,6 +173,15 @@ jobs:
             else
               echo '```'
               grep -E '\[release-e2e\]|All tests passed|Some tests failed|EXCEPTION' build/release-e2e/flutter-test.log | head -100 || echo "(no test output)"
+              echo '```'
+            fi
+            V=build/release-e2e/voice-first-summary.json
+            [ -f "$V" ] || V=build/release-e2e/app-tmp/voice-first-summary.json
+            if [ -f "$V" ]; then
+              echo ""
+              echo "## Voice first (built-in voice, hands-free)"
+              echo '```json'
+              head -c 30000 "$V"
               echo '```'
             fi
           } >> "$GITHUB_STEP_SUMMARY"

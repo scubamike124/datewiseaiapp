@@ -1020,6 +1020,24 @@ class AppLocalizationsEn extends AppLocalizations {
       'I didn\'t catch that. Tap the microphone and try again.';
 
   @override
+  String get voiceNoSpeechListening => 'I didn\'t catch that. Go ahead, I\'m listening.';
+
+  @override
+  String get voiceIdleEnd => 'I\'ll be here when you\'re ready.';
+
+  @override
+  String get voiceThinking => 'Thinking…';
+
+  @override
+  String get voiceSpeakingHint => 'Tap the microphone to interrupt';
+
+  @override
+  String get voiceEndConversation => 'End conversation';
+
+  @override
+  String get voicePausedHint => 'Tap the microphone to keep talking';
+
+  @override
   String get voiceKeptInComposer =>
       'Your coach is still replying. What you said is in the message box.';
 

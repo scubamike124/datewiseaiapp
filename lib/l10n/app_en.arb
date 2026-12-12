@@ -716,6 +716,12 @@
   },
   "openSettings": "Open Settings",
   "voiceNoSpeech": "I didn't catch that. Tap the microphone and try again.",
+  "voiceNoSpeechListening": "I didn't catch that. Go ahead, I'm listening.",
+  "voiceIdleEnd": "I'll be here when you're ready.",
+  "voiceThinking": "Thinking…",
+  "voiceSpeakingHint": "Tap the microphone to interrupt",
+  "voiceEndConversation": "End conversation",
+  "voicePausedHint": "Tap the microphone to keep talking",
   "voiceKeptInComposer": "Your coach is still replying. What you said is in the message box.",
   "avatarAnimated": "{name}, animated AI coach",
   "@avatarAnimated": {

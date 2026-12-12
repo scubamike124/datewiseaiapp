@@ -34,6 +34,11 @@ abstract class VoiceService {
   /// wait for a cold start. Never speaks.
   void warmUp();
 
+  /// Completes when what is being spoken now ends: true when it was spoken to the end (or there was nothing to
+  /// speak), false when it was stopped or replaced. Call right after [speak] or [speakStreaming]. The hands-free
+  /// conversation re-opens the microphone only after a true, so the coach never hears herself.
+  Future<bool> whenDone();
+
   Future<void> stop();
 }
 
@@ -51,6 +56,8 @@ class NoVoiceService implements VoiceService {
   Future<void> speakStreaming(String text, Coach coach, {required bool done, required Object key}) async {}
   @override
   void warmUp() {}
+  @override
+  Future<bool> whenDone() async => true;
   @override
   Future<void> stop() async {}
 }
@@ -691,33 +698,49 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
     reply.add(done: done);
   }
 
+  @override
+  Future<bool> whenDone() => _reply?.finished ?? Future<bool>.value(true);
+
   Future<void> _startReply(_ReplySpeech reply) async {
+    var continued = false;
+    try {
+      continued = await _beginReply(reply);
+    } finally {
+      // Ended before its sentence loop started (nothing to speak, stopped, or an engine error).
+      if (!continued) reply.end(reply.gen == _generation);
+    }
+  }
+
+  /// Starts [reply]'s first chunk; true once the rest is handed to [_continueChunks], which ends the reply.
+  Future<bool> _beginReply(_ReplySpeech reply) async {
     final gen = reply.gen;
     final chunks = reply.chunks;
     _releaseChunk();
     await _stopEngines();
     resetKokoroPrefetch();
-    if (chunks.isEmpty || gen != _generation) return;
+    if (chunks.isEmpty || gen != _generation) return false;
     final coach = reply.coach;
     if (!_audioPathOn || _audio is KokoroSpeechAudioBackend) await _prepareAudioSession();
-    if (gen != _generation) return;
+    if (gen != _generation) return false;
     final replyLanguage = ReplyLanguage.detect(SpeechText.stripMarkup(reply.source), fallback: coach.language);
     final language = ReplyLanguage.detect(chunks.first.text, fallback: replyLanguage);
     final voice = _audioPathOn && _audio is KokoroSpeechAudioBackend
         ? null
         : await _selectVoice(coach, language, gen);
-    if (gen != _generation) return;
+    if (gen != _generation) return false;
     final profile = CoachVoiceProfile.of(coach);
     if (!_audioPathOn || _audio is! KokoroSpeechAudioBackend) {
       await _tts.setPitch(profile.pitch);
       await _tts.setSpeechRate(profile.rate);
     }
-    if (gen != _generation) return;
+    if (gen != _generation) return false;
     final started = _speakChunk(gen, reply, 0, voice, language, profile, coach);
     // Taken before awaiting: a short chunk can end before its start has been reported.
     final firstDone = _chunkDone;
     await started;
-    unawaited(_continueChunks(gen, reply, coach, profile, voice, language, firstDone));
+    unawaited(_continueChunks(gen, reply, coach, profile, voice, language, firstDone)
+        .whenComplete(() => reply.end(gen == _generation)));
+    return true;
   }
 
   Future<void> _continueChunks(int gen, _ReplySpeech reply, Coach coach, CoachVoiceProfile profile,
@@ -968,5 +991,16 @@ class _ReplySpeech {
   void cancel() {
     canceled = true;
     add(done: false);
+    end(false);
+  }
+
+  final _finished = Completer<bool>();
+
+  /// See [VoiceService.whenDone].
+  Future<bool> get finished => _finished.future;
+
+  /// The reply is over: [spokenToTheEnd] false when it was stopped or replaced.
+  void end(bool spokenToTheEnd) {
+    if (!_finished.isCompleted) _finished.complete(spokenToTheEnd && !canceled);
   }
 }
