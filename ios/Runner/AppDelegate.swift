@@ -375,17 +375,59 @@ private final class ContinuousDictationChannel {
   private final class TapTarget {
     private let lock = NSLock()
     private var request: SFSpeechAudioBufferRecognitionRequest?
+    private var holding = false
+    private var overflowed = false
+    private var pending: [AVAudioPCMBuffer] = []
 
-    func assign(_ next: SFSpeechAudioBufferRecognitionRequest?) {
+    func beginHandoff() {
       lock.lock()
+      request = nil
+      holding = true
+      lock.unlock()
+    }
+
+    func attach(_ next: SFSpeechAudioBufferRecognitionRequest) -> Bool {
+      lock.lock()
+      defer { lock.unlock() }
+      guard !overflowed else { return false }
+      for buffer in pending { next.append(buffer) }
+      pending.removeAll(keepingCapacity: true)
+      holding = false
       request = next
+      return true
+    }
+
+    func discard() {
+      lock.lock()
+      request = nil
+      holding = false
+      overflowed = false
+      pending.removeAll(keepingCapacity: false)
       lock.unlock()
     }
 
     func append(_ buffer: AVAudioPCMBuffer) {
       lock.lock()
-      request?.append(buffer)
-      lock.unlock()
+      defer { lock.unlock() }
+      if let request {
+        request.append(buffer)
+      } else if holding {
+        guard pending.count < 160, let copy = AVAudioPCMBuffer(
+          pcmFormat: buffer.format, frameCapacity: buffer.frameLength
+        ) else {
+          overflowed = true
+          return
+        }
+        copy.frameLength = buffer.frameLength
+        let source = UnsafeMutableAudioBufferListPointer(buffer.mutableAudioBufferList)
+        let destination = UnsafeMutableAudioBufferListPointer(copy.mutableAudioBufferList)
+        for (input, output) in zip(source, destination) {
+          if let from = input.mData, let to = output.mData {
+            memcpy(to, from, Int(input.mDataByteSize))
+          }
+        }
+        pending.append(copy)
+      }
     }
   }
 
@@ -411,6 +453,7 @@ private final class ContinuousDictationChannel {
   private var segments: [Segment] = []
   private var stopReply: FlutterResult?
   private var consecutiveErrors = 0
+  private var rotating = false
   private var observers: [NSObjectProtocol] = []
 
   private init(_ channel: FlutterMethodChannel) {
@@ -491,7 +534,6 @@ private final class ContinuousDictationChannel {
   private func startSegment() -> Bool {
     guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: locale)),
           recognizer.isAvailable else { return false }
-    let previous = segments.last
     let segment = Segment(recognizer: recognizer)
     segments.append(segment)
     segment.task = recognizer.recognitionTask(with: segment.request) { [weak self, weak segment] result, error in
@@ -500,15 +542,25 @@ private final class ContinuousDictationChannel {
         self.receive(result, error, segment)
       }
     }
-    target.assign(segment.request)
-    if let previous, !previous.complete { previous.request.endAudio() }
+    guard target.attach(segment.request) else { return false }
+    rotating = false
     timer?.invalidate()
-    timer = Timer.scheduledTimer(withTimeInterval: 45, repeats: false) { [weak self] _ in
-      guard let self, self.engine != nil else { return }
-      // Limit the number of unfinished requests if Apple stops finalizing them.
-      if self.segments.filter({ !$0.complete }).count > 1 || !self.startSegment() { self.fail() }
+    if stopReply != nil {
+      segment.request.endAudio()
+    } else {
+      timer = Timer.scheduledTimer(withTimeInterval: 45, repeats: false) { [weak self] _ in
+        self?.rotate()
+      }
     }
     return true
+  }
+
+  private func rotate() {
+    guard engine != nil, stopReply == nil, let segment = segments.last, !segment.complete else { return }
+    rotating = true
+    target.beginHandoff()
+    segment.request.endAudio()
+    timer = Timer.scheduledTimer(withTimeInterval: 3, repeats: false) { [weak self] _ in self?.fail() }
   }
 
   private func receive(_ result: SFSpeechRecognitionResult?, _ error: Error?, _ segment: Segment) {
@@ -529,11 +581,13 @@ private final class ContinuousDictationChannel {
       if !silence || !segment.text.isEmpty || consecutiveErrors > 4 { fail(); return }
     }
     segment.complete = true
+    // Release Apple's earlier task before starting the next one.
+    segment.task?.cancel()
     segment.task = nil
-    if stopReply != nil {
+    if rotating || stopReply == nil {
+      if !startSegment() { fail() }
+    } else {
       finishIfReady()
-    } else if segments.last === segment && !startSegment() {
-      fail()
     }
   }
 
@@ -558,7 +612,7 @@ private final class ContinuousDictationChannel {
     observers.removeAll()
     timer?.invalidate()
     timer = nil
-    target.assign(nil)
+    if !rotating { target.discard() }
     if let engine {
       engine.stop()
       engine.inputNode.removeTap(onBus: 0)
@@ -567,6 +621,7 @@ private final class ContinuousDictationChannel {
   }
 
   private func reset() {
+    rotating = false
     stopInput()
     for segment in segments { segment.task?.cancel() }
     segments.removeAll()
