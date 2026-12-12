@@ -64,6 +64,10 @@ on:
         description: 'Dry run only (bundle and checks, no upload). Untick to deploy after the owner approves.'
         type: boolean
         default: true
+      staging_shared_allowance_reserved:
+        description: 'Confirm account-wide free capacity is reserved for this run and cannot be consumed by concurrent workloads. Otherwise only the guard is checked.'
+        type: boolean
+        default: false
       staging_verified_shared_headroom:
         description: 'Verified free Workers AI neurons for this UTC day after reserving capacity for other workloads. Zero skips the live staging probe.'
         type: number
@@ -479,7 +483,7 @@ jobs:
     name: Deploy ${{ needs.check.outputs.target }} @ ${{ needs.check.outputs.sha }} (owner approval)
     needs: check
     if: needs.check.outputs.deploy == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ${{ needs.check.outputs.target == 'chat-v7-staging' && inputs.staging_shared_allowance_reserved && inputs.staging_verified_shared_headroom >= 870 && 'macos-latest' || 'ubuntu-latest' }}
     timeout-minutes: 20
     environment: production-worker
     env:
@@ -899,11 +903,12 @@ jobs:
             echo "- Tear down afterwards: \`cd backend && npx wrangler@${WRANGLER_VERSION} delete --env staging\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Verify ten live staging replies
-        if: needs.check.outputs.target == 'chat-v7-staging' && inputs.staging_verified_shared_headroom >= 870
+      - name: Check the staging guard and optionally verify ten live replies and audio
+        if: needs.check.outputs.target == 'chat-v7-staging'
         working-directory: backend
         env:
           DW_STAGING_ORIGIN: ${{ steps.live.outputs.url }}
+          DW_STAGING_GUARD_ONLY: ${{ !(inputs.staging_shared_allowance_reserved && inputs.staging_verified_shared_headroom >= 870) }}
           DW_VERIFIED_SHARED_HEADROOM: ${{ inputs.staging_verified_shared_headroom }}
           DW_VERIFIED_SHARED_UTC_DAY: ${{ inputs.staging_verified_shared_utc_day }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -912,7 +917,9 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$DW_STAGING_ORIGIN" =~ ^https://datewise-coach-staging\.[a-z0-9-]+\.workers\.dev$ ]]
-          [[ "$DW_VERIFIED_SHARED_UTC_DAY" == "$(date -u +%F)" ]]
+          if [[ "$DW_STAGING_GUARD_ONLY" == false ]]; then
+            [[ "$DW_VERIFIED_SHARED_UTC_DAY" == "$(date -u +%F)" ]]
+          fi
           token=$(node -e 'process.stdout.write((Date.now()+20*60000)+"."+require("node:crypto").randomBytes(32).toString("hex"))')
           echo "::add-mask::$token"
           cleanup() {
