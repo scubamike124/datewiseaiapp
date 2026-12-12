@@ -723,7 +723,7 @@
   "voiceEndConversation": "End conversation",
   "voicePausedHint": "Tap the microphone to keep talking",
   "voiceListeningInterrupted": "Listening stopped because the audio changed. Tap the microphone to try again.",
-  "voiceQualityTip": "For a more natural voice, download a free Premium voice.",
+  "voiceQualityTip": "For a more natural voice, download a Premium voice from Apple (no cost).",
   "voiceQualityHow": "How",
   "voiceQualityLabelPremium": "Premium",
   "voiceQualityLabelEnhanced": "Enhanced",
@@ -785,7 +785,7 @@
   "@voiceQualityTitle": {
     "description": "Premium-voice tip: title."
   },
-  "voiceQualityBody": "For the most natural sound, download a free Premium or Enhanced voice: Settings › Accessibility › Spoken Content › Voices › English (Spanish for Sofía and Diego), tap a voice such as Ava and download Premium. DateWise uses it automatically.",
+  "voiceQualityBody": "For the most natural sound, download a Premium or Enhanced voice from Apple (no cost): Settings › Accessibility › Spoken Content › Voices › English (Spanish for Sofía and Diego), tap a voice such as Ava and download Premium. DateWise uses it automatically.",
   "@voiceQualityBody": {
     "description": "Premium-voice tip: steps (iOS Settings path)."
   },

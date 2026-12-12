@@ -570,7 +570,9 @@ void main() {
     expect(find.text(_en.voiceQualityTip), findsOneWidget);
     expect(app.state.voiceTipShown, isTrue);
     await t.tap(find.byKey(const ValueKey('voice-stop')));
-    await t.pump();
+    await _advance(t, const Duration(seconds: 3));
+    await t.pumpWidget(const SizedBox());
+    await _advance(t, const Duration(seconds: 3));
   });
 
   testWidgets('no tip when the coach already has a Premium voice', (t) async {
@@ -587,7 +589,9 @@ void main() {
     expect(find.byKey(const ValueKey('voice-quality-tip')), findsNothing);
     expect(app.state.voiceTipShown, isFalse);
     await t.tap(find.byKey(const ValueKey('voice-stop')));
-    await t.pump();
+    await _advance(t, const Duration(seconds: 3));
+    await t.pumpWidget(const SizedBox());
+    await _advance(t, const Duration(seconds: 3));
   });
 
   group('device voice (flutter_tts channel)', () {

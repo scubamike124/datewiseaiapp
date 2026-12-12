@@ -1042,7 +1042,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'Listening stopped because the audio changed. Tap the microphone to try again.';
 
   @override
-  String get voiceQualityTip => 'For a more natural voice, download a free Premium voice.';
+  String get voiceQualityTip => 'For a more natural voice, download a Premium voice from Apple (no cost).';
 
   @override
   String get voiceQualityHow => 'How';
@@ -1096,7 +1096,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get voiceQualityBody =>
-      'For the most natural sound, download a free Premium or Enhanced voice: Settings › Accessibility › Spoken Content › Voices › English (Spanish for Sofía and Diego), tap a voice such as Ava and download Premium. DateWise uses it automatically.';
+      'For the most natural sound, download a Premium or Enhanced voice from Apple (no cost): Settings › Accessibility › Spoken Content › Voices › English (Spanish for Sofía and Diego), tap a voice such as Ava and download Premium. DateWise uses it automatically.';
 
   @override
   String get voiceQualityDone => 'Got it';

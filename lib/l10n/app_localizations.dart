@@ -1750,7 +1750,7 @@ abstract class AppLocalizations {
   /// No description provided for @voiceQualityTip.
   ///
   /// In en, this message translates to:
-  /// **'For a more natural voice, download a free Premium voice.'**
+  /// **'For a more natural voice, download a Premium voice from Apple (no cost).'**
   String get voiceQualityTip;
 
   /// No description provided for @voiceQualityHow.
@@ -1834,7 +1834,7 @@ abstract class AppLocalizations {
   /// Premium-voice tip: steps (iOS Settings path).
   ///
   /// In en, this message translates to:
-  /// **'For the most natural sound, download a free Premium or Enhanced voice: Settings › Accessibility › Spoken Content › Voices › English (Spanish for Sofía and Diego), tap a voice such as Ava and download Premium. DateWise uses it automatically.'**
+  /// **'For the most natural sound, download a Premium or Enhanced voice from Apple (no cost): Settings › Accessibility › Spoken Content › Voices › English (Spanish for Sofía and Diego), tap a voice such as Ava and download Premium. DateWise uses it automatically.'**
   String get voiceQualityBody;
 
   /// Premium-voice tip: close button.

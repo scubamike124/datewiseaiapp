@@ -1065,7 +1065,7 @@ class AppLocalizationsEs extends AppLocalizations {
       'Se dejó de escuchar porque cambió el audio. Toca el micrófono para intentarlo de nuevo.';
 
   @override
-  String get voiceQualityTip => 'Para una voz más natural, descarga gratis una voz Premium.';
+  String get voiceQualityTip => 'Para una voz más natural, descarga una voz Premium de Apple (sin costo).';
 
   @override
   String get voiceQualityHow => 'Cómo';
@@ -1119,7 +1119,7 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get voiceQualityBody =>
-      'Para un sonido más natural, descarga gratis una voz Premium o Mejorada: Configuración › Accesibilidad › Contenido leído › Voces › Español (Inglés para Ava y Ethan), toca una voz como Paulina y descarga la versión Premium o Mejorada. DateWise la usa automáticamente.';
+      'Para un sonido más natural, descarga una voz Premium o Mejorada de Apple (sin costo): Configuración › Accesibilidad › Contenido leído › Voces › Español (Inglés para Ava y Ethan), toca una voz como Paulina y descarga la versión Premium o Mejorada. DateWise la usa automáticamente.';
 
   @override
   String get voiceQualityDone => 'Entendido';
