@@ -423,6 +423,25 @@ test('budget exhaustion: exact reservations and settlements, refused before any 
   assert.equal(guardConfig({}).ANON_NEURON_BUDGET, 2000);
 });
 
+test('staging Sandbox budget reopens at midnight UTC without carrying day charges', async () => {
+  const state = new Map();
+  const guard = new UsageGuard({ storage: {
+    get: async (key) => structuredClone(state.get(key)),
+    put: async (key, value) => state.set(key, structuredClone(value)),
+  } });
+  const before = Date.parse('2026-12-12T23:59:59Z');
+  const limits = { daily: 1000, monthly: 0, anon: false, sandbox: true, sandboxDaily: 1000 };
+  const reserve = (now, neurons) => guard.budget({ ...limits, now, neurons });
+  assert.equal((await reserve(before, 1000)).ok, true);
+  const rejected = await reserve(before, 1);
+  assert.equal(rejected.code, 'SERVICE_BUDGET_EXHAUSTED');
+  assert.equal(rejected.retryAfter, 1);
+  const reopened = await reserve(before + 1000, 110);
+  assert.equal(reopened.ok, true);
+  assert.equal(reopened.day, '2026-12-13');
+  assert.equal(reopened.spent, 110);
+});
+
 test('anonymous traffic has its own slice of the budget, so it cannot starve subscribers', async () => {
   const ai = fakeAi();
   const env = makeEnv({ DAILY_NEURON_BUDGET: '1000', ANON_NEURON_BUDGET: '250', ANON_DAILY_LIMIT: '100' }, { ai });
