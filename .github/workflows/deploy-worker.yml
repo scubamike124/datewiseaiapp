@@ -68,6 +68,10 @@ on:
         description: 'Verified free Workers AI neurons for this UTC day after reserving capacity for other workloads. Zero skips the live staging probe.'
         type: number
         default: 0
+      staging_verified_shared_utc_day:
+        description: 'UTC date of the shared allowance check, in YYYY-MM-DD format.'
+        type: string
+        default: ''
       force_v6_over_unknown:
         description: 'chat-v6 only: deploy even though the live version could not be read (never over a live chat-v7).'
         type: boolean
@@ -901,12 +905,14 @@ jobs:
         env:
           DW_STAGING_ORIGIN: ${{ steps.live.outputs.url }}
           DW_VERIFIED_SHARED_HEADROOM: ${{ inputs.staging_verified_shared_headroom }}
+          DW_VERIFIED_SHARED_UTC_DAY: ${{ inputs.staging_verified_shared_utc_day }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         shell: bash
         run: |
           set -euo pipefail
           [[ "$DW_STAGING_ORIGIN" =~ ^https://datewise-coach-staging\.[a-z0-9-]+\.workers\.dev$ ]]
+          [[ "$DW_VERIFIED_SHARED_UTC_DAY" == "$(date -u +%F)" ]]
           token=$(node -e 'process.stdout.write((Date.now()+20*60000)+"."+require("node:crypto").randomBytes(32).toString("hex"))')
           echo "::add-mask::$token"
           cleanup() {

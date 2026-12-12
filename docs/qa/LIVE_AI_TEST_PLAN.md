@@ -257,11 +257,14 @@ fixed English/Spanish coaching fixtures. The test logs status, timing and charac
 counts. Reply text and credentials are excluded.
 
 Set `staging_verified_shared_headroom` only after checking this UTC day's shared
-Workers AI usage and committed capacity for other workloads. Keep the input at zero
+Workers AI usage and committed capacity for other workloads. Record the UTC date
+in `staging_verified_shared_utc_day`. Keep the input at zero
 if that headroom cannot be verified. The run reserves at most 870 staging neurons
 under the existing 1,000-neuron cap and checks the real staging counter before
 making any model calls. `GUARD_UNAVAILABLE` identifies an inaccessible counter.
-`SERVICE_BUDGET_EXHAUSTED` identifies insufficient staging headroom. The run stops
+`SERVICE_BUDGET_EXHAUSTED` identifies a depleted staging budget.
+`INSUFFICIENT_TEST_HEADROOM` means some allowance remains but cannot cover
+the whole test. The run stops
 on the first failed or truncated reply and makes zero automatic retries.
 
 Use staging live tail for the usage diagnostics. Persistent log ingestion and
