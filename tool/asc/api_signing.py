@@ -1,6 +1,6 @@
 """App Store Connect API signing for .github/workflows/ios-build.yml (signing: api).
 
-Two commands, run on the macOS runner with PyJWT and cryptography in a venv
+Commands with PyJWT and cryptography in a venv
 (the same approach as tool/asc/verify_asc.py on claude/asc-verify):
 
   create   POST a new Apple Distribution certificate for a CSR made on the
@@ -10,6 +10,9 @@ Two commands, run on the macOS runner with PyJWT and cryptography in a venv
            soon as Apple returns it, so cleanup can undo a partial run.
   cleanup  DELETE the profile, and revoke (DELETE) the certificate when
            REVOKE_CERT is "true", using the ids in STATE_FILE.
+
+  internal-access  Verify a processed DateWise internal-only build, and link
+                   it to the existing iPhone demo internal group if needed.
 
 Only ids, types and HTTP status / Apple error codes are printed. The .p8, the
 token, the CSR, the certificate and the profile contents are never printed.
@@ -185,11 +188,97 @@ def cleanup():
         fail("Cleanup incomplete, remove by hand in Certificates, Identifiers & Profiles: " + "; ".join(problems))
 
 
+def internal_access():
+    number = os.environ.get("DATEWISE_INTERNAL_BUILD", "")
+    if not re.fullmatch(r"[5-9][0-9]{4}", number):
+        fail("Expected a DateWise staging build number from 50000 to 99999.")
+
+    version = os.environ.get("DATEWISE_INTERNAL_VERSION", "")
+    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
+        fail("Expected the DateWise marketing version from pubspec.yaml.")
+
+    app_id = "6780110141"
+    query = {
+        "filter[app]": app_id,
+        "filter[version]": number,
+        "filter[preReleaseVersion.platform]": "IOS",
+        "filter[preReleaseVersion.version]": version,
+        "fields[builds]": "version,processingState,expired,buildAudienceType",
+        "limit": "2",
+    }
+
+    def api(method, path, accepted, **kwargs):
+        status, body = call(method, path, **kwargs)
+        if status not in accepted:
+            fail(f"{method} {path}: HTTP {status} {codes(body)}.")
+        return body
+
+    for attempt in range(36):
+        builds = api("GET", "/v1/builds", (200,), params=query).get("data", [])
+        if len(builds) > 1:
+            fail(f"Ambiguous iOS build {number}.")
+        if builds:
+            build = builds[0]
+            attrs = build.get("attributes", {})
+            if attrs.get("version") != number or attrs.get("expired") is True:
+                fail(f"iOS build {number} is expired or mismatched.")
+            if attrs.get("processingState") == "VALID":
+                if attrs.get("buildAudienceType") != "INTERNAL_ONLY" or attrs.get("expired") is not False:
+                    fail(f"iOS build {number} is not confirmed internal-only and unexpired.")
+                build_path = urllib.parse.quote(build["id"], safe="")
+                details = api("GET", f"/v1/builds/{build_path}/buildBetaDetail", (200,)).get("data", {})
+                beta_state = details.get("attributes", {}).get("internalBuildState")
+                if beta_state in ("READY_FOR_BETA_TESTING", "IN_BETA_TESTING"):
+                    break
+                if beta_state != "PROCESSING":
+                    fail(f"iOS build {number} is not ready for internal testing ({beta_state}).")
+            elif attrs.get("processingState") != "PROCESSING":
+                fail(f"Apple could not process iOS build {number}.")
+        if attempt < 35:
+            time.sleep(30)
+    else:
+        fail(f"Apple has not finished processing iOS build {number}.")
+
+    groups = api("GET", "/v1/betaGroups", (200,), params={
+        "filter[app]": app_id, "filter[name]": "iPhone demo", "filter[isInternalGroup]": "true",
+        "fields[betaGroups]": "name,isInternalGroup,hasAccessToAllBuilds", "limit": "2",
+    }).get("data", [])
+    if len(groups) != 1:
+        fail("The existing iPhone demo internal group could not be uniquely verified.")
+    group = groups[0]
+    attrs = group.get("attributes", {})
+    if attrs.get("isInternalGroup") is not True or attrs.get("name") != "iPhone demo":
+        fail("The iPhone demo group is not confirmed internal.")
+
+    group_id = urllib.parse.quote(group["id"], safe="")
+    build_id = build["id"]
+    testers = api("GET", f"/v1/betaGroups/{group_id}/relationships/betaTesters", (200,),
+                  params={"limit": "1"}).get("data", [])
+    if not testers:
+        fail("The iPhone demo internal group has no enrolled testers.")
+    if attrs.get("hasAccessToAllBuilds") is not True:
+        linked_query = {**query, "filter[betaGroups]": group["id"]}
+
+        def linked():
+            rows = api("GET", "/v1/builds", (200,), params=linked_query).get("data", [])
+            return any(row.get("id") == build_id for row in rows)
+
+        if not linked():
+            api("POST", f"/v1/betaGroups/{group_id}/relationships/builds", (204,), body={
+                "data": [{"type": "builds", "id": build_id}],
+            })
+            if not linked():
+                fail(f"Could not verify iPhone demo group access to build {number}.")
+    print(f"DateWise iOS build {number} is processed and available to the existing iPhone demo internal group.")
+
+
 if __name__ == "__main__":
     cmd = sys.argv[1] if len(sys.argv) > 1 else ""
     if cmd == "create":
         create()
     elif cmd == "cleanup":
         cleanup()
+    elif cmd == "internal-access":
+        internal_access()
     else:
-        fail("usage: api_signing.py create|cleanup")
+        fail("usage: api_signing.py create|cleanup|internal-access")

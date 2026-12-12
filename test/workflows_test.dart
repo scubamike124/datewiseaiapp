@@ -56,9 +56,13 @@ void main() {
 
   test('ios-build.yml: no job-level secrets; signing files removed in an always() step', () {
     final s = File('.github/workflows/ios-build.yml').readAsStringSync();
-    final job = s.substring(s.indexOf('  signed-testflight:'));
+    final access = s.substring(s.indexOf('  internal-testflight-access:'));
+    final job = s.substring(s.indexOf('  signed-testflight:'), s.indexOf('  internal-testflight-access:'));
     final beforeSteps = job.substring(0, job.indexOf('    steps:'));
     expect(beforeSteps, isNot(contains('secrets.')));
+    expect(access.substring(0, access.indexOf('    steps:')), isNot(contains('secrets.')));
+    expect(RegExp(r'secrets\.APP_STORE_CONNECT_API_KEY_P8 \}\}').allMatches(access).length, 1);
+    expect(access, contains('set -o pipefail'));
     // Each secret value is mapped only into the step(s) that use it.
     // The .p8: the cloud-signing export, the API-signing create and cleanup
     // steps, and the TestFlight upload.

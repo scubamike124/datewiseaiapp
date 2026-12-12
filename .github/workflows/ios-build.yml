@@ -39,6 +39,10 @@ on:
   pull_request:
   workflow_dispatch:
     inputs:
+      internal_build_number:
+        description: 'Existing internal-only staging build to verify and add to the iPhone demo group. Zero builds normally.'
+        type: number
+        default: 0
       run_tests:
         description: 'Also run flutter test on macOS (tests already run on Linux in test.yml)'
         type: boolean
@@ -94,7 +98,7 @@ concurrency:
   # Runs with different build inputs never cancel each other (a staging
   # TestFlight run must not cancel a production one); a re-run of the same
   # kind still replaces the older run.
-  group: ios-build-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && inputs.signed_build && 'signed' || 'unsigned' }}-${{ inputs.coach_backend || 'production' }}-${{ inputs.signing || 'manual' }}-${{ inputs.avatar_audio_path && 'audio' || 'tts' }}
+  group: ios-build-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && inputs.internal_build_number > 0 && format('access-{0}', inputs.internal_build_number) || github.event_name == 'workflow_dispatch' && inputs.signed_build && 'signed' || 'unsigned' }}-${{ inputs.coach_backend || 'production' }}-${{ inputs.signing || 'manual' }}-${{ inputs.avatar_audio_path && 'audio' || 'tts' }}
   cancel-in-progress: true
 
 env:
@@ -104,7 +108,7 @@ env:
 jobs:
   hosted-kokoro:
     name: Hosted Kokoro verification
-    if: github.event_name == 'workflow_dispatch' && inputs.require_kokoro
+    if: github.event_name == 'workflow_dispatch' && !inputs.internal_build_number && inputs.require_kokoro
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -151,13 +155,13 @@ jobs:
           python3 backend/kokoro/smoke.py "$SPEECH_URL"
 
   sandbox-bootstrap-tests:
-    if: github.event_name == 'workflow_dispatch' && inputs.kokoro_sandbox_bootstrap
+    if: github.event_name == 'workflow_dispatch' && !inputs.internal_build_number && inputs.kokoro_sandbox_bootstrap
     uses: ./.github/workflows/test.yml
 
   unsigned:
     needs: hosted-kokoro
     if: >-
-      always() && !inputs.kokoro_sandbox_bootstrap &&
+      always() && !inputs.internal_build_number && !inputs.kokoro_sandbox_bootstrap &&
       !(inputs.signed_build && inputs.upload_testflight && inputs.coach_backend == 'staging') &&
       (needs.hosted-kokoro.result == 'skipped' || needs.hosted-kokoro.result == 'success')
     name: Unsigned release build (no codesign)
@@ -273,7 +277,7 @@ jobs:
     name: Signed IPA / TestFlight (manual, needs secrets)
     needs: [hosted-kokoro, sandbox-bootstrap-tests]
     if: >-
-      always() && !cancelled() && github.event_name == 'workflow_dispatch' && inputs.signed_build &&
+      always() && !cancelled() && github.event_name == 'workflow_dispatch' && inputs.signed_build && !inputs.internal_build_number &&
       (needs.hosted-kokoro.result == 'skipped' || needs.hosted-kokoro.result == 'success') &&
       (needs.sandbox-bootstrap-tests.result == 'skipped' || needs.sandbox-bootstrap-tests.result == 'success')
     runs-on: macos-latest
@@ -708,3 +712,27 @@ jobs:
             rm -f "$HOME/Library/MobileDevice/Provisioning Profiles/$PROFILE_UUID.mobileprovision" \
               "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles/$PROFILE_UUID.mobileprovision"
           fi
+
+
+  internal-testflight-access:
+    name: Verify and enable internal TestFlight access
+    if: github.event_name == 'workflow_dispatch' && inputs.internal_build_number > 0 &&
+      !inputs.signed_build && !inputs.upload_testflight
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Prepare the existing ASC API client
+        run: |
+          python3 -m venv "$RUNNER_TEMP/asc-access"
+          "$RUNNER_TEMP/asc-access/bin/python" -I -m pip install 'PyJWT==2.10.1' 'cryptography==44.0.3'
+      - name: Verify the internal-only build and the enrolled group
+        env:
+          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.APP_STORE_CONNECT_API_KEY_P8 }}
+          DATEWISE_INTERNAL_BUILD: ${{ inputs.internal_build_number }}
+        run: |
+          set -o pipefail
+          export DATEWISE_INTERNAL_VERSION="$(sed -n 's/^version: *\([0-9.]*\)+.*/\1/p' pubspec.yaml)"
+          "$RUNNER_TEMP/asc-access/bin/python" tool/asc/api_signing.py internal-access | tee -a "$GITHUB_STEP_SUMMARY"
