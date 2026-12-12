@@ -7,6 +7,10 @@ on:
   pull_request:
   workflow_dispatch:
     inputs:
+      coach_route_probe:
+        description: Check live DateWise routing and authentication without invoking inference
+        type: boolean
+        default: false
       promotional_screenshots:
         description: Capture the English and Spanish App Store screenshot sets
         type: boolean
@@ -19,7 +23,36 @@ env:
   FLUTTER_VERSION: '3.47.9'
 
 jobs:
+  coach-route-probe:
+    if: github.event_name == 'workflow_dispatch' && inputs.coach_route_probe
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check DateWise service routing
+        env:
+          HAS_SANDBOX: ${{ secrets.DW_TEST_JWS != '' }}
+        run: |
+          probe_coach() {
+            label="$1"
+            origin="$2"
+            version=$(curl --proto '=https' -fsS --max-time 15 "$origin/?version")
+            values=$(jq -c '{version,limits}' <<< "$version")
+            status=$(curl --proto '=https' -sS --max-time 15 -o "$RUNNER_TEMP/coach-probe.json" -w '%{http_code}' \
+              -H 'Content-Type: application/json' \
+              -d '{"coachId":"ava","messages":[{"role":"user","content":"Hello"}]}' "$origin/")
+            code=$(jq -r '.code // "absent"' "$RUNNER_TEMP/coach-probe.json")
+            echo "::notice title=DateWise $label::$values and unauthenticated POST: $status $code"
+            [[ "$status" == 403 && "$code" == SUBSCRIPTION_REQUIRED ]]
+          }
+          probe_coach staging https://datewise-coach-staging.scubamike124.workers.dev
+          production=$(curl --proto '=https' -fsS --max-time 15 'https://datewise-photo-coach.scubamike124.workers.dev/?version')
+          echo "::notice title=DateWise production version::$(jq -c '{version,limits}' <<< "$production")"
+          curl --proto '=https' -fsS --max-time 15 https://datewise-kokoro-trial-staging.up.railway.app/health |
+            jq -e '.ready == true' >/dev/null
+          echo "::notice title=DateWise prerequisites::Railway health ready. Sandbox entitlement configured: $HAS_SANDBOX."
+
   test:
+    if: github.event_name != 'workflow_dispatch' || !inputs.coach_route_probe
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
