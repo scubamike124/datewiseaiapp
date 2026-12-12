@@ -128,6 +128,8 @@ def conversation(token, number, opener):
 
 if __name__ == "__main__":
     try:
+        if os.environ.get("AVA_HEADROOM_VERIFIED") != "true":
+            raise RuntimeError("DateWise staging and shared-account quota headroom must be verified before live inference")
         entitlement = os.environ.get("DW_TEST_JWS")
         if not entitlement:
             raise RuntimeError("The existing DW_TEST_JWS Actions secret is unavailable")
