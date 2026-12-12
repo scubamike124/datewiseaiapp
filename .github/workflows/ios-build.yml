@@ -55,6 +55,10 @@ on:
         description: 'TestFlight device test of the talking avatar''s native audio path (DW_AVATAR_AUDIO_PATH). Leave off for a build meant for App Store review.'
         type: boolean
         default: false
+      require_kokoro:
+        description: 'Require a healthy HTTPS Kokoro renderer for the signed staging avatar build.'
+        type: boolean
+        default: false
       coach_backend:
         description: 'Coach backend of a signed build. "staging" = the isolated staging Worker, for the iPhone end-to-end demo only (build number +50000; never submit it for App Store review). See docs/qa/IPHONE_E2E_DEMO.md.'
         type: choice
@@ -211,6 +215,24 @@ jobs:
     # No secrets at job level: each step gets only the secrets it uses. The
     # check below sees only whether each secret is set ("true"/"false").
     steps:
+      - name: Validate Kokoro TestFlight inputs
+        if: inputs.require_kokoro
+        env:
+          AVATAR: ${{ inputs.avatar_audio_path }}
+          BACKEND: ${{ inputs.coach_backend }}
+          SPEECH_URL: ${{ vars.DW_KOKORO_SPEECH_URL }}
+        run: |
+          if [[ "$AVATAR" != true || "$BACKEND" != staging ]]; then
+            echo "::error::Kokoro verification requires a signed staging build with avatar audio enabled."
+            exit 1
+          fi
+          if [[ ! "$SPEECH_URL" =~ ^https://[a-zA-Z0-9.-]+/?$ ]]; then
+            echo "::error::Set DW_KOKORO_SPEECH_URL to the verified HTTPS renderer origin."
+            exit 1
+          fi
+          curl --proto '=https' --fail --silent --show-error --max-time 10 "${SPEECH_URL%/}/health" |
+            jq -e '.ready == true' >/dev/null
+
       - name: Check signing secrets
         id: secrets
         env:
