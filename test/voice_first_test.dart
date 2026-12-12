@@ -254,6 +254,25 @@ void main() {
     await t.pump();
   });
 
+  testWidgets('the first voice turn of a new conversation reads only the reply, never the greeting', (t) async {
+    final mic = _Mic([
+      [(Duration.zero, 'Where should we go for a first date')],
+    ]);
+    final voice = ScriptedVoice();
+    final app = await _pump(t, speech: mic, voice: voice);
+    await _talk(t);
+    await _advance(t, const Duration(milliseconds: 1600));
+    await settleReply(t, app.state);
+    final messages = app.state.activeThread!.messages;
+    final earlier = [for (final m in messages.sublist(0, messages.length - 1)) if (!m.isUser) m.text];
+    expect(earlier, isNotEmpty, reason: 'a new conversation starts with the greeting');
+    expect(voice.streamed.where((s) => earlier.contains(s.$1)), isEmpty);
+    expect(voice.spoken, hasLength(1));
+    expect(earlier, isNot(contains(voice.spoken.single)));
+    await t.tap(find.byKey(const ValueKey('voice-stop')));
+    await t.pump();
+  });
+
   testWidgets('tapping the microphone while the coach speaks interrupts her and listens', (t) async {
     final mic = _Mic([
       [(Duration.zero, 'What should I wear tonight')],

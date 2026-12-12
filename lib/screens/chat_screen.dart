@@ -219,8 +219,12 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     }
     final responding = _state.isResponding;
     if (responding && _voiceMode && !_suspended) {
-      final last = _state.activeThread?.messages.lastOrNull;
-      if (last != null && !last.isUser && last.status == MessageStatus.ok && last.text.trim().isNotEmpty) {
+      final messages = _state.activeThread?.messages ?? const <ChatMessage>[];
+      final last = messages.lastOrNull;
+      // Only the reply to the user's message: a new conversation's greeting (added while the send starts) is never
+      // read aloud in front of the reply.
+      final isReply = messages.length >= 2 && messages[messages.length - 2].isUser;
+      if (last != null && isReply && !last.isUser && last.status == MessageStatus.ok && last.text.trim().isNotEmpty) {
         VoiceTiming.mark('ai_first_text');
         // Sentence by sentence as the reply arrives: the coach starts talking after its first sentence instead of
         // after the whole reply (build 55319 waited for the whole reply before the first sound).

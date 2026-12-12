@@ -28,6 +28,10 @@ on:
         description: Also run the voice-first suite (built-in voice speaks limit/error notices, hands-free turns, latency)
         type: boolean
         default: true
+      voice_first_only:
+        description: Run only the voice-first suite (skips the release scenarios)
+        type: boolean
+        default: false
   push:
     branches:
       - claude/ios-sim-e2e
@@ -93,6 +97,7 @@ jobs:
         if: ${{ !inputs.maestro_only }}
         env:
           VOICE_FIRST: ${{ inputs.voice_first != false }}
+          VOICE_FIRST_ONLY: ${{ inputs.voice_first_only == true }}
         run: |
           set -o pipefail
           OUT="$PWD/build/release-e2e"
@@ -111,6 +116,7 @@ jobs:
           # build finishing ends it, and it is tried once more (the second build is incremental).
           TESTS=(integration_test/release_e2e_test.dart)
           if [ "$VOICE_FIRST" = "true" ]; then TESTS+=(integration_test/voice_first_e2e_test.dart); fi
+          if [ "$VOICE_FIRST_ONLY" = "true" ]; then TESTS=(integration_test/voice_first_e2e_test.dart); fi
           for attempt in 1 2; do
             LOG="$OUT/flutter-test-$attempt.log"
             : > "$LOG"
