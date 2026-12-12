@@ -3,6 +3,7 @@ name: Tests
 # Analyze, test and web-build every pull request. Deploys nothing (deploys stay
 # in deploy.yml, on main only).
 on:
+  workflow_call:
   pull_request:
   workflow_dispatch:
     inputs:

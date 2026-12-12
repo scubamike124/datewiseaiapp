@@ -107,7 +107,11 @@ void main() {
     });
 
     test('the input reaches the shell only through env:, and the URL is a constant', () {
-      expect(RegExp(r'\$\{\{ *inputs\.coach_backend *\}\}').allMatches(s).length, 1);
+      final reads = RegExp(r'^.*\$\{\{ *inputs\.coach_backend *\}\}.*$', multiLine: true).allMatches(s);
+      expect(reads, isNotEmpty);
+      for (final read in reads) {
+        expect(read[0], matches(r'^ +(?:COACH_BACKEND|BACKEND): '));
+      }
       expect(build, contains('COACH_BACKEND: \${{ inputs.coach_backend }}'));
       // No ${{ }} expression inside any run: block.
       for (final m in RegExp(r'run: \|\n((?:          .*\n|\n)+)').allMatches(s)) {

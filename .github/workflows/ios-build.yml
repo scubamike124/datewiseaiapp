@@ -150,6 +150,10 @@ jobs:
           fi
           python3 backend/kokoro/smoke.py "$SPEECH_URL"
 
+  sandbox-bootstrap-tests:
+    if: github.event_name == 'workflow_dispatch' && inputs.kokoro_sandbox_bootstrap
+    uses: ./.github/workflows/test.yml
+
   unsigned:
     needs: hosted-kokoro
     if: always() && !inputs.kokoro_sandbox_bootstrap && (needs.hosted-kokoro.result == 'skipped' || needs.hosted-kokoro.result == 'success')
@@ -264,8 +268,11 @@ jobs:
 
   signed-testflight:
     name: Signed IPA / TestFlight (manual, needs secrets)
-    needs: hosted-kokoro
-    if: always() && github.event_name == 'workflow_dispatch' && inputs.signed_build && (needs.hosted-kokoro.result == 'skipped' || needs.hosted-kokoro.result == 'success')
+    needs: [hosted-kokoro, sandbox-bootstrap-tests]
+    if: >-
+      always() && !cancelled() && github.event_name == 'workflow_dispatch' && inputs.signed_build &&
+      (needs.hosted-kokoro.result == 'skipped' || needs.hosted-kokoro.result == 'success') &&
+      (needs.sandbox-bootstrap-tests.result == 'skipped' || needs.sandbox-bootstrap-tests.result == 'success')
     runs-on: macos-latest
     timeout-minutes: 60
     # No secrets at job level: each step gets only the secrets it uses. The
@@ -334,13 +341,6 @@ jobs:
           channel: stable
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
-
-      - name: Analyze and test DateWise before internal upload
-        if: steps.secrets.outputs.ready == 'true' && inputs.kokoro_sandbox_bootstrap && inputs.run_tests
-        run: |
-          flutter pub get
-          flutter analyze --no-fatal-infos lib test
-          flutter test --reporter expanded
 
       - name: Install certificate and provisioning profile
         if: steps.secrets.outputs.ready == 'true' && inputs.signing != 'cloud' && inputs.signing != 'api'
