@@ -555,6 +555,41 @@ void main() {
     expect(voice.spoken, isEmpty, reason: 'and nothing is spoken late on return');
   });
 
+  testWidgets('with only a basic system voice, a one-time tip suggests a free Premium voice', (t) async {
+    const channel = MethodChannel('flutter_tts');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async => 1);
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final voice = DeviceVoiceService.forTesting(FlutterTts(), [
+      {'name': 'Samantha', 'locale': 'en-US', 'gender': 'female', 'quality': 'default', 'identifier': 'com.apple.voice.compact.en-US.Samantha'},
+    ]);
+    final app = await _pump(t, speech: _Mic(), voice: voice);
+    await _talk(t);
+    await t.pump();
+    expect(find.byKey(const ValueKey('voice-quality-tip')), findsOneWidget);
+    expect(find.text(_en.voiceQualityTip), findsOneWidget);
+    expect(app.state.voiceTipShown, isTrue);
+    await t.tap(find.byKey(const ValueKey('voice-stop')));
+    await t.pump();
+  });
+
+  testWidgets('no tip when the coach already has a Premium voice', (t) async {
+    const channel = MethodChannel('flutter_tts');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async => 1);
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final voice = DeviceVoiceService.forTesting(FlutterTts(), [
+      {'name': 'Ava', 'locale': 'en-US', 'gender': 'female', 'quality': 'premium', 'identifier': 'com.apple.voice.premium.en-US.Ava'},
+    ]);
+    final app = await _pump(t, speech: _Mic(), voice: voice);
+    await _talk(t);
+    await t.pump();
+    expect(find.byKey(const ValueKey('voice-quality-tip')), findsNothing);
+    expect(app.state.voiceTipShown, isFalse);
+    await t.tap(find.byKey(const ValueKey('voice-stop')));
+    await t.pump();
+  });
+
   group('device voice (flutter_tts channel)', () {
     const channel = MethodChannel('flutter_tts');
     late List<MethodCall> calls;

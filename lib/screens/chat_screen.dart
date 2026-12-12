@@ -18,6 +18,7 @@ import '../services/voice_service.dart';
 import '../services/voice_timing.dart';
 import '../services/voice_turns.dart';
 import '../state/app_state.dart';
+import '../avatar/premium_voice_tip.dart';
 import '../theme/app_theme.dart';
 import '../widgets/coach_text.dart';
 import '../widgets/dw.dart';
@@ -139,6 +140,9 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     // Back from Settings after denying the microphone: check again, so the
     // voice button returns once access is allowed.
     _lifecycle = AppLifecycleListener(onStateChange: _onLifecycle, onResume: () async {
+      // Back from Settings, perhaps with a newly downloaded Premium voice.
+      final voice = _voice;
+      if (voice is DeviceVoiceService) unawaited(voice.refreshVoices());
       await _speech.recheckPermission();
       if (mounted) setState(() {});
     });
@@ -513,7 +517,26 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     _voice.warmUp();
     _handsFree = _canHandsFree;
     setState(() => _voiceMode = true);
+    _maybeShowVoiceTip();
     if (record) await _startListening();
+  }
+
+  /// Once: when the coach only has a basic system voice on this device, a short, dismissible tip says a free Premium
+  /// voice sounds more natural ("How" opens the steps).
+  void _maybeShowVoiceTip() {
+    final voice = _voice;
+    if (voice is! DeviceVoiceService || _state.voiceTipShown || voice.hasNaturalVoice(_state.selectedCoach)) return;
+    unawaited(_state.markVoiceTipShown());
+    final l = context.l10n;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      key: const ValueKey('voice-quality-tip'),
+      persist: false,
+      duration: snackBarDuration,
+      behavior: SnackBarBehavior.floating,
+      margin: _aboveDock(),
+      content: Text(l.voiceQualityTip),
+      action: SnackBarAction(label: l.voiceQualityHow, onPressed: () => showPremiumVoiceTip(context)),
+    ));
   }
 
   void _exitVoice() {

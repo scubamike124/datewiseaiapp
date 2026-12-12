@@ -1065,6 +1065,29 @@ class AppLocalizationsEs extends AppLocalizations {
       'Se dejó de escuchar porque cambió el audio. Toca el micrófono para intentarlo de nuevo.';
 
   @override
+  String get voiceQualityTip => 'Para una voz más natural, descarga gratis una voz Premium.';
+
+  @override
+  String get voiceQualityHow => 'Cómo';
+
+  @override
+  String get voiceQualityLabelPremium => 'Premium';
+
+  @override
+  String get voiceQualityLabelEnhanced => 'Mejorada';
+
+  @override
+  String get voiceQualityLabelStandard => 'Estándar';
+
+  @override
+  String get voiceQualityLabelBasic => 'Básica';
+
+  @override
+  String voiceQualityInUse(String name, String voice) {
+    return 'Voz de $name en este dispositivo: $voice';
+  }
+
+  @override
   String get voiceKeptInComposer =>
       'Tu coach todavía está respondiendo. Lo que dijiste está en el cuadro de mensaje.';
 
@@ -1096,7 +1119,7 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get voiceQualityBody =>
-      'Si tu coach usa una voz del sistema, las voces Premium o Mejoradas son opcionales. Encuéntralas en Configuración › Accesibilidad › Contenido leído › Voces.';
+      'Para un sonido más natural, descarga gratis una voz Premium o Mejorada: Configuración › Accesibilidad › Contenido leído › Voces › Español (Inglés para Ava y Ethan), toca una voz como Paulina y descarga la versión Premium o Mejorada. DateWise la usa automáticamente.';
 
   @override
   String get voiceQualityDone => 'Entendido';

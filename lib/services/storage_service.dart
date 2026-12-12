@@ -30,6 +30,7 @@ class StorageService {
   static const _kMemoryText = 'dw_memory_text';
   static const _kActiveDays = 'dw_active_days';
   static const _kVoiceAvatarCollapsed = 'dw_voice_avatar_collapsed';
+  static const _kVoiceTipShown = 'dw_voice_tip_shown';
   static const _kUnderage = 'dw_underage';
   static const _kAiConsent = 'dw_ai_consent';
   static const _kAiConsentVersion = 'dw_ai_consent_version';
@@ -126,6 +127,10 @@ class StorageService {
   /// they never chose (the screen then picks by its size). Removed by
   /// [clearAll] with the other `dw_` keys.
   bool? get voiceAvatarCollapsed => _prefs.getBool(_kVoiceAvatarCollapsed);
+
+  /// The one-time "download a Premium voice" tip was shown.
+  bool get voiceTipShown => _prefs.getBool(_kVoiceTipShown) ?? false;
+  Future<void> setVoiceTipShown() => _prefs.setBool(_kVoiceTipShown, true);
   Future<void> setVoiceAvatarCollapsed(bool collapsed) => _prefs.setBool(_kVoiceAvatarCollapsed, collapsed);
 
   String get memoryText => _prefs.getString(_kMemoryText) ?? '';

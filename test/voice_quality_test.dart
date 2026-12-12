@@ -1,0 +1,141 @@
+// Ava's voice quality: the most natural installed system voice per coach
+// (Premium > Enhanced > default > compact > Eloquence > novelty), never the
+// robotic Eloquence voices every iPhone ships when a real one exists, text
+// normalized before speaking, and the Premium-voice tip showing the voice in use.
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_tts/flutter_tts.dart';
+
+import 'package:datewise_ai/avatar/premium_voice_tip.dart';
+import 'package:datewise_ai/models/coach.dart';
+import 'package:datewise_ai/services/speech_text.dart';
+import 'package:datewise_ai/services/voice_service.dart';
+import 'package:datewise_ai/theme/app_theme.dart';
+import 'package:datewise_ai/l10n/l10n.dart';
+
+import 'helpers.dart';
+
+Map<String, String> _v(String name, String locale, String gender, String id, {String quality = 'default'}) =>
+    {'name': name, 'locale': locale, 'gender': gender, 'quality': quality, 'identifier': id};
+
+/// What a stock iPhone (iOS 17/18) lists before any download: compact voices, the Eloquence voices and novelty ones.
+final _stockIphone = [
+  _v('Samantha', 'en-US', 'female', 'com.apple.voice.compact.en-US.Samantha'),
+  _v('Flo', 'en-US', 'female', 'com.apple.eloquence.en-US.Flo'),
+  _v('Sandy', 'en-US', 'female', 'com.apple.eloquence.en-US.Sandy'),
+  _v('Shelley', 'en-US', 'female', 'com.apple.eloquence.en-US.Shelley'),
+  _v('Reed', 'en-US', 'male', 'com.apple.eloquence.en-US.Reed'),
+  _v('Eddy', 'en-US', 'male', 'com.apple.eloquence.en-US.Eddy'),
+  _v('Fred', 'en-US', 'male', 'com.apple.speech.synthesis.voice.Fred'),
+  _v('Daniel', 'en-GB', 'male', 'com.apple.voice.compact.en-GB.Daniel'),
+  _v('Paulina', 'es-MX', 'female', 'com.apple.voice.compact.es-MX.Paulina'),
+  _v('Eddy', 'es-MX', 'male', 'com.apple.eloquence.es-MX.Eddy'),
+  _v('Flo', 'es-MX', 'female', 'com.apple.eloquence.es-MX.Flo'),
+];
+
+String? _pick(List<Map<String, String>> voices, Coach c) => DeviceVoiceService.pickVoice(voices, c)?['identifier'];
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  group('voice quality ranking', () {
+    test('premium > enhanced > default > compact > Eloquence > novelty', () {
+      int q(String id, [String quality = 'default']) =>
+          DeviceVoiceService.voiceQuality({'name': 'x', 'identifier': id, 'quality': quality});
+      final ranks = [
+        q('com.apple.voice.premium.en-US.Ava', 'premium'),
+        q('com.apple.voice.enhanced.en-US.Ava', 'enhanced'),
+        q('com.apple.voice.default.en-US.Allison'),
+        q('com.apple.voice.compact.en-US.Samantha'),
+        q('com.apple.eloquence.en-US.Flo'),
+        q('com.apple.speech.synthesis.voice.Fred'),
+      ];
+      expect(ranks, [for (var i = 0; i < ranks.length; i++) ranks[i]]..sort((a, b) => b.compareTo(a)));
+      expect(ranks.toSet(), hasLength(ranks.length), reason: 'each tier is distinct');
+      expect(q('com.apple.voice.super-compact.en-US.Samantha'), DeviceVoiceService.qualityCompact);
+    });
+
+    test('a stock iPhone: Ava speaks as Samantha, never as the robotic Eloquence Flo/Sandy/Shelley', () {
+      expect(_pick(_stockIphone, Coaches.ava), 'com.apple.voice.compact.en-US.Samantha');
+      expect(_pick(_stockIphone, Coaches.sofia), 'com.apple.voice.compact.es-MX.Paulina');
+      expect(_pick(_stockIphone, Coaches.ethan), 'com.apple.voice.compact.en-GB.Daniel',
+          reason: 'a real male voice in another English locale beats Eloquence Reed');
+      expect(_pick(_stockIphone, Coaches.diego), 'com.apple.eloquence.es-MX.Eddy',
+          reason: 'with no real Spanish male voice, a male voice still beats Paulina');
+    });
+
+    test('a downloaded Premium or Enhanced voice wins, per language and gender', () {
+      final voices = [
+        ..._stockIphone,
+        _v('Ava', 'en-US', 'female', 'com.apple.voice.premium.en-US.Ava', quality: 'premium'),
+        _v('Zoe', 'en-US', 'female', 'com.apple.voice.enhanced.en-US.Zoe', quality: 'enhanced'),
+        _v('Paulina', 'es-MX', 'female', 'com.apple.voice.enhanced.es-MX.Paulina', quality: 'enhanced'),
+        _v('Evan', 'en-US', 'male', 'com.apple.voice.enhanced.en-US.Evan', quality: 'enhanced'),
+      ];
+      expect(_pick(voices, Coaches.ava), 'com.apple.voice.premium.en-US.Ava');
+      expect(_pick(voices, Coaches.sofia), 'com.apple.voice.enhanced.es-MX.Paulina');
+      expect(_pick(voices, Coaches.ethan), 'com.apple.voice.enhanced.en-US.Evan');
+      final enhancedOnly = voices.where((v) => v['quality'] != 'premium').toList();
+      expect(_pick(enhancedOnly, Coaches.ava), 'com.apple.voice.enhanced.en-US.Zoe');
+    });
+
+    test('voice in use and the Premium hint follow the installed voices; refreshVoices picks up a download', () async {
+      const channel = MethodChannel('flutter_tts');
+      final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'getVoices') {
+          return [
+            ..._stockIphone,
+            _v('Ava', 'en-US', 'female', 'com.apple.voice.premium.en-US.Ava', quality: 'premium'),
+          ];
+        }
+        return 1;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final s = DeviceVoiceService.forTesting(FlutterTts(), [..._stockIphone]);
+      expect(s.voiceInUse(Coaches.ava), (name: 'Samantha', quality: DeviceVoiceService.qualityCompact));
+      expect(s.hasNaturalVoice(Coaches.ava), isFalse);
+      await s.refreshVoices();
+      expect(s.voiceInUse(Coaches.ava)?.name, 'Ava');
+      expect(s.hasNaturalVoice(Coaches.ava), isTrue);
+      expect(s.hasNaturalVoice(Coaches.sofia), isFalse);
+    });
+  });
+
+  group('text normalization before speaking', () {
+    test('the allowance notice reads its time naturally (EN / ES)', () {
+      expect(SpeechText.clean("Today's coaching allowance is used up. Your coach will be back at 4:00 PM.", CoachLanguage.en),
+          endsWith('back at 4 p m.'));
+      final es = SpeechText.clean('Se agotó el cupo de coaching de hoy. Tu coach volverá a las 1:47 AM.', CoachLanguage.es);
+      expect(es, contains('a la 1:47 de la madrugada'));
+      expect(SpeechText.clean('Tu coach volverá a las 10:30 PM.', CoachLanguage.es), contains('a las 10:30 de la noche'));
+    });
+
+    test('numbers joined to words, OK, markdown, emoji and links', () {
+      expect(SpeechText.clean('Try a 1-day plan and a 3-step opener.', CoachLanguage.en), 'Try a 1 day plan and a 3 step opener.');
+      expect(SpeechText.clean('OK, **you got this** 😊 https://example.com', CoachLanguage.en), 'okay, you got this');
+      expect(SpeechText.clean('Plan de 1-día, ¿OK?', CoachLanguage.es), 'Plan de 1 día, ¿OK?');
+    });
+  });
+
+  testWidgets('the Premium-voice tip names the voice the coach uses on this device', (t) async {
+    final app = await makeState(prefs: onboardedPrefs());
+    final voice = DeviceVoiceService.forTesting(FlutterTts(), [..._stockIphone]);
+    await t.pumpWidget(wrap(
+      app,
+      MaterialApp(
+        theme: AppTheme.dark,
+        localizationsDelegates: localizationsDelegates,
+        supportedLocales: AppLocales.supported,
+        home: Builder(builder: (c) => TextButton(onPressed: () => showPremiumVoiceTip(c), child: const Text('open'))),
+      ),
+      voice: voice,
+    ));
+    await t.tap(find.text('open'));
+    await t.pumpAndSettle();
+    expect(find.text("Ava's voice on this device: Samantha (Standard)"), findsOneWidget);
+    expect(find.textContaining('Accessibility › Spoken Content › Voices'), findsOneWidget);
+  });
+}

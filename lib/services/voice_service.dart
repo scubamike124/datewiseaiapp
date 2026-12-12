@@ -92,9 +92,10 @@ class CoachVoiceProfile {
   final String kokoroVoice;
 
   static const _enFemale = ['Ava', 'Samantha', 'Allison', 'Susan', 'Zoe', 'Nicky', 'Joelle', 'Noelle'];
-  static const _enMale = ['Evan', 'Nathan', 'Alex', 'Tom', 'Aaron', 'Daniel', 'Fred', 'Reed'];
+  // Real voices only: the Eloquence (Reed, Eddy, Flo…) and novelty (Fred) voices are ranked last by quality.
+  static const _enMale = ['Evan', 'Nathan', 'Alex', 'Tom', 'Aaron', 'Daniel', 'Arthur', 'Oliver'];
   static const _esFemale = ['Paulina', 'Mónica', 'Monica', 'Marisol', 'Angélica', 'Angelica', 'Isabela', 'Soledad'];
-  static const _esMale = ['Juan', 'Jorge', 'Diego', 'Carlos', 'Eddy', 'Reed'];
+  static const _esMale = ['Juan', 'Jorge', 'Diego', 'Carlos'];
 
   static const _enLocales = ['en-US', 'en-GB', 'en-AU', 'en'];
   /// Mexican Spanish first (the owner's choice), then US and Latin-American
@@ -426,7 +427,7 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
   final LipSyncDriver lipSync = LipSyncDriver();
 
   final FlutterTts _tts;
-  final List<Map<String, String>> _voices;
+  List<Map<String, String>> _voices;
   final _speaking = ValueNotifier<bool>(false);
   final Map<String, Map<String, String>?> _chosen = {};
 
@@ -497,7 +498,13 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
   ValueListenable<bool> get speaking => _speaking;
 
   Map<String, String>? _voiceFor(Coach coach, CoachLanguage language) =>
-      _chosen.putIfAbsent('${coach.id}/${language.name}', () => pickVoiceDistinct(_voices, coach, language));
+      _chosen.putIfAbsent('${coach.id}/${language.name}', () {
+        final v = pickVoiceDistinct(_voices, coach, language);
+        // Which system voice each coach got on this device (Xcode console / device log; no user data).
+        debugPrint('DateWise voice ${coach.id}/${language.name}: '
+            '${v == null ? 'system default for ${language.locale}' : '${v['name']} (${v['locale']}, ${v['quality'] ?? '?'}, ${v['identifier'] ?? '?'})'}');
+        return v;
+      });
 
   /// [pickVoice], but a coach speaking the other language avoids the voice
   /// of that language's own same-gender coach when the device has another
@@ -556,20 +563,7 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
       return null;
     }
 
-    String ident(Map<String, String> v) => '${v['identifier'] ?? ''} ${v['name'] ?? ''}'.toLowerCase();
-    // Siri / neural voices > Premium > Enhanced > default > "compact" > the
-    // old novelty voices (Fred, Albert, Bells...). The identifier is used
-    // when the quality field is missing.
-    int quality(Map<String, String> v) {
-      final q = norm(v['quality']);
-      final id = ident(v);
-      if (id.contains('siri') || id.contains('neural')) return 5;
-      if (q == 'premium' || id.contains('.premium.') || id.contains('(premium)')) return 4;
-      if (q == 'enhanced' || id.contains('.enhanced.') || id.contains('(enhanced)')) return 3;
-      if (id.contains('speech.synthesis.voice.')) return 0;
-      if (id.contains('.compact.') || id.contains('(compact)')) return 1;
-      return 2;
-    }
+    int quality(Map<String, String> v) => voiceQuality(v);
 
     // Premium and Enhanced voices (free downloads in iOS Settings) sound far
     // more natural, so quality comes first, then the coach's known names.
@@ -589,11 +583,14 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
     }
 
     bool free(Map<String, String> v) => !avoid.contains(v['identifier'] ?? '${v['name']}|${v['locale']}');
-    bool conversational(Map<String, String> v) => quality(v) > 0;
+    // Eloquence voices (Flo, Sandy, Shelley, Reed, Eddy…) are installed on every iPhone and sound robotic: they are
+    // used only when no other voice of the coach's gender exists.
+    bool conversational(Map<String, String> v) => quality(v) > qualityEloquence;
+    bool anyVoice(Map<String, String> v) => quality(v) > qualityNovelty;
     // A downloaded voice in a compatible accent beats a compact voice.
     // Keep Latin American Spanish ahead of es-ES in this preference pass.
     bool preferredQuality(Map<String, String> v) {
-      if (quality(v) < 3) return false;
+      if (quality(v) < qualityEnhanced) return false;
       return profile.locales.first.startsWith('en') || !inLocale(v, 'es-ES');
     }
 
@@ -603,7 +600,55 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
         best((v) => genderMatch(v) == true && conversational(v)) ??
         best((v) => genderMatch(v) == null && conversational(v) && free(v)) ??
         best((v) => genderMatch(v) == null && conversational(v)) ??
-        best(conversational);
+        // A robotic voice of the coach's gender before a natural one of the other gender (Diego never speaks as
+        // Paulina); the chat then suggests downloading a better voice.
+        best((v) => genderMatch(v) == true && anyVoice(v)) ??
+        best(conversational) ??
+        best(anyVoice);
+  }
+
+  static const qualityNovelty = 0, qualityEloquence = 1, qualityCompact = 2, qualityDefault = 3;
+  static const qualityEnhanced = 4, qualityPremium = 5, qualitySiri = 6;
+
+  /// How natural a system voice sounds, from AVSpeechSynthesisVoice's quality and identifier (flutter_tts getVoices):
+  /// Siri (rarely offered to apps) > Premium > Enhanced (free downloads in iOS Settings) > default > compact >
+  /// Eloquence (the robotic voices every iPhone ships: com.apple.eloquence.*) > novelty (Fred, Albert, Bells…).
+  @visibleForTesting
+  static int voiceQuality(Map<String, String> v) {
+    final q = (v['quality'] ?? '').toLowerCase();
+    final id = '${v['identifier'] ?? ''} ${v['name'] ?? ''}'.toLowerCase();
+    if (id.contains('siri') || id.contains('neural')) return qualitySiri;
+    if (q == 'premium' || id.contains('.premium.') || id.contains('(premium)')) return qualityPremium;
+    if (q == 'enhanced' || id.contains('.enhanced.') || id.contains('(enhanced)')) return qualityEnhanced;
+    if (id.contains('speech.synthesis.voice.')) return qualityNovelty;
+    if (id.contains('.eloquence.')) return qualityEloquence;
+    if (id.contains('compact.') || id.contains('(compact)')) return qualityCompact;
+    return qualityDefault;
+  }
+
+  /// The system voice [coach] speaks with in their own language on this device (null: the language default), and
+  /// whether it is a Premium or Enhanced one. Shown in Settings › More natural coach voices.
+  ({String name, int quality})? voiceInUse(Coach coach) {
+    final v = _voiceFor(coach, coach.language);
+    if (v == null) return null;
+    return (name: v['name'] ?? '', quality: voiceQuality(v));
+  }
+
+  /// Whether [coach] has a Premium or Enhanced voice here (otherwise the chat suggests downloading one, once).
+  bool hasNaturalVoice(Coach coach) => (voiceInUse(coach)?.quality ?? 0) >= qualityEnhanced;
+
+  /// Reads the installed voices again (back from Settings after downloading a Premium voice): the next utterance
+  /// uses the best one without restarting the app.
+  Future<void> refreshVoices() async {
+    try {
+      final raw = await _tts.getVoices;
+      if (raw is! List) return;
+      _voices = <Map<String, String>>[
+        for (final v in raw)
+          if (v is Map) {for (final e in v.entries) '${e.key}': '${e.value}'},
+      ];
+      _chosen.clear();
+    } catch (_) {}
   }
 
   Future<Map<String, String>?> _selectVoice(Coach coach, CoachLanguage language, int gen) async {

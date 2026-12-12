@@ -1747,6 +1747,48 @@ abstract class AppLocalizations {
   /// **'Listening stopped because the audio changed. Tap the microphone to try again.'**
   String get voiceListeningInterrupted;
 
+  /// No description provided for @voiceQualityTip.
+  ///
+  /// In en, this message translates to:
+  /// **'For a more natural voice, download a free Premium voice.'**
+  String get voiceQualityTip;
+
+  /// No description provided for @voiceQualityHow.
+  ///
+  /// In en, this message translates to:
+  /// **'How'**
+  String get voiceQualityHow;
+
+  /// No description provided for @voiceQualityLabelPremium.
+  ///
+  /// In en, this message translates to:
+  /// **'Premium'**
+  String get voiceQualityLabelPremium;
+
+  /// No description provided for @voiceQualityLabelEnhanced.
+  ///
+  /// In en, this message translates to:
+  /// **'Enhanced'**
+  String get voiceQualityLabelEnhanced;
+
+  /// No description provided for @voiceQualityLabelStandard.
+  ///
+  /// In en, this message translates to:
+  /// **'Standard'**
+  String get voiceQualityLabelStandard;
+
+  /// No description provided for @voiceQualityLabelBasic.
+  ///
+  /// In en, this message translates to:
+  /// **'Basic'**
+  String get voiceQualityLabelBasic;
+
+  /// No description provided for @voiceQualityInUse.
+  ///
+  /// In en, this message translates to:
+  /// **'{name}\'s voice on this device: {voice}'**
+  String voiceQualityInUse(String name, String voice);
+
   /// No description provided for @voiceKeptInComposer.
   ///
   /// In en, this message translates to:
@@ -1792,7 +1834,7 @@ abstract class AppLocalizations {
   /// Premium-voice tip: steps (iOS Settings path).
   ///
   /// In en, this message translates to:
-  /// **'If your coach uses a system voice, Premium or Enhanced voices are optional. Find them in Settings › Accessibility › Spoken Content › Voices.'**
+  /// **'For the most natural sound, download a free Premium or Enhanced voice: Settings › Accessibility › Spoken Content › Voices › English (Spanish for Sofía and Diego), tap a voice such as Ava and download Premium. DateWise uses it automatically.'**
   String get voiceQualityBody;
 
   /// Premium-voice tip: close button.

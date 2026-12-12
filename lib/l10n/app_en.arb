@@ -723,6 +723,23 @@
   "voiceEndConversation": "End conversation",
   "voicePausedHint": "Tap the microphone to keep talking",
   "voiceListeningInterrupted": "Listening stopped because the audio changed. Tap the microphone to try again.",
+  "voiceQualityTip": "For a more natural voice, download a free Premium voice.",
+  "voiceQualityHow": "How",
+  "voiceQualityLabelPremium": "Premium",
+  "voiceQualityLabelEnhanced": "Enhanced",
+  "voiceQualityLabelStandard": "Standard",
+  "voiceQualityLabelBasic": "Basic",
+  "voiceQualityInUse": "{name}'s voice on this device: {voice}",
+  "@voiceQualityInUse": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "voice": {
+        "type": "String"
+      }
+    }
+  },
   "voiceKeptInComposer": "Your coach is still replying. What you said is in the message box.",
   "avatarAnimated": "{name}, animated AI coach",
   "@avatarAnimated": {
@@ -768,7 +785,7 @@
   "@voiceQualityTitle": {
     "description": "Premium-voice tip: title."
   },
-  "voiceQualityBody": "If your coach uses a system voice, Premium or Enhanced voices are optional. Find them in Settings › Accessibility › Spoken Content › Voices.",
+  "voiceQualityBody": "For the most natural sound, download a free Premium or Enhanced voice: Settings › Accessibility › Spoken Content › Voices › English (Spanish for Sofía and Diego), tap a voice such as Ava and download Premium. DateWise uses it automatically.",
   "@voiceQualityBody": {
     "description": "Premium-voice tip: steps (iOS Settings path)."
   },
