@@ -1,0 +1,38 @@
+name: Apple app and subscription preflight
+
+on:
+  workflow_call:
+    inputs:
+      bundle_id:
+        type: string
+        required: true
+      product_ids:
+        type: string
+        required: true
+    secrets:
+      APP_STORE_CONNECT_API_KEY_ID:
+        required: true
+      APP_STORE_CONNECT_ISSUER_ID:
+        required: true
+      APP_STORE_CONNECT_API_KEY_P8:
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Check existing Apple identifiers and product states
+        run: node tool/asc/catalog_preflight.mjs
+        env:
+          APPLE_BUNDLE_ID: ${{ inputs.bundle_id }}
+          APPLE_PRODUCT_IDS: ${{ inputs.product_ids }}
+          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.APP_STORE_CONNECT_API_KEY_P8 }}

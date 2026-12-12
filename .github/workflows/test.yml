@@ -7,6 +7,14 @@ on:
   pull_request:
   workflow_dispatch:
     inputs:
+      remote_apple_catalog_probe:
+        description: Read Smart Remote app and subscription configuration from the authorized Apple account
+        type: boolean
+        default: false
+      apple_catalog_probe:
+        description: Read DateWise app and subscription configuration from Apple
+        type: boolean
+        default: false
       ava_audio_probe:
         description: Run two bounded authenticated Ava conversations and WAV checks
         type: boolean
@@ -31,6 +39,28 @@ env:
   FLUTTER_VERSION: '3.47.9'
 
 jobs:
+  apple-catalog-probe:
+    if: github.event_name == 'workflow_dispatch' && inputs.apple_catalog_probe
+    uses: ./.github/workflows/apple-catalog-preflight.yml
+    with:
+      bundle_id: com.datewise.datewiseAi
+      product_ids: datewise_premium_monthly
+    secrets:
+      APP_STORE_CONNECT_API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+      APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+      APP_STORE_CONNECT_API_KEY_P8: ${{ secrets.APP_STORE_CONNECT_API_KEY_P8 }}
+
+  remote-apple-catalog-probe:
+    if: github.event_name == 'workflow_dispatch' && inputs.remote_apple_catalog_probe
+    uses: ./.github/workflows/apple-catalog-preflight.yml
+    with:
+      bundle_id: com.amberone.universalremote
+      product_ids: com.amberone.universalremote.pro.monthly,com.amberone.universalremote.pro.annual,com.amberone.universalremote.home.monthly,com.amberone.universalremote.home.annual
+    secrets:
+      APP_STORE_CONNECT_API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+      APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+      APP_STORE_CONNECT_API_KEY_P8: ${{ secrets.APP_STORE_CONNECT_API_KEY_P8 }}
+
   ava-audio-probe:
     if: github.event_name == 'workflow_dispatch' && inputs.ava_audio_probe
     runs-on: ubuntu-latest
@@ -40,9 +70,13 @@ jobs:
         with:
           persist-credentials: false
       - name: Verify the authenticated Ava pipeline
-        run: python3 tool/live/ava_audio_smoke.py
+        run: node tool/asc/sandbox_entitlement.mjs
         env:
           DW_TEST_JWS: ${{ secrets.DW_TEST_JWS }}
+          APPLE_IAP_KEY_ID: ${{ secrets.APPLE_IAP_KEY_ID }}
+          APPLE_IAP_ISSUER_ID: ${{ secrets.APPLE_IAP_ISSUER_ID }}
+          APPLE_IAP_KEY_P8: ${{ secrets.APPLE_IAP_KEY_P8 }}
+          APPLE_SANDBOX_TRANSACTION_ID: ${{ secrets.APPLE_SANDBOX_TRANSACTION_ID }}
 
   staging-log-probe:
     if: github.event_name == 'workflow_dispatch' && inputs.staging_log_probe
@@ -94,7 +128,7 @@ jobs:
           echo "::notice title=DateWise prerequisites::Railway health ready. Sandbox entitlement configured: $HAS_SANDBOX."
 
   test:
-    if: github.event_name != 'workflow_dispatch' || (!inputs.coach_route_probe && !inputs.staging_log_probe && !inputs.ava_audio_probe)
+    if: github.event_name != 'workflow_dispatch' || (!inputs.coach_route_probe && !inputs.staging_log_probe && !inputs.ava_audio_probe && !inputs.apple_catalog_probe && !inputs.remote_apple_catalog_probe)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
