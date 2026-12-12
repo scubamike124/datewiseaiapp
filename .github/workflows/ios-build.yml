@@ -101,7 +101,45 @@ env:
   FLUTTER_VERSION: '3.47.9'
 
 jobs:
+  hosted-kokoro:
+    name: Hosted Kokoro verification
+    if: github.event_name == 'workflow_dispatch' && inputs.require_kokoro
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Verify Railway synthesis with StoreKit Sandbox
+        env:
+          SPEECH_URL: ${{ inputs.kokoro_trial_origin || vars.DW_KOKORO_SPEECH_URL }}
+          KOKORO_TEST_ENTITLEMENT: ${{ secrets.DW_TEST_JWS }}
+          AVATAR: ${{ inputs.avatar_audio_path }}
+          BACKEND: ${{ inputs.coach_backend }}
+        run: |
+          if [[ "$AVATAR" != true || "$BACKEND" != staging ||
+                "$SPEECH_URL" != https://datewise-kokoro-trial-staging.up.railway.app ]]; then
+            echo "::error::Hosted verification requires the isolated DateWise Railway origin and staging avatar settings."
+            exit 1
+          fi
+          curl --proto '=https' --fail --silent --show-error --max-time 20 "$SPEECH_URL/health" |
+            jq -e '.ready == true' >/dev/null
+          code=$(curl --proto '=https' --silent --show-error --max-time 10 \
+            --output /dev/null --write-out '%{http_code}' \
+            -H 'Content-Type: application/json' \
+            -d '{"voice":"af_bella","lang":"en-us","speed":0.92,"text":"Hello."}' "$SPEECH_URL/v1/speech")
+          if [[ "$code" != 403 ]]; then
+            echo "::error::Expected HTTP 403 without entitlement, received $code."
+            exit 1
+          fi
+          echo "Railway health and unauthenticated rejection passed."
+          if [[ -z "$KOKORO_TEST_ENTITLEMENT" ]]; then
+            echo "::error::The DateWise DW_TEST_JWS Sandbox secret is unavailable to this workflow."
+            exit 1
+          fi
+          python3 backend/kokoro/smoke.py "$SPEECH_URL"
+
   unsigned:
+    needs: hosted-kokoro
+    if: always() && (needs.hosted-kokoro.result == 'skipped' || needs.hosted-kokoro.result == 'success')
     name: Unsigned release build (no codesign)
     # Standard Intel runner for required PR checks when the arm64 pool is saturated.
     runs-on: ${{ github.event_name == 'pull_request' && 'macos-26-intel' || 'macos-latest' }}
@@ -213,7 +251,8 @@ jobs:
 
   signed-testflight:
     name: Signed IPA / TestFlight (manual, needs secrets)
-    if: github.event_name == 'workflow_dispatch' && inputs.signed_build
+    needs: hosted-kokoro
+    if: always() && github.event_name == 'workflow_dispatch' && inputs.signed_build && (needs.hosted-kokoro.result == 'skipped' || needs.hosted-kokoro.result == 'success')
     runs-on: macos-latest
     timeout-minutes: 60
     # No secrets at job level: each step gets only the secrets it uses. The
