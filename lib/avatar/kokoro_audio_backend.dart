@@ -9,6 +9,8 @@ import '../services/voice_timing.dart';
 import 'kokoro_speech.dart';
 import 'speech_audio.dart';
 
+typedef _SpeechRequest = ({String text, String? voice, String lang, double speed, String? token});
+
 /// Plays one rendered clip. The app uses a video_player implementation; tests use a fake, so the event order is checked
 /// without a device.
 abstract class KokoroClipPlayer {
@@ -51,26 +53,42 @@ class KokoroSpeechAudioBackend implements SpeechAudioBackend {
   @override
   Stream<SpeechAudioEvent> get events => _events.stream;
 
-  ({String text, String? voice, String lang, double speed, String token})? _prefetchKey;
-  Future<http.Response?>? _prefetchResponse;
+  /// Renders asked for ahead of playback (the next sentence while one plays), by request. At most [maxPrefetched]
+  /// are kept: the renderer queues only a few requests.
+  final _prefetched = <_SpeechRequest, Future<http.Response?>>{};
+  static const maxPrefetched = 2;
 
-  void clearPrefetch() {
-    _prefetchKey = null;
-    _prefetchResponse = null;
-  }
+  void clearPrefetch() => _prefetched.clear();
 
+  static String _langOf(String language) => language.toLowerCase().startsWith('es') ? 'es' : 'en-us';
+
+  /// Starts rendering [text] now, so a later [speak] of the same text, voice, language and rate plays it without
+  /// waiting for the render.
   void prefetch(String text, String voice, String language, double rate) {
     final token = EntitlementToken.current;
-    if (_prefetchResponse != null || token == null) return;
-    final lang = language.toLowerCase().startsWith('es') ? 'es' : 'en-us';
-    final speed = speedFor(rate);
-    _prefetchKey = (text: text, voice: voice, lang: lang, speed: speed, token: token);
+    if (token == null || _prefetched.length >= maxPrefetched) return;
+    final request = (text: text, voice: voice, lang: _langOf(language), speed: speedFor(rate), token: token);
     // This future can finish before playback attaches. Keep failed requests
     // handled and let normal playback report the error.
-    _prefetchResponse = _render(text, voice, lang, speed, token).then<http.Response?>(
-      (response) => response,
-      onError: (Object _) => null,
-    );
+    _prefetched.putIfAbsent(
+        request,
+        () => _render(text, voice, request.lang, request.speed, token).then<http.Response?>(
+              (response) => response,
+              onError: (Object _) => null,
+            ));
+  }
+
+  /// Asks the renderer to load its model ahead of the first sentence (`POST /v1/warm`; nothing is rendered or
+  /// charged). Errors are ignored: the first sentence then simply pays the cold start.
+  Future<void> warmUp() async {
+    final token = EntitlementToken.current;
+    if (token == null) return;
+    try {
+      await _client
+          .post(baseUrl.resolve('/v1/warm'), headers: {'X-DateWise-Entitlement': token})
+          .timeout(const Duration(seconds: 10));
+      VoiceTiming.mark('kokoro_warm_requested');
+    } catch (_) {}
   }
 
   Future<http.Response> _render(String text, String? voice, String lang, double speed, String? token) async {
@@ -92,19 +110,18 @@ class KokoroSpeechAudioBackend implements SpeechAudioBackend {
   Future<void> speak({required String text, String? voice, required String language, required double rate, required double pitch}) async {
     final gen = ++_generation;
     _busy = true;
+    final String lang = _langOf(language);
+    final token = EntitlementToken.current;
+    final speed = speedFor(rate);
+    // The request goes out before anything is awaited, so a sentence asked for ahead of time right after this call is
+    // rendered after this one (the renderer works in arrival order).
+    final key = (text: text, voice: voice, lang: lang, speed: speed, token: token);
+    final pending = _prefetched.remove(key) ??
+        _render(text, voice, lang, speed, token).then<http.Response?>((r) => r, onError: (Object _) => null);
     await _playingSub?.cancel();
     _playingSub = null;
-    final String lang = language.toLowerCase().startsWith('es') ? 'es' : 'en-us';
     try {
-      final token = EntitlementToken.current;
-      final speed = speedFor(rate);
-      final prefetched = _prefetchKey == (text: text, voice: voice, lang: lang, speed: speed, token: token)
-          ? _prefetchResponse
-          : null;
-      clearPrefetch();
-      final response = prefetched == null
-          ? await _render(text, voice, lang, speed, token)
-          : await prefetched;
+      final response = await pending;
       if (response == null) throw StateError('Kokoro request failed');
       if (gen != _generation) return;
       if (response.statusCode != 200) {

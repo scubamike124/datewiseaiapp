@@ -154,6 +154,54 @@ class SpeechText {
     return out;
   }
 
+  /// A sentence boundary in raw reply text: a terminator (with closing quotes, brackets or markdown), whitespace, and
+  /// the first character of the next sentence (so the boundary is only final once that character has arrived). Not
+  /// after a list number ("1.") or a common abbreviation ("Dr.", "Sra.", "etc.").
+  static final RegExp _streamBoundary =
+      RegExp(r'(?<=[.!?…]["”’)\]*_]{0,3})(?<!(?:^|\n)\s*\d{1,2}[.)])(?<!\b(?:Dr|Dra|Mr|Mrs|Ms|Sr|Sra|Srta|St|Ud|Uds|vs|etc)\.)\s+(?=["“¿¡(\[*_]*[\p{L}\p{N}])|\n\s*\n(?=\s*\S)', unicode: true);
+
+  /// The part of [partial], a reply still arriving, that can be spoken now: everything up to the last sentence or
+  /// paragraph boundary that is final. A last line that may still become the OPTIONS line (the copy line, which is
+  /// never spoken) is held back. Empty when no sentence is complete yet.
+  static String streamingPrefix(String partial) {
+    var t = partial.replaceAll('\r', '');
+    final lastLine = t.lastIndexOf('\n');
+    if (lastLine >= 0) {
+      final tail = t.substring(lastLine + 1).trimLeft().toUpperCase();
+      const marker = 'OPTIONS';
+      final head = tail.length > marker.length ? tail.substring(0, marker.length) : tail;
+      if (marker.startsWith(head)) t = t.substring(0, lastLine);
+    }
+    final boundary = _streamBoundary.allMatches(t).lastOrNull;
+    return boundary == null ? '' : t.substring(0, boundary.start);
+  }
+
+  /// The silence between two pieces of a streamed reply, from the raw text that separates them ([gap], the
+  /// whitespace after the first piece; [before], the first piece).
+  static Duration streamGap(String before, String gap) {
+    if (RegExp(r'\n\s*\n').hasMatch(gap)) return paragraphPause;
+    if (gap.contains('\n') && RegExp(r'[.!?…:;]["”’)\]*_]*$').hasMatch(before.trimRight())) return paragraphPause;
+    return sentencePause;
+  }
+
+  /// [chunks] with its first chunk cut at a comma, semicolon or colon when it is longer than [max] characters, so the
+  /// first audio of a reply is short to render (server speech renders in proportion to the text). Unchanged when
+  /// there is no such boundary with at least [minPiece] characters on each side.
+  static List<SpeechChunk> quickStart(List<SpeechChunk> chunks, {int max = 80, int minPiece = 20}) {
+    if (chunks.isEmpty || chunks.first.text.length <= max) return chunks;
+    final first = chunks.first.text;
+    for (final m in RegExp(r'[,;:]\s+').allMatches(first)) {
+      if (m.end < minPiece) continue;
+      if (first.length - m.end < minPiece) break;
+      return [
+        SpeechChunk(first.substring(0, m.end).trim(), clausePause),
+        SpeechChunk(first.substring(m.end).trim(), chunks.first.pause),
+        ...chunks.skip(1),
+      ];
+    }
+    return chunks;
+  }
+
   static List<({String text, bool clause})> _sentences(String paragraph) {
     final out = <({String text, bool clause})>[];
     // A terminator (with closing quotes/brackets) followed by a space.

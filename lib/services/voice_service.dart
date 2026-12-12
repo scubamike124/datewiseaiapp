@@ -24,6 +24,16 @@ abstract class VoiceService {
   ValueListenable<bool> get speaking;
 
   Future<void> speak(String text, Coach coach);
+
+  /// Reads a reply that is still arriving. [text] is the whole reply so far; complete sentences start at once and
+  /// later calls with the same [key] (the message) add the sentences that have arrived since. [done] marks the final
+  /// text. A reply that was stopped is not resumed or restarted by later calls with its key.
+  Future<void> speakStreaming(String text, Coach coach, {required bool done, required Object key});
+
+  /// Prepares the voice for a reply that is about to come (the user started talking), so its first sentence does not
+  /// wait for a cold start. Never speaks.
+  void warmUp();
+
   Future<void> stop();
 }
 
@@ -37,6 +47,10 @@ class NoVoiceService implements VoiceService {
   ValueListenable<bool> get speaking => _speaking;
   @override
   Future<void> speak(String text, Coach coach) async {}
+  @override
+  Future<void> speakStreaming(String text, Coach coach, {required bool done, required Object key}) async {}
+  @override
+  void warmUp() {}
   @override
   Future<void> stop() async {}
 }
@@ -175,8 +189,9 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
   static Duration audioStartTimeout = const Duration(seconds: 3);
 
   /// Kokoro renders each chunk before playback. Bound server and startup latency
-  /// so a stalled service does not make the conversation wait indefinitely.
-  static Duration kokoroStartTimeout = const Duration(seconds: 5);
+  /// so a stalled service does not make the conversation wait indefinitely. A build that requires Kokoro has no
+  /// Apple voice to fall back on (giving up means silence), so it waits longer for a cold renderer.
+  static Duration kokoroStartTimeout = Duration(seconds: requireKokoro ? 10 : 5);
   @visibleForTesting
   static Duration kokoroRetryDelay = const Duration(seconds: 30);
   final Stopwatch _kokoroBackoff = Stopwatch();
@@ -208,22 +223,42 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
 
   final SpeechAudioBackend? _audio;
   final kokoroFailures = ValueNotifier<int>(0);
-  static const requireKokoro = bool.fromEnvironment('DW_REQUIRE_KOKORO');
+  /// An internal Kokoro verification build (DW_REQUIRE_KOKORO): no Apple voice fallback, so a Kokoro failure is
+  /// silent and reported. Settable for tests only.
+  @visibleForTesting
+  static bool requireKokoro = const bool.fromEnvironment('DW_REQUIRE_KOKORO');
 
   void resetKokoroPrefetch() {
     final audio = _audio;
     if (audio is KokoroSpeechAudioBackend) audio.clearPrefetch();
   }
 
-  void prefetchKokoro(String text, Coach coach) {
+  /// Asks the Kokoro renderer to load its model now (the user started talking): the reply's first sentence then
+  /// does not wait for a cold start. At most once a minute; nothing is rendered or spoken.
+  @override
+  void warmUp() {
     final audio = _audio;
     if (audio is! KokoroSpeechAudioBackend || !_audioPathOn) return;
-    final (chunks, replyLanguage) = _speechChunks(text, coach);
-    // Wait for the next chunk so a streamed fragment is never rendered.
-    if (chunks.length < 2 || !RegExp(r'[.!?…]["”’)]?$').hasMatch(chunks.first.text)) return;
-    final profile = CoachVoiceProfile.of(coach);
-    final language = ReplyLanguage.detect(chunks.first.text, fallback: replyLanguage);
-    audio.prefetch(chunks.first.text, profile.kokoroVoice, language.locale, profile.rate);
+    if (_lastWarmUp.isRunning && _lastWarmUp.elapsed < warmUpInterval) return;
+    _lastWarmUp
+      ..reset()
+      ..start();
+    unawaited(audio.warmUp());
+  }
+
+  final Stopwatch _lastWarmUp = Stopwatch();
+  static const warmUpInterval = Duration(seconds: 60);
+
+  /// Renders the sentence after the one starting now while that one plays, so Kokoro has no render gap between
+  /// sentences (build 55319 rendered each sentence only after the previous one had finished playing).
+  void _prefetchAhead(_ReplySpeech reply, int i, CoachLanguage language, CoachVoiceProfile profile) {
+    final audio = _audio;
+    if (audio is! KokoroSpeechAudioBackend || !_audioPathOn || reply.gen != _generation) return;
+    if (i + 1 >= reply.chunks.length || reply.prefetched > i + 1) return;
+    reply.prefetched = i + 2;
+    final next = reply.chunks[i + 1].text;
+    final nextLanguage = ReplyLanguage.detect(next, fallback: language);
+    audio.prefetch(next, profile.kokoroVoice, nextLanguage.locale, profile.rate);
   }
   StreamSubscription<SpeechAudioEvent>? _audioSub;
   bool _audioFailed = false;
@@ -239,7 +274,9 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
       !_audioFailed &&
       (_audio is! KokoroSpeechAudioBackend ||
           (_kokoroFallbackGeneration != _generation &&
-              (!_kokoroBackoff.isRunning || _kokoroBackoff.elapsed >= kokoroRetryDelay)));
+              // Without an Apple fallback, backing off only silences the next replies: build 55319 stayed silent
+              // for 30 s after one slow render. A required Kokoro is retried on the next reply.
+              (requireKokoro || !_kokoroBackoff.isRunning || _kokoroBackoff.elapsed >= kokoroRetryDelay)));
 
   void _backOffKokoro() {
     _kokoroFallbackGeneration = _generation;
@@ -577,26 +614,91 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
     return null;
   }
 
-  (List<SpeechChunk>, CoachLanguage) _speechChunks(String text, Coach coach) {
+  /// [text] (one piece of a reply) as spoken chunks. [replyLanguage] is the language of the reply so far.
+  List<SpeechChunk> _chunksOf(String text, CoachLanguage replyLanguage) {
     final stripped = SpeechText.stripMarkup(text);
-    final replyLanguage = ReplyLanguage.detect(stripped, fallback: coach.language);
     final clean = stripped.split(RegExp(r'\n\s*\n')).map((paragraph) {
       final language = ReplyLanguage.detect(paragraph, fallback: replyLanguage);
       return SpeechText.normalize(paragraph, language);
     }).join('\n\n');
-    final chunks = SpeechText.chunks(clean);
-    return (chunks, replyLanguage);
+    return SpeechText.chunks(clean);
   }
+
+  /// The reply being read aloud (by [speak] or [speakStreaming]).
+  _ReplySpeech? _reply;
 
   @override
   Future<void> speak(String text, Coach coach) async {
-    final (chunks, replyLanguage) = _speechChunks(text, coach);
-    if (chunks.isEmpty) return;
-    final gen = ++_generation;
+    _reply?.cancel();
+    final reply = _ReplySpeech(coach, ++_generation, null);
+    _reply = reply;
+    _addText(reply, text, done: true);
+    await _startReply(reply);
+  }
+
+  @override
+  Future<void> speakStreaming(String text, Coach coach, {required bool done, required Object key}) async {
+    var reply = _reply;
+    if (reply != null && reply.key == key && (reply.gen != _generation || reply.done)) {
+      // Stopped, replaced or already complete: never restarted from its first sentence.
+      return;
+    }
+    if (reply == null || reply.key != key) {
+      // Nothing of this reply can be spoken yet: wait for its first complete sentence.
+      if (!done && SpeechText.streamingPrefix(text).trim().isEmpty) return;
+      _reply?.cancel();
+      reply = _ReplySpeech(coach, ++_generation, key);
+      _reply = reply;
+      _addText(reply, text, done: done);
+      await _startReply(reply);
+      return;
+    }
+    final before = reply.chunks.length;
+    _addText(reply, text, done: done);
+    final playing = reply.playing;
+    if (reply.chunks.length > before && playing != null) {
+      _prefetchAhead(reply, playing, reply.language ?? coach.language, CoachVoiceProfile.of(coach));
+    }
+  }
+
+  /// Adds the part of [text] (the whole reply so far) that is complete and not yet queued to [reply].
+  void _addText(_ReplySpeech reply, String text, {required bool done}) {
+    final ready = done ? text : SpeechText.streamingPrefix(text);
+    if (ready.length > reply.consumed && ready.startsWith(reply.source)) {
+      final piece = ready.substring(reply.consumed);
+      final coach = reply.coach;
+      // The reply's language so far: a coach answering in the other language is read in that language.
+      final stripped = SpeechText.stripMarkup(ready);
+      final replyLanguage = ReplyLanguage.detect(stripped, fallback: coach.language);
+      var chunks = _chunksOf(piece, replyLanguage);
+      if (chunks.isNotEmpty) {
+        if (reply.chunks.isEmpty && _audio is KokoroSpeechAudioBackend && _audioPathOn) {
+          chunks = SpeechText.quickStart(chunks);
+        }
+        if (reply.chunks.isNotEmpty) {
+          // The last queued chunk was the end of the text so far; now something follows it.
+          final last = reply.chunks.removeLast();
+          final gap = RegExp(r'^\s*').stringMatch(piece) ?? '';
+          reply.chunks.add(SpeechChunk(last.text, SpeechText.streamGap(reply.source, gap)));
+        }
+        reply.chunks.addAll(chunks);
+      }
+      reply.source = ready;
+    }
+    reply.add(done: done);
+  }
+
+  Future<void> _startReply(_ReplySpeech reply) async {
+    final gen = reply.gen;
+    final chunks = reply.chunks;
     _releaseChunk();
     await _stopEngines();
+    resetKokoroPrefetch();
+    if (chunks.isEmpty || gen != _generation) return;
+    final coach = reply.coach;
     if (!_audioPathOn || _audio is KokoroSpeechAudioBackend) await _prepareAudioSession();
     if (gen != _generation) return;
+    final replyLanguage = ReplyLanguage.detect(SpeechText.stripMarkup(reply.source), fallback: coach.language);
     final language = ReplyLanguage.detect(chunks.first.text, fallback: replyLanguage);
     final voice = _audioPathOn && _audio is KokoroSpeechAudioBackend
         ? null
@@ -608,23 +710,35 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
       await _tts.setSpeechRate(profile.rate);
     }
     if (gen != _generation) return;
-    await _speakChunk(gen, chunks, 0, voice, language, profile, coach);
-    if (chunks.length > 1) {
-      unawaited(_continueChunks(gen, chunks, coach, profile, voice, language));
-    }
+    final started = _speakChunk(gen, reply, 0, voice, language, profile, coach);
+    // Taken before awaiting: a short chunk can end before its start has been reported.
+    final firstDone = _chunkDone;
+    await started;
+    unawaited(_continueChunks(gen, reply, coach, profile, voice, language, firstDone));
   }
 
-  Future<void> _continueChunks(int gen, List<SpeechChunk> chunks, Coach coach, CoachVoiceProfile profile,
-      Map<String, String>? voice, CoachLanguage language) async {
+  Future<void> _continueChunks(int gen, _ReplySpeech reply, Coach coach, CoachVoiceProfile profile,
+      Map<String, String>? voice, CoachLanguage language, Completer<bool>? firstDone) async {
     var currentVoice = voice;
     var currentLanguage = language;
-    for (var i = 0; i < chunks.length - 1; i++) {
-      final completer = _chunkDone;
+    var completer = firstDone;
+    for (var i = 0;; i++) {
       final ok = completer == null ? false : await completer.future;
       if (!ok || gen != _generation) return;
-      await pauseFor(chunks[i].pause);
+      // A streamed reply may not have its next sentence yet: wait for it (the pause is then already over).
+      final waited = i + 1 >= reply.chunks.length;
+      if (!await reply.waitFor(i + 1)) {
+        // The reply ended with the chunk just spoken.
+        if (gen == _generation) {
+          _speaking.value = false;
+          lipSync.end();
+        }
+        return;
+      }
       if (gen != _generation) return;
-      final nextLanguage = ReplyLanguage.detect(chunks[i + 1].text, fallback: currentLanguage);
+      if (!waited) await pauseFor(reply.chunks[i].pause);
+      if (gen != _generation) return;
+      final nextLanguage = ReplyLanguage.detect(reply.chunks[i + 1].text, fallback: currentLanguage);
       if (nextLanguage != currentLanguage) {
         currentVoice = _audioPathOn && _audio is KokoroSpeechAudioBackend
             ? null
@@ -632,16 +746,21 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
         if (gen != _generation) return;
         currentLanguage = nextLanguage;
       }
-      await _speakChunk(gen, chunks, i + 1, currentVoice, currentLanguage, profile, coach);
+      final started = _speakChunk(gen, reply, i + 1, currentVoice, currentLanguage, profile, coach);
+      completer = _chunkDone;
+      await started;
     }
   }
 
   /// Starts chunk [i] (returns once it has been handed to the synthesizer;
   /// its end arrives through [_chunkEnded]).
-  Future<void> _speakChunk(int gen, List<SpeechChunk> chunks, int i, Map<String, String>? voice, CoachLanguage language,
+  Future<void> _speakChunk(int gen, _ReplySpeech reply, int i, Map<String, String>? voice, CoachLanguage language,
       CoachVoiceProfile profile, Coach coach) async {
-    final text = chunks[i].text;
-    _lastChunk = i == chunks.length - 1;
+    final text = reply.chunks[i].text;
+    reply.playing = i;
+    reply.language = language;
+    // Unknown while a streamed reply is still arriving: the speaking state then stays on until it ends.
+    _lastChunk = reply.done && i == reply.chunks.length - 1;
     _chunkDone = Completer<bool>();
     lipSync.begin(text, language, rate: profile.rate);
     Future<void> viaTts() async {
@@ -676,8 +795,8 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
         ..reset();
       _audioLatency = 0;
       _audioKnownEnd = 0;
-      // Nothing heard within the timeout (a silent failure): fall back. Kokoro renders the whole reply first, so it
-      // gets the longer timeout; the native path sends the Apple voice identifier, Kokoro the Kokoro voice name.
+      // Nothing heard within the timeout (a silent failure): fall back. Kokoro renders the sentence on a server first,
+      // so it gets the longer timeout; the native path sends the Apple voice identifier, Kokoro the Kokoro voice name.
       final audio = _audio!;
       final isKokoro = audio is KokoroSpeechAudioBackend;
       _audioWatchdog?.cancel();
@@ -685,13 +804,16 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
         if (_audioGeneration == _generation && _fallback != null) _audioFailure(replay: true, timeout: true);
       });
       try {
-        await audio.speak(
+        final started = audio.speak(
           text: text,
           voice: isKokoro ? profile.kokoroVoice : voice?['identifier'],
           language: voice?['locale'] ?? language.locale,
           rate: profile.rate,
           pitch: profile.pitch,
         );
+        // Kokoro has sent this sentence's request by now; the next one renders while this one plays.
+        if (isKokoro) _prefetchAhead(reply, i, language, profile);
+        await started;
         return;
       } catch (_) {
         // No native channel (MissingPluginException) or it refused: use
@@ -785,6 +907,8 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
   @override
   Future<void> stop() async {
     _generation++;
+    _reply?.cancel(); // wakes a sequencer waiting for more of a streamed reply
+    resetKokoroPrefetch();
     _releaseChunk();
     _fallback = null;
     _audioWatchdog?.cancel();
@@ -793,5 +917,53 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
     _speaking.value = false;
     lipSync.end();
     await _stopEngines();
+  }
+}
+
+/// One reply being read aloud: its chunks so far, and whether more may come (a streamed reply).
+class _ReplySpeech {
+  _ReplySpeech(this.coach, this.gen, this.key);
+
+  final Coach coach;
+  final int gen;
+
+  /// The message being read ([DeviceVoiceService.speakStreaming]); null for [DeviceVoiceService.speak].
+  final Object? key;
+  final chunks = <SpeechChunk>[];
+
+  /// The reply text already cut into [chunks].
+  String source = '';
+  int get consumed => source.length;
+  bool done = false;
+
+  /// The chunk playing now, its language, and the first chunk not yet asked for ahead of time.
+  int? playing;
+  CoachLanguage? language;
+  int prefetched = 1;
+  Completer<void>? _more;
+
+  /// More chunks (or the end) arrived: wakes [waitFor].
+  void add({required bool done}) {
+    if (done) this.done = true;
+    final more = _more;
+    _more = null;
+    if (more != null && !more.isCompleted) more.complete();
+  }
+
+  /// Waits until chunk [i] exists (true) or the reply ended without it (false). Also returns when the reply is
+  /// stopped; the caller then checks its generation.
+  Future<bool> waitFor(int i) async {
+    while (i >= chunks.length) {
+      if (done || canceled) return false;
+      await (_more ??= Completer<void>()).future;
+    }
+    return true;
+  }
+
+  /// Stopped: a waiting sequencer returns.
+  bool canceled = false;
+  void cancel() {
+    canceled = true;
+    add(done: false);
   }
 }

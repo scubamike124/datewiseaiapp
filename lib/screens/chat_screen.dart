@@ -208,21 +208,22 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     }
     final responding = _state.isResponding;
     if (responding && _voiceMode && _readAloud) {
-      final voice = _voice;
       final last = _state.activeThread?.messages.lastOrNull;
-      if (last != null && !last.isUser && last.text.trim().isNotEmpty) {
+      if (last != null && !last.isUser && last.status == MessageStatus.ok && last.text.trim().isNotEmpty) {
         VoiceTiming.mark('ai_first_text');
-        if (voice is DeviceVoiceService) {
-          voice.prefetchKokoro(parseReply(last.text).body, _state.selectedCoach);
-        }
+        // Sentence by sentence as the reply arrives: the coach starts talking after its first sentence instead of
+        // after the whole reply (build 55319 waited for the whole reply before the first sound).
+        _voice.speakStreaming(last.text, _state.selectedCoach, done: false, key: last.id);
       }
     }
     if (_wasResponding && !responding && _voiceMode && _readAloud) {
       final last = _state.activeThread?.messages.lastOrNull;
-      // Only a complete reply is read aloud, never a failed or stopped one.
+      // Only a complete reply is read to the end, never a failed or stopped one.
       if (last != null && !last.isUser && last.status == MessageStatus.ok && last.text.trim().isNotEmpty) {
         VoiceTiming.mark('ai_reply_ready');
-        _voice.speak(parseReply(last.text).body, _state.selectedCoach);
+        _voice.speakStreaming(parseReply(last.text).body, _state.selectedCoach, done: true, key: last.id);
+      } else if (last != null && !last.isUser) {
+        _voice.stop();
       }
     }
     _wasResponding = responding;
@@ -384,6 +385,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       return;
     }
     _focus.unfocus();
+    if (_readAloud) _voice.warmUp();
     setState(() {
       _voiceMode = true;
       _voiceStarted = DateTime.now();
@@ -440,6 +442,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     final micLanguage = ReplyLanguage.forMic(_state.selectedCoach, _state.activeThread?.messages ?? const []);
     final locales = SpeechService.localesFor(micLanguage);
     VoiceTiming.start();
+    // The renderer loads its voice while the user talks and the coach thinks.
+    if (_readAloud) _voice.warmUp();
     final result = await _speech.start(
       localeId: locales.first,
       fallbackLocales: locales.sublist(1),
