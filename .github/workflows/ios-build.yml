@@ -59,6 +59,10 @@ on:
         description: 'Require a healthy HTTPS Kokoro renderer for the signed staging avatar build.'
         type: boolean
         default: false
+      kokoro_trial_origin:
+        description: 'Verified Railway HTTPS origin for a required-Kokoro staging build.'
+        type: string
+        default: ''
       coach_backend:
         description: 'Coach backend of a signed build. "staging" = the isolated staging Worker, for the iPhone end-to-end demo only (build number +50000; never submit it for App Store review). See docs/qa/IPHONE_E2E_DEMO.md.'
         type: choice
@@ -216,18 +220,24 @@ jobs:
     # check below sees only whether each secret is set ("true"/"false").
     steps:
       - name: Validate Kokoro TestFlight inputs
-        if: inputs.require_kokoro
+        if: inputs.require_kokoro || inputs.kokoro_trial_origin != ''
         env:
           AVATAR: ${{ inputs.avatar_audio_path }}
           BACKEND: ${{ inputs.coach_backend }}
-          SPEECH_URL: ${{ vars.DW_KOKORO_SPEECH_URL }}
+          REQUIRED: ${{ inputs.require_kokoro }}
+          TRIAL_ORIGIN: ${{ inputs.kokoro_trial_origin }}
+          SPEECH_URL: ${{ inputs.kokoro_trial_origin || vars.DW_KOKORO_SPEECH_URL }}
         run: |
-          if [[ "$AVATAR" != true || "$BACKEND" != staging ]]; then
+          if [[ "$REQUIRED" != true || "$AVATAR" != true || "$BACKEND" != staging ]]; then
             echo "::error::Kokoro verification requires a signed staging build with avatar audio enabled."
             exit 1
           fi
           if [[ ! "$SPEECH_URL" =~ ^https://[a-zA-Z0-9.-]+/?$ ]]; then
             echo "::error::Set DW_KOKORO_SPEECH_URL to the verified HTTPS renderer origin."
+            exit 1
+          fi
+          if [[ -n "$TRIAL_ORIGIN" && ! "$TRIAL_ORIGIN" =~ ^https://[a-zA-Z0-9-]+\.up\.railway\.app/?$ ]]; then
+            echo "::error::The trial origin must be the verified Railway service hostname."
             exit 1
           fi
           curl --proto '=https' --fail --silent --show-error --max-time 10 "${SPEECH_URL%/}/health" |
@@ -436,7 +446,7 @@ jobs:
           AVATAR_AUDIO_PATH: ${{ inputs.avatar_audio_path && 'true' || 'false' }}
           # Server-rendered Kokoro speech (https only, checked in the app). Empty unless the audio-path test build is
           # ticked and the repository variable is set; empty means the app uses the native path or the device voice.
-          KOKORO_SPEECH_URL: ${{ inputs.avatar_audio_path && vars.DW_KOKORO_SPEECH_URL || '' }}
+          KOKORO_SPEECH_URL: ${{ inputs.avatar_audio_path && (inputs.kokoro_trial_origin || vars.DW_KOKORO_SPEECH_URL) || '' }}
           COACH_BACKEND: ${{ inputs.coach_backend }}
           OWNER_ACCESS: ${{ inputs.owner_access && 'true' || 'false' }}
           SIGNING: ${{ inputs.signing }}

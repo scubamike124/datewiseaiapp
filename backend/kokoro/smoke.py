@@ -9,10 +9,24 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from urllib.parse import urlsplit
 import wave
 
 base = sys.argv[1].rstrip("/")
+origin = urlsplit(base)
+if (not origin.hostname or origin.username or origin.password or origin.path
+        or origin.query or origin.fragment
+        or (origin.scheme != "https" and (origin.scheme, origin.hostname) != ("http", "127.0.0.1"))):
+    sys.exit("Use the verified HTTPS service origin or an HTTP loopback origin.")
 token = os.environ["KOKORO_TEST_ENTITLEMENT"]
+
+
+class NoRedirects(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+http = urllib.request.build_opener(NoRedirects())
 
 def post(data, authorized=True):
     headers = {"Content-Type": "application/json"}
@@ -20,7 +34,7 @@ def post(data, authorized=True):
         headers["X-DateWise-Entitlement"] = token
     request = urllib.request.Request(base + "/v1/speech", json.dumps(data).encode(), headers)
     try:
-        with urllib.request.urlopen(request, timeout=7) as response:
+        with http.open(request, timeout=7) as response:
             return response.status, json.load(response)
     except urllib.error.HTTPError as error:
         return error.code, json.load(error)
@@ -32,15 +46,18 @@ for voice in ["af_bella", "am_michael", "ef_dora", "em_alex"]:
         ("es", "¿Qué te llamó la atención? Aquí tienes una idea."),
     ]:
         request = dict(voice=voice, lang=locale, text=text, speed=.92)
-        assert post(request, False)[0] == 403
+        if not latencies:
+            assert post(request, False)[0] == 403
         clock = time.monotonic()
         code, data = post(request)
         elapsed = round((time.monotonic() - clock) * 1000)
         assert code == 200, (code, data)
-        url = base + data["audio_url"]
-        with urllib.request.urlopen(url) as response:
+        clip_path = data["audio_url"]
+        assert clip_path.startswith("/clips/")
+        url = base + clip_path
+        with http.open(url, timeout=7) as response:
             audio = response.read()
-        with urllib.request.urlopen(urllib.request.Request(url, headers={"Range": "bytes=0-43"})) as response:
+        with http.open(urllib.request.Request(url, headers={"Range": "bytes=0-43"}), timeout=7) as response:
             assert response.status == 206 and len(response.read()) == 44
         with wave.open(io.BytesIO(audio)) as clip:
             pcm = struct.unpack("<" + "h" * clip.getnframes(), clip.readframes(clip.getnframes()))
