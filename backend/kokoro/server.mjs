@@ -17,16 +17,22 @@ const budget = Number(process.env.KOKORO_DAILY_CHARACTERS ?? 0);
 if (!Number.isSafeInteger(budget) || budget < 0 || budget > 100_000) {
   throw new Error('Invalid daily speech budget');
 }
+const trialBudget = Number(process.env.KOKORO_TRIAL_CHARACTERS ?? 3_000);
+if (!Number.isSafeInteger(trialBudget) || trialBudget < 1 || trialBudget > 100_000) {
+  throw new Error('Invalid trial speech budget');
+}
 
 const ledger = new DatabaseSync(KOKORO_USAGE_DB);
 ledger.exec(`CREATE TABLE IF NOT EXISTS speech_usage (
   day TEXT PRIMARY KEY, characters INTEGER NOT NULL, requests INTEGER NOT NULL
 )`);
 const reserve = ledger.prepare(`
-  INSERT INTO speech_usage VALUES (?, ?, 1)
+  INSERT INTO speech_usage
+  SELECT :day, :units, 1
+  WHERE :units <= :daily AND :units + (SELECT COALESCE(SUM(characters), 0) FROM speech_usage) <= :trial
   ON CONFLICT(day) DO UPDATE SET
     characters = characters + excluded.characters, requests = requests + 1
-  WHERE characters + excluded.characters <= ?
+  WHERE characters + excluded.characters <= :daily
   RETURNING characters, requests
 `);
 
@@ -186,7 +192,7 @@ const server = http.createServer(async (req, res) => {
       }, { render: async request => {
         const day = new Date().toISOString().slice(0, 10);
         const units = request.text.length;
-        const usage = units <= budget && reserve.get(day, units, budget);
+        const usage = reserve.get({ day, units, daily: budget, trial: trialBudget });
         if (!usage) {
           budgetExceeded = true;
           throw new Error('daily limit');
@@ -204,7 +210,7 @@ const server = http.createServer(async (req, res) => {
           console.log(JSON.stringify({ event: 'speech_usage', day, ...usage, render_ms: Math.round(performance.now() - start) }));
         }
       } });
-      send(res, budgetExceeded ? 429 : result.status, budgetExceeded ? { error: 'daily_limit' } : result.json);
+      send(res, budgetExceeded ? 429 : result.status, budgetExceeded ? { error: 'speech_limit' } : result.json);
     } finally {
       rendering = false;
     }
