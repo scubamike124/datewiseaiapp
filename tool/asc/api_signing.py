@@ -244,7 +244,32 @@ def internal_access():
         "fields[betaGroups]": "name,isInternalGroup,hasAccessToAllBuilds", "limit": "2",
     }).get("data", [])
     if len(groups) != 1:
-        fail("The existing iPhone demo internal group could not be uniquely verified.")
+        # Report existing access when an internal group already includes the build.
+        # Never assign a build to another group by guessing who is enrolled.
+        internal_groups = api("GET", "/v1/betaGroups", (200,), params={
+            "filter[app]": app_id, "filter[isInternalGroup]": "true",
+            "fields[betaGroups]": "isInternalGroup,hasAccessToAllBuilds", "limit": "200",
+        }).get("data", [])
+        linked_groups = api("GET", "/v1/betaGroups", (200,), params={
+            "filter[app]": app_id, "filter[isInternalGroup]": "true", "filter[builds]": build["id"],
+            "fields[betaGroups]": "isInternalGroup", "limit": "200",
+        }).get("data", [])
+        linked_ids = {row["id"] for row in linked_groups}
+        available = False
+        for row in internal_groups:
+            flags = row.get("attributes", {})
+            if flags.get("isInternalGroup") is not True:
+                continue
+            if flags.get("hasAccessToAllBuilds") is not True and row["id"] not in linked_ids:
+                continue
+            row_id = urllib.parse.quote(row["id"], safe="")
+            testers = api("GET", f"/v1/betaGroups/{row_id}/relationships/betaTesters", (200,),
+                          params={"limit": "1"}).get("data", [])
+            available = available or bool(testers)
+        if available:
+            print(f"DateWise iOS build {number} is processed and already available to enrolled internal testers.")
+            return
+        fail(f"DateWise iOS build {number} is processed and internal-only. No existing iPhone demo group or enrolled group access could be confirmed.")
     group = groups[0]
     attrs = group.get("attributes", {})
     if attrs.get("isInternalGroup") is not True or attrs.get("name") != "iPhone demo":
