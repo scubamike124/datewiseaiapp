@@ -19,7 +19,8 @@
  * (1.0.2): its chat and photo coach keep their chat-v6 behaviour, in the
  * anonymous caps and their budget slice, while LEGACY_CLIENTS=1. See docs/business/AI_COST_MODEL.md.
  */
-import { admit, estimateTokens, fitToInputBudget, guardConfig, guardError, handleAppleNotification, ownerRoute, meterStream, meteredAi, neuronsFor, readBodyCapped, upstreamErrorDetail, GUARD_VERSION } from './cost_guard.js';
+import { admit, estimateTokens, fitToInputBudget, guardConfig, guardError, handleAppleNotification, ownerRoute, meterStream, meteredAi, neuronsFor, readBodyCapped, upstreamErrorDetail, logStagingProviderFailure, stagingGuardStatus, claimStagingTurn, GUARD_VERSION } from './cost_guard.js';
+import { sha256Hex } from './apple_jws.js';
 import { cleanClientText, coachMessages, resolveCoachId } from './coach_prompts.js';
 export { UsageGuard } from './cost_guard.js';
 
@@ -684,7 +685,7 @@ function legacyUpdateNotice(request, body) {
   });
 }
 
-async function handleChat(request, env, ctx, body) {
+async function handleChat(request, env, ctx, body, stagingProbe = false) {
   const cfg = guardConfig(env);
   const legacy =
     (body.coachId === undefined || body.coachId === null) && !request.headers.get('X-DateWise-Entitlement') && !request.headers.get('X-DateWise-Owner');
@@ -704,14 +705,15 @@ async function handleChat(request, env, ctx, body) {
   // The token-less v1 path is anonymous, so it also gets the smaller legacy
   // per-request caps: posing as v1 buys only short prompts and short replies.
   const maxOut =
-    Math.min(MAX_CHAT_TOKENS, cfg.MAX_OUTPUT_TOKENS, legacy ? cfg.LEGACY_MAX_OUTPUT_TOKENS : Infinity) || MAX_CHAT_TOKENS;
-  const fitted = fitToInputBudget(safe, legacy ? Math.min(cfg.MAX_INPUT_TOKENS, cfg.LEGACY_MAX_INPUT_TOKENS) : cfg.MAX_INPUT_TOKENS);
+    Math.min(MAX_CHAT_TOKENS, cfg.MAX_OUTPUT_TOKENS, stagingProbe ? 160 : Infinity, legacy ? cfg.LEGACY_MAX_OUTPUT_TOKENS : Infinity) || MAX_CHAT_TOKENS;
+  const fitted = fitToInputBudget(safe, stagingProbe ? 2000 : legacy ? Math.min(cfg.MAX_INPUT_TOKENS, cfg.LEGACY_MAX_INPUT_TOKENS) : cfg.MAX_INPUT_TOKENS);
   const inTokens = estimateTokens(fitted);
   const gate = await admit(request, env, corsHeaders(), {
     kind: legacy ? 'legacy-chat' : 'chat',
     // A v2 request (coachId or token) is served only with a valid StoreKit
     // token: 403 SUBSCRIPTION_REQUIRED otherwise, whatever REQUIRE_SUBSCRIPTION says.
     requireToken: !legacy,
+    stagingProbe,
     model: CHAT_MODEL,
     inTokens,
     outTokens: maxOut,
@@ -726,6 +728,7 @@ async function handleChat(request, env, ctx, body) {
   try {
     stream = await runChatStream(env, modelMessages, modelMaxOut);
   } catch (e) {
+    logStagingProviderFailure(env);
     ctx?.waitUntil?.(ticket.finish(env.BOUNDED_STAGING_QA === '1' ? ticket.reserveNeurons : 0, { refund: true }));
     return json({ error: 'Workers AI error', detail: upstreamErrorDetail(e) }, 502);
   }
@@ -772,7 +775,58 @@ export default {
   },
 };
 
+// Only the staging host accepts an ephemeral operator credential. The route
+// sends fixed synthetic prompts and is independent of the app's StoreKit path.
+async function stagingProbeRoute(request, env, ctx, url) {
+  const credential = env.STAGING_PROBE_TOKEN;
+  const supplied = request.headers.get('X-DateWise-Staging-Probe') || '';
+  if (env.BOUNDED_STAGING_QA !== '1' || url.protocol !== 'https:' ||
+      !/^datewise-coach-staging\.[a-z0-9-]+\.workers\.dev$/.test(url.hostname) ||
+      !/^\d{13}\.[0-9a-f]{64}$/.test(credential ?? '') ||
+      !/^\d{13}\.[0-9a-f]{64}$/.test(supplied)) return json({ code: 'NOT_FOUND' }, 404);
+  const now = Date.now();
+  const expires = Number(credential.split('.')[0]);
+  if (expires <= now || expires - now > 30 * 60_000) return json({ code: 'NOT_FOUND' }, 404);
+  const enc = new TextEncoder();
+  const [expected, provided] = await Promise.all([
+    sha256Hex(enc.encode(credential)), sha256Hex(enc.encode(supplied)),
+  ]);
+  let difference = 0;
+  for (let i = 0; i < expected.length; i++) difference |= expected.charCodeAt(i) ^ provided.charCodeAt(i);
+  if (difference !== 0) return json({ code: 'NOT_FOUND' }, 404);
+  if (url.pathname === '/__staging/guard') {
+    const needed = 10 * neuronsFor(CHAT_MODEL, 2000, 160);
+    const status = await stagingGuardStatus(env, needed);
+    const headers = { 'Cache-Control': 'no-store' };
+    return new Response(JSON.stringify({ ...status, needed, model: CHAT_MODEL, aiBinding: Boolean(env.AI) }), {
+      status: status.code === 'READY' ? 200 : 503,
+      headers: { ...headers, 'Content-Type': 'application/json' },
+    });
+  }
+  if (!env.AI) return json({ code: 'AI_BINDING_MISSING' }, 503);
+  const turn = url.searchParams.get('turn') || '';
+  if (!/^[0-9]$/.test(turn)) return json({ code: 'INVALID_TURN' }, 400);
+  try {
+    const claimed = await claimStagingTurn(env, expected, Number(turn));
+    if (claimed !== true) return json({ code: 'PROBE_TURN_ALREADY_USED' }, 409);
+  } catch {
+    return guardError('GUARD_UNAVAILABLE', corsHeaders(), { retryAfter: 30 });
+  }
+  const spanish = Number(turn) % 2 === 1;
+  return handleChat(request, env, ctx, {
+    coachId: spanish ? 'sofia' : 'ava',
+    messages: [{ role: 'user', content: spanish
+      ? 'En una frase, ¿cómo invito a alguien a tomar un café?'
+      : 'In one sentence, how can I ask someone out for coffee?' }],
+  }, true);
+}
+
 async function route(request, env, ctx) {
+  const targetUrl = new URL(request.url);
+  if (targetUrl.pathname === '/__staging/guard' || targetUrl.pathname === '/__staging/coach') {
+    if (request.method !== 'POST') return json({ code: 'NOT_FOUND' }, 404);
+    return stagingProbeRoute(request, env, ctx, targetUrl);
+  }
   {
     if (request.method === 'OPTIONS') {
       return new Response(null, { status: 204, headers: corsHeaders() });
