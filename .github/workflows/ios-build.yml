@@ -156,7 +156,10 @@ jobs:
 
   unsigned:
     needs: hosted-kokoro
-    if: always() && !inputs.kokoro_sandbox_bootstrap && (needs.hosted-kokoro.result == 'skipped' || needs.hosted-kokoro.result == 'success')
+    if: >-
+      always() && !inputs.kokoro_sandbox_bootstrap &&
+      !(inputs.signed_build && inputs.upload_testflight && inputs.coach_backend == 'staging') &&
+      (needs.hosted-kokoro.result == 'skipped' || needs.hosted-kokoro.result == 'success')
     name: Unsigned release build (no codesign)
     # Standard Intel runner for required PR checks when the arm64 pool is saturated.
     runs-on: ${{ github.event_name == 'pull_request' && 'macos-26-intel' || 'macos-latest' }}
@@ -494,8 +497,8 @@ jobs:
           sed -i '' 's/^          //' "$RUNNER_TEMP/ExportOptions.plist"
           plutil -lint "$RUNNER_TEMP/ExportOptions.plist"
 
-      - name: Restrict Sandbox bootstrap to internal TestFlight
-        if: steps.secrets.outputs.ready == 'true' && inputs.kokoro_sandbox_bootstrap
+      - name: Restrict staging export to internal TestFlight
+        if: steps.secrets.outputs.ready == 'true' && inputs.coach_backend == 'staging'
         run: |
           xcodebuild -help > "$RUNNER_TEMP/xcodebuild-help.txt" 2>&1
           grep -q testFlightInternalTestingOnly "$RUNNER_TEMP/xcodebuild-help.txt"
@@ -638,7 +641,7 @@ jobs:
           echo "Cloud-managed signing: Apple Distribution, build $BUILD_NUMBER" >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
-        if: steps.secrets.outputs.ready == 'true'
+        if: steps.secrets.outputs.ready == 'true' && !(inputs.coach_backend == 'staging' && inputs.upload_testflight)
         with:
           name: ${{ inputs.coach_backend == 'staging' && 'datewise-ios-ipa-signed-STAGING' || 'datewise-ios-ipa-signed' }}
           path: build/ios/ipa/*.ipa
@@ -648,10 +651,16 @@ jobs:
       - name: Upload to App Store Connect (TestFlight)
         if: steps.secrets.outputs.ready == 'true' && inputs.upload_testflight
         env:
+          COACH_BACKEND: ${{ inputs.coach_backend }}
           ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
           ASC_KEY_P8: ${{ secrets.APP_STORE_CONNECT_API_KEY_P8 }}
         run: |
+          if [[ "$COACH_BACKEND" == staging ]] &&
+             [[ "$(/usr/libexec/PlistBuddy -c 'Print :testFlightInternalTestingOnly' "$RUNNER_TEMP/ExportOptions.plist")" != true ]]; then
+            echo "::error::Staging upload requires an internal-only TestFlight export."
+            exit 1
+          fi
           # altool's old upload-app command is deprecated; Apple's altool documentation
           # names `--upload-package` (App Store Connect API key auth) as its
           # replacement for uploading builds. altool finds the key in

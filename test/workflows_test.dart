@@ -99,6 +99,18 @@ void main() {
     final build = job.substring(job.indexOf('- name: flutter build ipa'), job.indexOf('- uses: actions/upload-artifact'));
     const stagingUrl = 'https://datewise-coach-staging.scubamike124.workers.dev';
 
+    test('staging uploads require internal-only export and skip downloadable app artifacts', () {
+      final restrict = job.indexOf('Restrict staging export to internal TestFlight');
+      final upload = job.indexOf('Upload to App Store Connect (TestFlight)');
+      expect(restrict, greaterThanOrEqualTo(0));
+      expect(restrict, lessThan(job.indexOf('- name: flutter build ipa')));
+      expect(job.substring(restrict, upload), contains("inputs.coach_backend == 'staging'"));
+      expect(job.substring(restrict, upload), contains('Add :testFlightInternalTestingOnly bool true'));
+      expect(job.substring(upload), contains('Staging upload requires an internal-only TestFlight export.'));
+      expect(job, contains("!(inputs.coach_backend == 'staging' && inputs.upload_testflight)"));
+      expect(unsigned, contains("!(inputs.signed_build && inputs.upload_testflight && inputs.coach_backend == 'staging')"));
+    });
+
     test('coach_backend is a choice input, production by default (never a free-form URL)', () {
       expect(s, contains("      coach_backend:\n"));
       expect(s, contains('        type: choice\n        options:\n          - production\n          - staging\n        default: production\n'));
