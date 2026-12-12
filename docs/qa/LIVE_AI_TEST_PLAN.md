@@ -245,3 +245,27 @@ headroom, run three coach pairs within one allowance day (up to 846 neurons)
 and the last pair with one photo review on another day (up to 343 neurons).
 Use iPhone evidence for voice and lip synchronization in place of duplicate
 text tests when device access is available.
+
+### Staging recovery probe
+
+The staging deployment can run ten sequential synthetic coaching requests against
+the deployed usage guard and Workers AI model. The deployment job creates a random
+20-minute credential, masks it, installs it as a staging Worker secret, and removes
+it on exit. The app and production Worker continue through their existing
+subscription paths. The credential authorizes only the staging guard status and
+fixed English/Spanish coaching fixtures. The test logs status, timing and character
+counts. Reply text and credentials are excluded.
+
+Set `staging_verified_shared_headroom` only after checking this UTC day's shared
+Workers AI usage and committed capacity for other workloads. Keep the input at zero
+if that headroom cannot be verified. The run reserves at most 870 staging neurons
+under the existing 1,000-neuron cap and checks the real staging counter before
+making any model calls. `GUARD_UNAVAILABLE` identifies an inaccessible counter.
+`SERVICE_BUDGET_EXHAUSTED` identifies insufficient staging headroom. The run stops
+on the first failed or truncated reply and makes zero automatic retries.
+
+Use staging live tail for the usage diagnostics. Persistent log ingestion and
+invocation logs are disabled. Guard outcomes are categorical, with phase and
+aggregate neuron fields when relevant. The ten-turn probe verifies live
+text replies. Use the iOS simulator suite for native playback evidence and
+the device for microphone and Bluetooth verification.
