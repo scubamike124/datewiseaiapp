@@ -82,9 +82,10 @@ async function startServer(env) {
   };
 }
 
-async function speak(base, body = sentence, auth = token) {
+async function speak(base, body = sentence, auth = token, signal) {
   const clock = performance.now();
   const response = await fetch(base + '/v1/speech', {
+    signal,
     method: 'POST',
     headers: { 'content-type': 'application/json', ...(auth ? { 'x-datewise-entitlement': auth } : {}) },
     body: JSON.stringify(body),
@@ -196,4 +197,67 @@ test('by default the engine stays loaded for five minutes, not the 45 seconds of
   const source = readFileSync(serverPath, 'utf8');
   assert.match(source, /setting\('KOKORO_ENGINE_IDLE_MS', 300_000,/);
   assert.match(source, /setting\('KOKORO_STARTUP_TIMEOUT_MS', 20_000,/);
+});
+
+test('warm-up is throttled for the whole service', async () => {
+  const server = await startServer({ KOKORO_WARM_PER_MINUTE: '2' });
+  try {
+    assert.equal((await warm(server.base)).status, 202);
+    assert.ok([200, 202].includes((await warm(server.base)).status));
+    assert.equal((await warm(server.base)).status, 429);
+    assert.equal((await warm(server.base, null)).status, 429, 'refused before any entitlement work');
+  } finally {
+    server.stop();
+  }
+});
+
+test('warm-up is refused once the speech budget is spent, without loading the model', async () => {
+  const spentServer = await startServer({ KOKORO_DAILY_CHARACTERS: '3' });
+  try {
+    assert.equal((await speak(spentServer.base, { ...sentence, text: 'Hey' })).status, 200);
+    const startsBefore = spentServer.starts();
+    const response = await warm(spentServer.base);
+    assert.equal(response.status, 429);
+    assert.deepEqual(await response.json(), { error: 'speech_limit' });
+    assert.equal(spentServer.starts(), startsBefore);
+  } finally {
+    spentServer.stop();
+  }
+});
+
+test('warm-up does not keep an already loaded engine loaded', async () => {
+  const server = await startServer({ KOKORO_ENGINE_IDLE_MS: '1000' });
+  try {
+    assert.equal((await speak(server.base)).status, 200);
+    await new Promise(r => setTimeout(r, 600));
+    assert.equal((await warm(server.base)).status, 200);
+    await new Promise(r => setTimeout(r, 700));
+    // Unloaded 1 s after the render, not 1 s after the warm-up.
+    assert.equal((await speak(server.base)).status, 200);
+    assert.equal(server.starts(), 2);
+  } finally {
+    server.stop();
+  }
+});
+
+test('a queued render whose client left is dropped and refunded, freeing its slot', async () => {
+  // Two slots (one running, one waiting) and a budget for exactly two 10-character renders.
+  const server = await startServer({ FAKE_RENDER_MS: '500', KOKORO_MAX_QUEUED: '1', KOKORO_DAILY_CHARACTERS: '20' });
+  const ten = { ...sentence, text: 'Ten chars.' };
+  try {
+    const first = speak(server.base, ten);
+    await new Promise(r => setTimeout(r, 100));
+    const leaving = new AbortController();
+    const abandoned = speak(server.base, ten, token, leaving.signal).catch(error => error);
+    await new Promise(r => setTimeout(r, 100));
+    leaving.abort();
+    assert.equal((await abandoned).name, 'AbortError');
+    await new Promise(r => setTimeout(r, 50));
+    // Without the drop this is 503 (no free slot) and then 429 (the abandoned render was charged).
+    const next = await speak(server.base, ten);
+    assert.equal(next.status, 200, JSON.stringify(next.json));
+    assert.equal((await first).status, 200);
+  } finally {
+    server.stop();
+  }
 });

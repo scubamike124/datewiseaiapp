@@ -35,6 +35,14 @@ const reserve = ledger.prepare(`
   WHERE characters + excluded.characters <= :daily
   RETURNING characters, requests
 `);
+// A render dropped before it started (its client left while it waited) gives its characters back.
+const refund = ledger.prepare(`
+  UPDATE speech_usage SET characters = MAX(0, characters - :units), requests = MAX(0, requests - 1) WHERE day = :day
+`);
+const spent = ledger.prepare(`
+  SELECT COALESCE(SUM(characters), 0) AS total, COALESCE(SUM(CASE WHEN day = :day THEN characters END), 0) AS today
+  FROM speech_usage
+`);
 
 const python = process.env.KOKORO_PYTHON ?? 'python3';
 function setting(name, fallback, min, max) {
@@ -53,13 +61,16 @@ const renderBaseMs = setting('KOKORO_RENDER_BASE_MS', 3_000, 100, 20_000);
 const renderPerCharMs = setting('KOKORO_RENDER_MS_PER_CHAR', 40, 0, 200);
 // One render runs; up to this many more wait (the app asks for the next sentence while the current one plays).
 const maxQueued = setting('KOKORO_MAX_QUEUED', 2, 0, 8);
+// Warm-up calls for the whole service per minute (the app sends at most one a minute per user).
+const warmPerMinute = setting('KOKORO_WARM_PER_MINUTE', 30, 1, 600);
 const renderDeadlineMs = chars => Math.min(20_000, renderBaseMs + renderPerCharMs * chars);
 for (const path of [KOKORO_MODEL, KOKORO_VOICES]) accessSync(path, constants.R_OK);
 
 let engine;
 let idleTimer;
 let queued = 0;
-let tail = Promise.resolve();
+const waiting = [];
+let running = false;
 
 function stopEngine() {
   engine?.fail(new Error('renderer stopped'));
@@ -138,13 +149,57 @@ async function renderOnEngine(request) {
   });
 }
 
-/** Runs renders one at a time, in arrival order (each caller holds a slot from [admitRender]). */
-function render(request) {
+class RenderAborted extends Error {}
+
+/**
+ * Runs renders one at a time, in arrival order (each caller holds a slot from [admitRender]). A render whose [signal]
+ * aborts (its client left) while it waits is dropped at once with [RenderAborted]; one already running finishes.
+ */
+function render(request, signal) {
   clearTimeout(idleTimer);
-  const job = () => renderOnEngine(request);
-  const run = tail.then(job, job);
-  tail = run.then(() => {}, () => {});
-  return run;
+  return new Promise((resolve, reject) => {
+    const job = { request, resolve, reject };
+    if (signal?.aborted) {
+      reject(new RenderAborted());
+      return;
+    }
+    waiting.push(job);
+    signal?.addEventListener('abort', () => {
+      const i = waiting.indexOf(job);
+      if (i < 0) return;
+      waiting.splice(i, 1);
+      reject(new RenderAborted());
+    }, { once: true });
+    pump();
+  });
+}
+
+async function pump() {
+  if (running) return;
+  const job = waiting.shift();
+  if (!job) return;
+  running = true;
+  try {
+    job.resolve(await renderOnEngine(job.request));
+  } catch (error) {
+    job.reject(error);
+  } finally {
+    running = false;
+    pump();
+  }
+}
+
+let warmWindow = 0;
+let warmCalls = 0;
+/** The global warm-up throttle: false once [warmPerMinute] calls were made in the current minute. */
+function admitWarm(now = Date.now()) {
+  if (now - warmWindow >= 60_000) {
+    warmWindow = now;
+    warmCalls = 0;
+  }
+  if (warmCalls >= warmPerMinute) return false;
+  warmCalls++;
+  return true;
 }
 
 /** Takes a render slot (one running plus [maxQueued] waiting), or returns false when none is free. */
@@ -218,6 +273,10 @@ const server = http.createServer(async (req, res) => {
       send(res, 503, { error: 'speech_unavailable' });
       return;
     }
+    if (warm && !admitWarm()) {
+      send(res, 429, { error: 'warm_limit' });
+      return;
+    }
     const entitlement = req.headers['x-datewise-entitlement'];
     const localToken = process.env.KOKORO_LOCAL_TEST_TOKEN;
     // The synthetic credential is never accepted on a network bind.
@@ -232,8 +291,16 @@ const server = http.createServer(async (req, res) => {
     if (warm) {
       // Loads the model ahead of the first sentence (the app calls this when the user starts talking), so the
       // reply does not wait for a cold start. Nothing is rendered or charged; only subscribers can call it.
+      const usage = spent.get({ day: new Date().toISOString().slice(0, 10) });
+      if (usage.today >= budget || usage.total >= trialBudget) {
+        // Nothing could be rendered: do not load the model for it.
+        send(res, 429, { error: 'speech_limit' });
+        return;
+      }
+      // An engine that is already loaded keeps its own idle timer: warm-ups alone never keep it loaded.
+      const fresh = !engine;
       const current = startEngine();
-      scheduleIdle();
+      if (fresh) scheduleIdle();
       send(res, current.isReady ? 200 : 202, { ready: current.isReady });
       return;
     }
@@ -252,6 +319,11 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     let budgetExceeded = false;
+    // The client hung up before its answer: a render still waiting in the queue is dropped and refunded.
+    const left = new AbortController();
+    res.on('close', () => {
+      if (!res.writableEnded) left.abort();
+    });
     try {
       const result = await handleSpeech({
         method: req.method,
@@ -266,8 +338,19 @@ const server = http.createServer(async (req, res) => {
           throw new Error('daily limit');
         }
         const start = performance.now();
+        let dropped = false;
         try {
-          const { audio, timeline } = await render(request);
+          let rendered;
+          try {
+            rendered = await render(request, left.signal);
+          } catch (error) {
+            if (error instanceof RenderAborted) {
+              dropped = true;
+              refund.run({ day, units });
+            }
+            throw error;
+          }
+          const { audio, timeline } = rendered;
           const audioUrl = '/clips/' + randomBytes(24).toString('hex') + '.wav';
           prune();
           const ttl = 60_000;
@@ -275,10 +358,14 @@ const server = http.createServer(async (req, res) => {
           setTimeout(() => clips.delete(audioUrl), ttl).unref();
           return { timeline, audio_url: audioUrl };
         } finally {
-          console.log(JSON.stringify({ event: 'speech_usage', day, ...usage, render_ms: Math.round(performance.now() - start) }));
+          console.log(JSON.stringify(dropped
+            ? { event: 'speech_refund', day, units }
+            : { event: 'speech_usage', day, ...usage, render_ms: Math.round(performance.now() - start) }));
         }
       } });
-      send(res, budgetExceeded ? 429 : result.status, budgetExceeded ? { error: 'speech_limit' } : result.json);
+      if (!res.destroyed) {
+        send(res, budgetExceeded ? 429 : result.status, budgetExceeded ? { error: 'speech_limit' } : result.json);
+      }
     } finally {
       releaseRender();
     }
