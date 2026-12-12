@@ -51,10 +51,19 @@ test('real guard implementation distinguishes exhausted budget from unavailable 
     for (const endpoint of ['/__staging/guard', '/__staging/coach?turn=0']) {
       const response = await post(host + endpoint, env);
       assert.equal(response.status, 503);
-      assert.equal(JSON.parse(response.text).code, expected);
+      const wanted = endpoint.endsWith('/guard') && expected === 'SERVICE_BUDGET_EXHAUSTED'
+        ? 'INSUFFICIENT_TEST_HEADROOM' : expected;
+      assert.equal(JSON.parse(response.text).code, wanted);
     }
   }
   assert.equal(AI.calls.length, 0);
+  const exhausted = { ...config, AI, DAILY_NEURON_BUDGET: '1', USAGE_GUARD: fakeDoNamespace() };
+  await exhausted.USAGE_GUARD.get('global').fetch('https://guard/budget', {
+    method: 'POST',
+    body: JSON.stringify({ now: Date.now(), neurons: 1, daily: 1, monthly: 0 }),
+  });
+  const exact = await post(host + '/__staging/guard', exhausted);
+  assert.equal(JSON.parse(exact.text).code, 'SERVICE_BUDGET_EXHAUSTED');
 });
 
 test('ten authenticated fixture requests use the bounded model route and redact usage log identity', async () => {

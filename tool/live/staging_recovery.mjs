@@ -2,6 +2,7 @@
 const origin = process.env.DW_STAGING_ORIGIN || '';
 const credential = process.env.DW_STAGING_PROBE_TOKEN || '';
 const verifiedHeadroom = Number(process.env.DW_VERIFIED_SHARED_HEADROOM);
+const verifiedDate = process.env.DW_VERIFIED_SHARED_UTC_DAY;
 const model = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
 
 async function request(path) {
@@ -16,9 +17,10 @@ async function request(path) {
 async function run() {
   if (!/^https:\/\/datewise-coach-staging\.[a-z0-9-]+\.workers\.dev$/.test(origin) ||
       !/^\d{13}\.[0-9a-f]{64}$/.test(credential)) throw new Error('Staging origin or probe credential unavailable');
+  if (new Date().toISOString().slice(0, 10) !== verifiedDate) throw new Error('Free allowance verification is for a different UTC day');
   const check = await request('/__staging/guard');
   const status = await check.json();
-  if (status.code === 'GUARD_UNAVAILABLE' || status.code === 'SERVICE_BUDGET_EXHAUSTED') {
+  if (['GUARD_UNAVAILABLE', 'SERVICE_BUDGET_EXHAUSTED', 'INSUFFICIENT_TEST_HEADROOM'].includes(status.code)) {
     throw new Error(status.code);
   }
   if (!check.ok || status.code !== 'READY' || status.aiBinding !== true || status.model !== model ||
@@ -29,6 +31,7 @@ async function run() {
   }
   console.log(`Staging guard ready, ${status.remaining} neurons remaining, ${status.needed} reserved at most by the test plan. Model: ${model}`);
   for (let turn = 0; turn < 10; turn++) {
+    if (new Date().toISOString().slice(0, 10) !== verifiedDate) throw new Error('Free allowance verification is for a different UTC day');
     const started = Date.now();
     const response = await request(`/__staging/coach?turn=${turn}`);
     if (!response.ok) {
@@ -54,7 +57,7 @@ async function run() {
 run().catch((error) => {
   // Only errors created by this script are safe to report verbatim.
   const message = error.constructor === Error ? error.message : '';
-  console.error(/^(Turn \d+ (HTTP \d+ [A-Z_]+|incomplete reply|provider stream reported an error)|Staging origin or probe credential unavailable|Staging health, budget reservation or model mismatch|Verified shared allowance and staging budget must both cover the test|GUARD_UNAVAILABLE|SERVICE_BUDGET_EXHAUSTED)$/.test(message)
+  console.error(/^(Turn \d+ (HTTP \d+ [A-Z_]+|incomplete reply|provider stream reported an error)|Staging origin or probe credential unavailable|Staging health, budget reservation or model mismatch|Verified shared allowance and staging budget must both cover the test|GUARD_UNAVAILABLE|SERVICE_BUDGET_EXHAUSTED|INSUFFICIENT_TEST_HEADROOM|Free allowance verification is for a different UTC day)$/.test(message)
     ? message : 'Staging probe failed before a verified reply');
   process.exitCode = 1;
 });

@@ -615,7 +615,9 @@ export async function stagingGuardStatus(env, needed) {
       monthly: cfg.MONTHLY_NEURON_BUDGET, sandboxDaily: cfg.SANDBOX_NEURON_BUDGET,
     });
     if (!Number.isSafeInteger(remaining) || remaining < 0) throw new Error('Invalid budget response');
-    return { code: remaining >= needed ? 'READY' : 'SERVICE_BUDGET_EXHAUSTED', remaining };
+    const code = remaining === 0 ? 'SERVICE_BUDGET_EXHAUSTED'
+      : remaining < needed ? 'INSUFFICIENT_TEST_HEADROOM' : 'READY';
+    return { code, remaining };
   } catch {
     return { code: 'GUARD_UNAVAILABLE' };
   }
