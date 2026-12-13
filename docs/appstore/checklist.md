@@ -149,7 +149,7 @@ only the staging Worker (D8) and a Sandbox token from a debug build.
 | # | Test | Who | Why | Detail |
 |---|---|---|---|---|
 | E1 | **StoreKit Sandbox test plan** P1–X4 (purchase, restore, renewal, expiry, refund, billing retry, grace). A FAIL in P1, R1, N1, E1, F1 or B1 blocks submission | Owner-only | Subscription bugs are the most likely rejection and the most costly lockout | [sandbox] |
-| E2 | **Voice and speech-to-text in EN and ES** (hold to talk, timeout, a transcript during a streaming reply) | Owner-only | On-device recognition cannot be tested in CI | Details step 22 |
+| E2 | **Voice and speech-to-text in EN and ES** (one tap to start, end-of-speech pause, interruption, timeout, a transcript during a streaming reply) | Owner-only | On-device recognition cannot be tested in CI | Details step 22 |
 | E3 | **Permission prompts** for microphone and speech recognition, EN and ES; the denied path offers Open Settings | Owner-only | App Review checks the purpose strings and the denied path | Details step 22 |
 | E4 | **Avatar word timing per voice tier**: default, Enhanced and Premium voices; native audio path on iOS 15/16 (loudness only) and iOS 17+ (word markers), and the fallback; tune A/V sync | Owner-only | Lip sync was measured only on a host, never on an iPhone | [avatar] "Blocked / to do" |
 | E5 | **Frame time and memory** in a profile build on the voice stage | Owner-only | Must not drop frames or grow memory on older iPhones | [avatar](../avatar/TALKING_AVATARS.md) |

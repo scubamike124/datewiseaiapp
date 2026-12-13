@@ -6,6 +6,7 @@
 // voice is ScriptedVoice (what the screen asks the voice to say is recorded).
 
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -130,6 +131,24 @@ class _Stt implements SpeechToText {
         #isListening => false,
         _ => super.noSuchMethod(i),
       };
+}
+
+/// A press-and-hold gesture (hold-to-talk); DateWise starts a voice conversation with one tap.
+bool _holdGesture(Widget w) =>
+    w is GestureDetector && (w.onLongPress != null || w.onLongPressStart != null || w.onLongPressEnd != null);
+
+/// Answers the first reply; the second request for the same turn is refused as a duplicate (409).
+class _DuplicateSecondAI implements AIService {
+  int requests = 0;
+  @override
+  String get providerLabel => 'duplicate';
+  @override
+  Stream<String> streamReply(
+      {required List<ChatMessage> history, required SubscriptionTier tier, UserProfile? profile, Coach? coach}) {
+    requests++;
+    if (requests == 1) return Stream.value('Glad it helps.');
+    return Stream.error(const CoachUnavailableException('http', statusCode: 409, code: CoachLimitCode.duplicateRequest));
+  }
 }
 
 /// Refuses every reply like the coach backend does.
@@ -325,6 +344,94 @@ void main() {
     expect(mic.starts, 2, reason: 'and the user has the floor');
     await _advance(t, const Duration(seconds: 2));
     expect(mic.starts, 2, reason: 'an interrupted speech does not open a second session');
+    await t.tap(find.byKey(const ValueKey('voice-stop')));
+    await t.pump();
+  });
+
+  testWidgets('one tap starts listening at once: no press-and-hold anywhere in the voice controls', (t) async {
+    final mic = _Mic([const []]);
+    final voice = ScriptedVoice();
+    await _pump(t, speech: mic, voice: voice);
+    // The composer microphone is a plain tap target.
+    final entry = find.byKey(const ValueKey('voice-mode'));
+    expect(find.descendant(of: entry, matching: find.byWidgetPredicate(_holdGesture)), findsNothing);
+    await t.tap(entry); // one tap, released at once
+    await t.pump();
+    expect(mic.starts, 1, reason: 'listening started on the tap itself');
+    expect(find.text(_en.listening), findsOneWidget);
+    for (final key in ['voice-mic', 'voice-stop']) {
+      expect(find.descendant(of: find.byKey(ValueKey(key)), matching: find.byWidgetPredicate(_holdGesture)), findsNothing,
+          reason: key);
+    }
+    expect(find.text('Hold to talk'), findsNothing);
+    await t.tap(find.byKey(const ValueKey('voice-stop')));
+    await t.pump();
+  });
+
+  test('no hold-to-talk code path or copy is left in the app', () {
+    for (final f in Directory('lib').listSync(recursive: true).whereType<File>().where((f) => f.path.endsWith('.dart'))) {
+      final src = f.readAsStringSync();
+      for (final banned in ['onLongPressStart', 'onLongPressEnd', 'onLongPressUp', 'holdToTalk', 'Hold to talk',
+          'hold the talk button', 'Mantén presionado', 'mantienes presionado']) {
+        expect(src.contains(banned), isFalse, reason: '${f.path}: $banned');
+      }
+    }
+  });
+
+  testWidgets('six hands-free turns in a row: each pause sends, the coach answers aloud, the mic re-opens', (t) async {
+    const said = [
+      'I have a first date on Friday',
+      'She likes jazz and hiking',
+      'Where should we go',
+      'What should I ask her',
+      'Okay thanks',
+      'One more thing about texting after',
+    ];
+    final mic = _Mic([for (final w in said) [(_ms * 200, w)], const []]);
+    final voice = ScriptedVoice();
+    final app = await _pump(t, speech: mic, voice: voice);
+    await _talk(t);
+    for (var i = 0; i < said.length; i++) {
+      expect(mic.starts, i + 1, reason: 'turn ${i + 1} listens');
+      await _advance(t, const Duration(milliseconds: 1800)); // the words, then the 1.5 s end-of-speech pause
+      expect(_users(app), said.sublist(0, i + 1), reason: 'turn ${i + 1} was sent without a tap');
+      await settleReply(t, app.state);
+      expect(voice.spoken, hasLength(i + 1), reason: 'reply ${i + 1} is spoken once');
+      voice.finish();
+      await t.pump();
+      await t.pump();
+    }
+    expect(mic.starts, said.length + 1, reason: 'still hands-free after the sixth reply');
+    final replies = app.state.activeThread!.messages.where((m) => !m.isUser && m.status == MessageStatus.ok).length;
+    expect(replies, greaterThanOrEqualTo(said.length));
+    await t.tap(find.byKey(const ValueKey('voice-stop')));
+    await t.pump();
+  });
+
+  testWidgets('a 409 DUPLICATE_REQUEST in a voice turn is neither shown nor said; the mic simply re-opens', (t) async {
+    final mic = _Mic([
+      [(Duration.zero, 'Sounds good')],
+      [(Duration.zero, 'Sounds good')], // the same turn sent twice
+      const [],
+    ]);
+    final voice = ScriptedVoice();
+    final ai = _DuplicateSecondAI();
+    final app = await _pump(t, speech: mic, voice: voice, ai: ai);
+    await _talk(t);
+    await _advance(t, const Duration(milliseconds: 1600));
+    await settleReply(t, app.state);
+    expect(voice.spoken, ['Glad it helps.']);
+    voice.finish();
+    await t.pump();
+    await t.pump();
+    expect(mic.starts, 2);
+    await _advance(t, const Duration(milliseconds: 1600));
+    await settleReply(t, app.state);
+    expect(ai.requests, 2);
+    expect(voice.spoken, ['Glad it helps.'], reason: 'the first reply is not said again, and no notice is said');
+    expect(find.byKey(const ValueKey('reply-failed-notice')), findsNothing);
+    expect(_users(app), ['Sounds good'], reason: 'the double-sent copy is dropped');
+    expect(mic.starts, 3, reason: 'hands-free goes on');
     await t.tap(find.byKey(const ValueKey('voice-stop')));
     await t.pump();
   });

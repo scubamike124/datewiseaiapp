@@ -44,6 +44,10 @@ class CoachLimitCode {
   static const subscriptionInvalid = 'SUBSCRIPTION_INVALID';
   static const subscriptionExpired = 'SUBSCRIPTION_EXPIRED';
   static const subscriptionRevoked = 'SUBSCRIPTION_REVOKED';
+
+  /// HTTP 409 (chat-v8): the same turn (same `turnId` and text) is already being answered, or was answered moments
+  /// ago, e.g. a hands-free double-send. Nothing is shown or said: the first reply stands.
+  static const duplicateRequest = 'DUPLICATE_REQUEST';
   /// Codes that mean the subscription itself changed (refund, revocation, expiry): the app re-reads the
   /// entitlement when it gets one.
   static const entitlementChanged = {subscriptionRevoked, subscriptionExpired, subscriptionRequired};

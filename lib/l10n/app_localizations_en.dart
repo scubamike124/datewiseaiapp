@@ -425,18 +425,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get typeInstead => 'Type instead';
 
   @override
-  String get holdToTalk => 'Hold to talk';
-
-  @override
   String get stopReadingAloud => 'Stop reading replies aloud';
 
   @override
   String get readAloud => 'Read replies aloud';
-
-  @override
-  String holdToTalkFooter(String name, String gender) {
-    return 'Hold to talk · $name is an AI coach';
-  }
 
   @override
   String tapToTalkFooter(String name, String gender) {
@@ -1024,7 +1016,8 @@ class AppLocalizationsEn extends AppLocalizations {
       'I didn\'t catch that. Tap the microphone and try again.';
 
   @override
-  String get voiceNoSpeechListening => 'I didn\'t catch that. Go ahead, I\'m listening.';
+  String get voiceNoSpeechListening =>
+      'I didn\'t catch that. Go ahead, I\'m listening.';
 
   @override
   String get voiceIdleEnd => 'I\'ll be here when you\'re ready.';
@@ -1046,7 +1039,8 @@ class AppLocalizationsEn extends AppLocalizations {
       'Listening stopped because the audio changed. Tap the microphone to try again.';
 
   @override
-  String get voiceQualityTip => 'For a more natural voice, download a Premium voice from Apple (no cost).';
+  String get voiceQualityTip =>
+      'For a more natural voice, download a Premium voice from Apple (no cost).';
 
   @override
   String get voiceQualityHow => 'How';

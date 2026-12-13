@@ -110,14 +110,14 @@ void main() {
       for (final c in [Coaches.sofia, Coaches.diego]) {
         final p = c.systemPrompt;
         expect(p, startsWith('You are ${c.name}'));
-        expect(p, contains('By default reply in natural, warm, neutral Latin-American Spanish, always using "tú"'));
-        expect(p, contains("If the user writes to you in another language, reply in the user's language instead."));
+        expect(p, contains('LANGUAGE: Reply in warm, neutral Latin-American Spanish with "tú".'));
+        expect(p, contains('If the user writes in another language, reply in that language.'));
       }
     });
 
     test('English coaches reply in English by default', () {
       for (final c in [Coaches.ava, Coaches.ethan]) {
-        expect(c.systemPrompt, contains('By default reply in natural, warm English.'));
+        expect(c.systemPrompt, contains('LANGUAGE: Reply in natural, warm English.'));
       }
     });
 

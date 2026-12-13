@@ -84,6 +84,9 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   }
   bool _wasResponding = false;
 
+  /// [AppState.duplicateTurnsDropped] as last seen: a reply dropped as a duplicate turn is neither shown nor said.
+  int _duplicatesSeen = 0;
+
   /// False after a second tap, including while recognition is still starting.
   bool _keepListening = false;
 
@@ -120,6 +123,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _state = context.read<AppState>();
+    _duplicatesSeen = _state.duplicateTurnsDropped.value;
     _voice = context.read<VoiceService>();
     _speech = context.read<SpeechService>();
     final voice = _voice;
@@ -235,7 +239,13 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         _voice.speakStreaming(last.text, _state.selectedCoach, done: false, key: last.id);
       }
     }
-    if (_wasResponding && !responding && _voiceMode && !_suspended) {
+    final duplicates = _state.duplicateTurnsDropped.value;
+    final droppedDuplicate = duplicates != _duplicatesSeen;
+    _duplicatesSeen = duplicates;
+    if (_wasResponding && !responding && droppedDuplicate) {
+      // 409 DUPLICATE_REQUEST: the first reply to this turn stands. Nothing is said again; hands-free listens again.
+      if (_voiceMode && !_suspended) _listenAfterSpeaking(Future<bool>.value(true));
+    } else if (_wasResponding && !responding && _voiceMode && !_suspended) {
       final last = _state.activeThread?.messages.lastOrNull;
       // Only a complete reply is read to the end, never a failed or stopped one.
       if (last != null && !last.isUser && last.status == MessageStatus.ok && last.text.trim().isNotEmpty) {

@@ -41,6 +41,7 @@ class AppState extends ChangeNotifier {
   @override
   void dispose() {
     _store?.removeListener(_onStoreChanged);
+    duplicateTurnsDropped.dispose();
     super.dispose();
   }
 
@@ -504,11 +505,18 @@ class AppState extends ChangeNotifier {
       return false;
     }
     final now = _clock();
+    // The same words again moments after the previous user message (a hands-free double-send) are the same turn:
+    // they carry its turn id, so the server answers the turn once (409 DUPLICATE_REQUEST) and the first reply stands.
+    final previous = thread.messages.where((m) => m.isUser).lastOrNull;
+    final sameTurn = previous != null &&
+        previous.text.trim() == trimmed &&
+        now.difference(previous.createdAt).abs() <= duplicateTurnWindow;
     thread.messages.add(ChatMessage(
       id: _uuid.v4(),
       role: MessageRole.user,
       text: trimmed,
       createdAt: now,
+      turnId: sameTurn ? previous.requestTurnId : null,
     ));
     thread.updatedAt = now;
     _autoTitle(thread);
@@ -517,6 +525,13 @@ class AppState extends ChangeNotifier {
     await _streamCoachReply(thread);
     return true;
   }
+
+  /// How soon after a user message the same words count as the same turn (a double-send), not a new one.
+  static const duplicateTurnWindow = Duration(seconds: 10);
+
+  /// Counts replies dropped because the server was already answering (or had just answered) the same turn
+  /// (409 DUPLICATE_REQUEST). Nothing is shown or said for them; a hands-free chat simply listens again.
+  final duplicateTurnsDropped = ValueNotifier<int>(0);
 
   StreamSubscription<String>? _replySub;
   Completer<void>? _replyDone;
@@ -576,6 +591,7 @@ class AppState extends ChangeNotifier {
 
     final done = Completer<void>();
     _replyDone = done;
+    var duplicate = false;
     void finish() {
       if (!done.isCompleted) done.complete();
     }
@@ -598,6 +614,11 @@ class AppState extends ChangeNotifier {
                 notifyListeners();
               },
               onError: (Object e) {
+                if (e is CoachUnavailableException && e.code == CoachLimitCode.duplicateRequest) {
+                  duplicate = true;
+                  finish();
+                  return;
+                }
                 coachMsg.status = MessageStatus.failed;
                 coachMsg.failedStatus = e is CoachUnavailableException ? e.statusCode : null;
                 coachMsg.failedCode = e is CoachUnavailableException ? e.code : null;
@@ -629,6 +650,19 @@ class AppState extends ChangeNotifier {
     _replyMsg = null;
     _replyTask = null;
     coachMsg.isStreaming = false;
+    if (duplicate) {
+      // The same turn is already answered (or being answered): show and say nothing, keep the first reply. A
+      // double-sent copy of the user's words goes too, so the conversation reads as one turn.
+      thread.messages.remove(coachMsg);
+      final last = thread.messages.lastOrNull;
+      if (last != null && last.isUser && last.turnId != null && last.turnId != last.id) thread.messages.removeLast();
+      _isResponding = false;
+      thread.updatedAt = _clock();
+      await _persist();
+      duplicateTurnsDropped.value++;
+      notifyListeners();
+      return;
+    }
     if (coachMsg.status == MessageStatus.ok && coachMsg.text.trim().isEmpty) {
       coachMsg.status = MessageStatus.failed;
     }

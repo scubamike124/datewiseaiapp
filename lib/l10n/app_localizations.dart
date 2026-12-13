@@ -78,8 +78,7 @@ abstract class AppLocalizations {
   /// delegates.
   ///
   /// Returns a list of localizations delegates containing this delegate along with
-  /// GlobalMaterialLocalizations.delegate, GlobalCupertinoLocalizations.delegate,
-  /// and GlobalWidgetsLocalizations.delegate.
+  /// GlobalMaterialLocalizations.delegates.
   ///
   /// Additional delegates can be added by appending to this list in
   /// MaterialApp. This list does not have to be used at all if a custom list
@@ -87,9 +86,7 @@ abstract class AppLocalizations {
   static const List<LocalizationsDelegate<dynamic>> localizationsDelegates =
       <LocalizationsDelegate<dynamic>>[
         delegate,
-        GlobalMaterialLocalizations.delegate,
-        GlobalCupertinoLocalizations.delegate,
-        GlobalWidgetsLocalizations.delegate,
+        ...GlobalMaterialLocalizations.delegates,
       ];
 
   /// A list of this localizations delegate's supported locales.
@@ -812,12 +809,6 @@ abstract class AppLocalizations {
   /// **'Type instead'**
   String get typeInstead;
 
-  /// No description provided for @holdToTalk.
-  ///
-  /// In en, this message translates to:
-  /// **'Hold to talk'**
-  String get holdToTalk;
-
   /// No description provided for @stopReadingAloud.
   ///
   /// In en, this message translates to:
@@ -829,12 +820,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Read replies aloud'**
   String get readAloud;
-
-  /// No description provided for @holdToTalkFooter.
-  ///
-  /// In en, this message translates to:
-  /// **'Hold to talk · {name} is an AI coach'**
-  String holdToTalkFooter(String name, String gender);
 
   /// No description provided for @tapToTalkFooter.
   ///
@@ -1597,7 +1582,7 @@ abstract class AppLocalizations {
   /// **'Coaching is busy right now. Please try again later.'**
   String get coachLimitBusy;
 
-  /// Chat notice: SERVICE_BUDGET_EXHAUSTED with the local time the allowance refills.
+  /// Chat notice: SERVICE_BUDGET_EXHAUSTED with the local time the allowance refills. hour is 'one' when the time is one o'clock (Spanish: a la 1), else 'other'.
   ///
   /// In en, this message translates to:
   /// **'{hour, select, other{Today\'s coaching allowance is used up. Your coach will be back at {time}.}}'**

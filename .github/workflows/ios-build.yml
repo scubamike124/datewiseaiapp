@@ -72,12 +72,12 @@ on:
         type: boolean
         default: false
       coach_backend:
-        description: 'Coach backend of a signed build. "staging" = the isolated staging Worker, for the iPhone end-to-end demo only (build number +50000; never submit it for App Store review). See docs/qa/IPHONE_E2E_DEMO.md.'
+        description: 'Coach backend of a signed build. "staging" (default) = the isolated staging Worker and the Kokoro trial voice server, for internal TestFlight only (build number +50000, internal-only export; never submit it for App Store review). Pick "production" for an App Store candidate. The unsigned build always targets production. See docs/qa/IPHONE_E2E_DEMO.md.'
         type: choice
         options:
           - production
           - staging
-        default: production
+        default: staging
       signing:
         description: 'Signing of a signed build. "manual" = certificate + profile secrets (needs a computer to make). "cloud" = Xcode cloud-managed signing with only the App Store Connect API key (Admin role); iPhone-only. "api" = a temporary certificate + profile made through the App Store Connect API with only the API key (App Manager role); iPhone-only. Needs signed_build.'
         type: choice
@@ -184,11 +184,10 @@ jobs:
           echo "::error::upload_testflight was ticked without signed_build. Tick signed_build too; nothing would be uploaded."
           exit 1
 
-      - name: coach_backend staging needs signed_build
+      - name: coach_backend applies to the signed build only
         if: github.event_name == 'workflow_dispatch' && inputs.coach_backend == 'staging' && !inputs.signed_build
         run: |
-          echo "::error::coach_backend=staging only applies to the signed TestFlight build. Tick signed_build too; this unsigned build always targets production."
-          exit 1
+          echo "::notice::coach_backend=staging (the default) applies to the signed TestFlight build only; this unsigned build always targets production."
 
       - name: signing cloud needs signed_build
         if: github.event_name == 'workflow_dispatch' && inputs.signing == 'cloud' && !inputs.signed_build
@@ -546,7 +545,8 @@ jobs:
           # Server-rendered Kokoro speech (https only, checked in the app): the coaches' voice by default (Ava af_heart,
           # lib/services/coach_kokoro_voices.dart), with no Apple-voice fallback. The existing trial service unless the
           # repository variable names another; it does not depend on the avatar audio-path test.
-          KOKORO_SPEECH_URL: ${{ inputs.require_kokoro && env.KOKORO_TRIAL_ORIGIN || vars.DW_KOKORO_SPEECH_URL || env.KOKORO_TRIAL_ORIGIN }}
+          # An internal staging build always uses the trial server (it accepts the Sandbox entitlements of TestFlight).
+          KOKORO_SPEECH_URL: ${{ (inputs.require_kokoro || inputs.coach_backend == 'staging') && env.KOKORO_TRIAL_ORIGIN || vars.DW_KOKORO_SPEECH_URL || env.KOKORO_TRIAL_ORIGIN }}
           COACH_BACKEND: ${{ inputs.coach_backend }}
           OWNER_ACCESS: ${{ inputs.owner_access && 'true' || 'false' }}
           SIGNING: ${{ inputs.signing }}

@@ -309,20 +309,8 @@
   "listening": "Recording…",
   "voiceRecordingIncomplete": "Recording could not finish. Check your message and try again.",
   "typeInstead": "Type instead",
-  "holdToTalk": "Hold to talk",
   "stopReadingAloud": "Stop reading replies aloud",
   "readAloud": "Read replies aloud",
-  "holdToTalkFooter": "Hold to talk · {name} is an AI coach",
-  "@holdToTalkFooter": {
-    "placeholders": {
-      "name": {
-        "type": "String"
-      },
-      "gender": {
-        "type": "String"
-      }
-    }
-  },
   "tapToTalkFooter": "Tap to talk · {name} is an AI coach",
   "@tapToTalkFooter": {
     "placeholders": {

@@ -544,7 +544,7 @@ class _PacedAI implements AIService {
 }
 
 /// Speech recognition stand-in (the simulator cannot grant it): ready, and
-/// "hears" [transcript] while the talk button is held.
+/// "hears" [transcript] once listening starts (one tap; no holding).
 class _FakeSpeech implements SpeechService {
   String transcript = '';
   int starts = 0;

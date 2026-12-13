@@ -518,6 +518,8 @@ void main() {
           a.startsWith('assets/coaches/') ||
               avatarPatch.hasMatch(a) ||
               a.startsWith('assets/coach_clips/') || // owner-approved pilot clips (PR #58)
+              // Kokoro clips of the fixed notices, rendered per coach by tool/tts/render_bundled_clips.py.
+              RegExp(r'^assets/voice_clips/(ava|ethan|sofia|diego)/\d\d\.m4a$').hasMatch(a) ||
               a.startsWith('assets/fonts/') ||
               a.startsWith('assets/icon/') ||
               a.startsWith('packages/') ||

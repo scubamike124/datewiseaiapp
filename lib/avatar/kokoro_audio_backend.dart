@@ -252,8 +252,8 @@ class KokoroSpeechAudioBackend implements SpeechAudioBackend {
   @visibleForTesting
   static double speedFor(double rate) => (0.95 * (rate / 0.5)).clamp(0.6, 1.3).toDouble();
 
-  /// The Kokoro speed sent for [voice]: the approved coach's fixed speed from the voice map (Ava: 1.0, as in the sample
-  /// the owner approved), else the rate-derived [speedFor].
+  /// The Kokoro speed sent for [voice]: the coach's fixed speed from the voice map (Ava 1.0, Ethan 1.0, Sofía 0.9,
+  /// Diego 0.9), else the rate-derived [speedFor] (a voice outside the map).
   static double speedOf(String? voice, double rate) => CoachKokoroVoices.speedOfVoice(voice) ?? speedFor(rate);
 
   Future<void> dispose() async {

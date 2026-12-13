@@ -61,17 +61,43 @@ void main() {
     File(dump).writeAsStringSync(const JsonEncoder.withIndent('  ').convert(expected));
   }
 
-  test('Ava: af_heart at speed 1.0, approved; the other coaches are placeholders', () {
+  test('voice map: Ava af_heart 1.0 (approved); Ethan am_michael 1.0, Sofía ef_dora 0.9, Diego em_alex 0.9', () {
     expect(CoachKokoroVoices.ava.voice, 'af_heart');
     expect(CoachKokoroVoices.ava.speed, 1.0);
     expect(CoachKokoroVoices.ava.approved, isTrue);
     expect(CoachVoiceProfile.ava.kokoroVoice, 'af_heart');
     for (final c in ['ethan', 'sofia', 'diego']) {
-      expect(CoachKokoroVoices.byCoach[c]!.approved, isFalse, reason: '$c is not approved yet');
+      expect(CoachKokoroVoices.byCoach[c]!.approved, isFalse, reason: '$c: recommended, not confirmed by the owner yet');
     }
+    expect((CoachKokoroVoices.ethan.voice, CoachKokoroVoices.ethan.speed), ('am_michael', 1.0));
+    expect((CoachKokoroVoices.sofia.voice, CoachKokoroVoices.sofia.speed), ('ef_dora', 0.9));
+    expect((CoachKokoroVoices.diego.voice, CoachKokoroVoices.diego.speed), ('em_alex', 0.9));
     expect(CoachVoiceProfile.ethan.kokoroVoice, 'am_michael');
     expect(CoachVoiceProfile.sofia.kokoroVoice, 'ef_dora');
     expect(CoachVoiceProfile.diego.kokoroVoice, 'em_alex');
+    // Every coach's live speed is the map's fixed speed (never the rate-derived fallback).
+    for (final MapEntry(key: id, value: v) in CoachKokoroVoices.byCoach.entries) {
+      expect(KokoroSpeechAudioBackend.speedOf(v.voice, CoachVoiceProfile.of(Coaches.byId(id)).rate), v.speed, reason: id);
+    }
+  });
+
+  test('Spanish notice clips are statements, not yes/no questions (Kokoro keeps their ending flat)', () {
+    for (final id in ['sofia', 'diego']) {
+      for (final s in (expected[id]! as Map<String, Object>)['sentences']! as List<String>) {
+        expect(s.contains('?') || s.contains('¿'), isFalse, reason: '$id: $s');
+      }
+    }
+  });
+
+  test('the speech server accepts every coach voice, language and speed (backend/kokoro_speech.mjs)', () {
+    final server = File('backend/kokoro_speech.mjs').readAsStringSync();
+    final min = double.parse(RegExp(r'SPEED_MIN = ([\d.]+)').firstMatch(server)!.group(1)!);
+    final max = double.parse(RegExp(r'SPEED_MAX = ([\d.]+)').firstMatch(server)!.group(1)!);
+    for (final MapEntry(key: id, value: v) in CoachKokoroVoices.byCoach.entries) {
+      final lang = Coaches.byId(id).language == CoachLanguage.es ? 'es' : 'en-us';
+      expect(server, contains("${v.voice}: '$lang'"), reason: '$id: ${v.voice} must be on the server allowlist');
+      expect(v.speed! >= min && v.speed! <= max, isTrue, reason: '$id speed ${v.speed}');
+    }
   });
 
   test('the clips were rendered with the approved engine, model and settings', () {

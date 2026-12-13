@@ -1077,7 +1077,7 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
   /// playback (no recording, so never a microphone prompt) that ducks and
   /// mixes with the user's own audio instead of stopping it. flutter_tts
   /// deactivates the session again when the utterance finishes. Set before
-  /// every utterance, since hold-to-talk recognition changes the category.
+  /// every utterance, since speech recognition changes the category.
   Future<void> _prepareAudioSession() async {
     if (defaultTargetPlatform != TargetPlatform.iOS) return;
     try {

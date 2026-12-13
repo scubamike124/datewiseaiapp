@@ -101,12 +101,13 @@ void main() {
     await s.stop();
   });
 
-  test('the Kokoro request carries the speed for the coach rate', () async {
+  test('the Kokoro request carries the coach\'s fixed speed from the voice map', () async {
     final bodies = <Map<String, dynamic>>[];
     final backend = KokoroSpeechAudioBackend(baseUrl: _base, player: _FakePlayer(), client: _renderer(bodies));
     final s = DeviceVoiceService.forTesting(FlutterTts(), deviceVoices, audio: backend);
     await s.speak('Hi, I am glad you asked.', Coaches.ethan);
-    expect(bodies.last['speed'], closeTo(KokoroSpeechAudioBackend.speedFor(CoachVoiceProfile.ethan.rate), 1e-9));
+    expect(bodies.last['speed'], closeTo(KokoroSpeechAudioBackend.speedOf('am_michael', CoachVoiceProfile.ethan.rate), 1e-9));
+    expect(bodies.last['speed'], 1.0, reason: 'Ethan am_michael at 1.0');
     await s.stop();
   });
 

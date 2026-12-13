@@ -12,7 +12,7 @@ Diego in Spanish), five tabs: Home, Coaches, Chat, Progress, You.
 - **Chat** streams real replies from the secure backend (`BackendAIService`,
   SSE) and saves conversations on the device, per coach. Reply chips appear
   only when the model ends a reply with an `OPTIONS:` line.
-- **Voice mode** (iOS/Android only): hold to talk with on-device speech
+- **Voice mode** (iOS/Android only): one tap starts a hands-free conversation with on-device speech
   recognition (`speech_to_text`), replies read aloud with the system voices
   (`flutter_tts`). Hidden on web and when permission is denied.
 - **Subscription**: one auto-renewable product, `datewise_premium_monthly`

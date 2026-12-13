@@ -115,9 +115,9 @@ void main() {
       expect(unsigned, contains("!(inputs.signed_build && inputs.upload_testflight && inputs.coach_backend == 'staging')"));
     });
 
-    test('coach_backend is a choice input, production by default (never a free-form URL)', () {
+    test('coach_backend is a choice input, staging by default for internal TestFlight (never a free-form URL)', () {
       expect(s, contains("      coach_backend:\n"));
-      expect(s, contains('        type: choice\n        options:\n          - production\n          - staging\n        default: production\n'));
+      expect(s, contains('        type: choice\n        options:\n          - production\n          - staging\n        default: staging\n'));
       expect(RegExp(r'^\s+\w+:\n\s+description:[^\n]*\n\s+type: string', multiLine: true).hasMatch(s), isFalse,
           reason: 'no free-form string inputs');
     });
@@ -214,8 +214,16 @@ void main() {
       expect(runbook, contains("**Merging to `main` and every deploy are the owner's decision alone.**"));
     });
 
-    test('staging without signed_build fails; the unsigned build stays production', () {
+    test('the default internal build: staging coach Worker plus the Kokoro trial server', () {
+      expect(s, contains('KOKORO_TRIAL_ORIGIN: https://datewise-kokoro-trial-staging.up.railway.app'));
+      expect(build, contains("KOKORO_SPEECH_URL: \${{ (inputs.require_kokoro || inputs.coach_backend == 'staging') && env.KOKORO_TRIAL_ORIGIN"));
+      expect(build, contains('--dart-define=DW_KOKORO_SPEECH_URL="\$KOKORO_SPEECH_URL"'));
+    });
+
+    test('staging (the default) without signed_build is only a notice; the unsigned build stays production', () {
       expect(unsigned, contains("if: github.event_name == 'workflow_dispatch' && inputs.coach_backend == 'staging' && !inputs.signed_build"));
+      final notice = unsigned.substring(unsigned.indexOf('- name: coach_backend applies to the signed build only'));
+      expect(notice.substring(0, notice.indexOf('\n      - name:', 1)), isNot(contains('exit 1')));
       expect(unsigned, contains('run: flutter build ios --release --no-codesign\n'));
       expect(unsigned, isNot(contains('COACH_BACKEND_URL')));
     });

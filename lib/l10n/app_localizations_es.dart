@@ -435,22 +435,10 @@ class AppLocalizationsEs extends AppLocalizations {
   String get typeInstead => 'Escribir en lugar de hablar';
 
   @override
-  String get holdToTalk => 'Mantén presionado para hablar';
-
-  @override
   String get stopReadingAloud => 'Dejar de leer las respuestas en voz alta';
 
   @override
   String get readAloud => 'Leer las respuestas en voz alta';
-
-  @override
-  String holdToTalkFooter(String name, String gender) {
-    String _temp0 = intl.Intl.selectLogic(gender, {
-      'female': 'una',
-      'other': 'un',
-    });
-    return 'Mantén presionado para hablar · $name es $_temp0 coach con IA';
-  }
 
   @override
   String tapToTalkFooter(String name, String gender) {
@@ -976,7 +964,8 @@ class AppLocalizationsEs extends AppLocalizations {
   @override
   String coachLimitBudgetUsedUpAt(String hour, String time) {
     String _temp0 = intl.Intl.selectLogic(hour, {
-      'one': 'Se agotó el cupo de coaching de hoy. Tu coach volverá a la $time.',
+      'one':
+          'Se agotó el cupo de coaching de hoy. Tu coach volverá a la $time.',
       'other':
           'Se agotó el cupo de coaching de hoy. Tu coach volverá a las $time.',
     });
@@ -1070,7 +1059,8 @@ class AppLocalizationsEs extends AppLocalizations {
       'Se dejó de escuchar porque cambió el audio. Toca el micrófono para intentarlo de nuevo.';
 
   @override
-  String get voiceQualityTip => 'Para una voz más natural, descarga una voz Premium de Apple (sin costo).';
+  String get voiceQualityTip =>
+      'Para una voz más natural, descarga una voz Premium de Apple (sin costo).';
 
   @override
   String get voiceQualityHow => 'Cómo';

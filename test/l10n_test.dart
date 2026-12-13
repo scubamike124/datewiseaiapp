@@ -216,14 +216,14 @@ void main() {
       expect(es.statPlanDone(0), 'pasos completados esta semana');
     });
 
-    test('terminology: autoconfianza, con IA, Cuenta de Apple, Configuración, presionado', () {
+    test('terminology: autoconfianza, con IA, Cuenta de Apple, Configuración, un toque', () {
       final esArb = File('lib/l10n/app_es.arb').readAsStringSync();
       for (final banned in ['Ajustes', 'pulsad', 'Apple ID', 'entrenador', 'coach de confianza', 'coaches de IA', 'coach de IA']) {
         expect(esArb.contains(banned), isFalse, reason: banned);
       }
       expect(File('lib/l10n/app_en.arb').readAsStringSync().contains('Apple ID'), isFalse);
       expect(Coaches.sofia.greeting, contains('coach de autoconfianza con IA'));
-      expect(File('ios/Runner/es.lproj/InfoPlist.strings').readAsStringSync(), contains('mantienes presionado'));
+      expect(File('ios/Runner/es.lproj/InfoPlist.strings').readAsStringSync(), contains('inicias con un toque'));
       expect(es.tapToTalkFooter('Sofía', 'female'), 'Toca para hablar · Sofía es una coach con IA');
       expect(es.tapToTalkFooter('Diego', 'male'), 'Toca para hablar · Diego es un coach con IA');
       expect(en.tapToTalkFooter('Ava', 'female'), 'Tap to talk · Ava is an AI coach');
