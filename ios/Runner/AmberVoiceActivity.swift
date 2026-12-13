@@ -1,5 +1,6 @@
-// Copied unchanged from AI LIVE: scubamike124/amber-chat-ios, branch claude/kolvana-voice-bargein @ b336472c34eeb1e2d9d8402cee561a3747180a27,
+// Copied from AI LIVE: scubamike124/amber-chat-ios, branch claude/kolvana-voice-bargein @ b336472c34eeb1e2d9d8402cee561a3747180a27,
 // App/Avatar/AmberVoiceActivity.swift. Reused by DateWise for hands-free coach conversation (see AmberHandsFreeConversation.swift).
+// DateWise addition: forceEnd(noiseDB:) (steady noise above the threshold kept voice active for ever).
 
 import Foundation
 
@@ -66,6 +67,15 @@ struct AmberVoiceActivityDetector: Sendable {
         silenceSeconds = 0
         companionSeconds = 0
         wasCompanionSpeaking = false
+    }
+
+    /// Ends a voice run the energy rule never ended (steady noise above the threshold) and learns that level as
+    /// the room's noise, so the next real speech is measured against it.
+    mutating func forceEnd(noiseDB: Float) {
+        isVoiceActive = false
+        voiceSeconds = 0
+        silenceSeconds = 0
+        noiseFloorDB = min(-30, max(-80, noiseDB.isFinite ? noiseDB : config.initialNoiseFloorDB))
     }
 
     mutating func updateConfig(_ newConfig: AmberVoiceActivityConfig) {

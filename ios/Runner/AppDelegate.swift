@@ -392,45 +392,66 @@ private final class ContinuousDictationChannel {
     let duplex = AmberDuplexListener()
     listener = duplex
     conversation = AmberHandsFreeConversation(listener: duplex)
+    // The on-device diagnostic log (Dart shows it on long-press of the microphone; nothing leaves the device).
+    duplex.onDiag = { [weak self] line in self?.channel.invokeMethod("diag", arguments: line) }
+    duplex.diagContext = { [weak self] in self?.conversation.statusText ?? "" }
     conversation.onPartial = { [weak self] text in self?.channel.invokeMethod("words", arguments: text) }
-    conversation.onTurnStart = { [weak self] interrupted in self?.channel.invokeMethod("turnStart", arguments: interrupted) }
+    conversation.onTurnStart = { [weak self] interrupted in
+      self?.diag("turn start interruptedReply=\(interrupted)")
+      self?.channel.invokeMethod("turnStart", arguments: interrupted)
+    }
     conversation.onFinal = { [weak self] text, turn, interrupted in
+      self?.diag("final -> Dart: turn=\(turn) \(text.count) chars interrupted=\(interrupted)")
       self?.channel.invokeMethod("final", arguments: ["text": text, "turn": turn, "interruptedReply": interrupted])
     }
     conversation.onEchoCancellation = { [weak self] active in
       self?.channel.invokeMethod("echoCancellationActive", arguments: active)
     }
     conversation.onFailure = { [weak self] in
+      self?.diag("capture lost: telling Dart (interrupted)")
       self?.stopObserving()
       self?.channel.invokeMethod("interrupted", arguments: nil)
     }
   }
 
+  private func diag(_ line: String) {
+    channel.invokeMethod("diag", arguments: line)
+  }
+
   private func handle(_ call: FlutterMethodCall, _ reply: @escaping FlutterResult) {
     switch call.method {
     case "start":
-      guard let locale = call.arguments as? String, !starting, !conversation.isActive else { reply(false); return }
+      guard let locale = call.arguments as? String, !starting, !conversation.isActive else {
+        diag("start refused: locale given=\(call.arguments is String) starting=\(starting) active=\(conversation.isActive)")
+        reply(false)
+        return
+      }
       starting = true
       Task { @MainActor in
         let started = await self.conversation.begin(localeIdentifier: locale)
         self.starting = false
         if started { self.observe() }
+        self.diag("start result=\(started) failure=\(String(describing: self.listener.failure)) \(self.conversation.statusText)")
         reply(started)
       }
     case "stop":
       let text = conversation.currentText
+      diag("stop from Dart (\(text.count) chars heard)")
       finish()
       reply(text)
     case "cancel":
+      diag("cancel from Dart")
       finish()
       reply(nil)
     case "replyStarted", "replyFinished", "replyFailed":
       guard let turn = call.arguments as? Int else { reply(nil); return }
+      let before = conversation.statusText
       switch call.method {
       case "replyStarted": conversation.replyStarted(turn: turn)
       case "replyFinished": conversation.replyFinished(turn: turn)
       default: conversation.replyFailed(turn: turn)
       }
+      diag("\(call.method)(\(turn)): \(before) -> \(conversation.statusText)")
       reply(nil)
     default:
       reply(FlutterMethodNotImplemented)

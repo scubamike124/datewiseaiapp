@@ -40,6 +40,8 @@ final class AmberHandsFreeConversation {
     }
 
     var isActive: Bool { machine.isActive }
+    /// The turn machine's phase and turn number, for the on-device diagnostic log.
+    var statusText: String { "phase=\(machine.phase) turn=\(machine.turn)" }
     var currentText: String { listener.currentText }
 
     /// Starts listening. There is no push-to-talk: the person just talks. False when capture could not start.
