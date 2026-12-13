@@ -425,18 +425,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get typeInstead => 'Type instead';
 
   @override
-  String get holdToTalk => 'Hold to talk';
-
-  @override
   String get stopReadingAloud => 'Stop reading replies aloud';
 
   @override
   String get readAloud => 'Read replies aloud';
-
-  @override
-  String holdToTalkFooter(String name, String gender) {
-    return 'Hold to talk · $name is an AI coach';
-  }
 
   @override
   String tapToTalkFooter(String name, String gender) {
@@ -489,7 +481,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get benefitVoice =>
-      'Voice practice: speak and hear replies on your device';
+      'Voice practice: speak with your coach and hear its replies';
 
   @override
   String get benefitPlan =>
@@ -584,6 +576,14 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get coachPlaybackUnavailable =>
       'The coach’s audio is unavailable right now. You can read the reply here.';
+
+  @override
+  String get coachDuplicateRetry =>
+      'That reply didn’t come through yet. Tap Try again in a moment.';
+
+  @override
+  String get coachVoiceTrialLimit =>
+      'The voice trial limit has been reached, so the coach can’t speak right now. You can read the reply here.';
 
   @override
   String get voiceRecognitionUnavailable =>
@@ -951,8 +951,12 @@ class AppLocalizationsEn extends AppLocalizations {
       'Coaching is busy right now. Please try again later.';
 
   @override
-  String coachLimitBudgetUsedUpAt(String time) {
-    return 'Today\'s coaching allowance is used up. Your coach will be back at $time.';
+  String coachLimitBudgetUsedUpAt(String hour, String time) {
+    String _temp0 = intl.Intl.selectLogic(hour, {
+      'other':
+          'Today\'s coaching allowance is used up. Your coach will be back at $time.',
+    });
+    return '$_temp0';
   }
 
   @override
@@ -1020,6 +1024,53 @@ class AppLocalizationsEn extends AppLocalizations {
       'I didn\'t catch that. Tap the microphone and try again.';
 
   @override
+  String get voiceNoSpeechListening =>
+      'I didn\'t catch that. Go ahead, I\'m listening.';
+
+  @override
+  String get voiceIdleEnd => 'I\'ll be here when you\'re ready.';
+
+  @override
+  String get voiceThinking => 'Thinking…';
+
+  @override
+  String get voiceSpeakingHint => 'Tap the microphone to interrupt';
+
+  @override
+  String get voiceEndConversation => 'End conversation';
+
+  @override
+  String get voicePausedHint => 'Tap the microphone to keep talking';
+
+  @override
+  String get voiceListeningInterrupted =>
+      'Listening stopped because the audio changed. Tap the microphone to try again.';
+
+  @override
+  String get voiceQualityTip =>
+      'For a more natural voice, download a Premium voice from Apple (no cost).';
+
+  @override
+  String get voiceQualityHow => 'How';
+
+  @override
+  String get voiceQualityLabelPremium => 'Premium';
+
+  @override
+  String get voiceQualityLabelEnhanced => 'Enhanced';
+
+  @override
+  String get voiceQualityLabelStandard => 'Standard';
+
+  @override
+  String get voiceQualityLabelBasic => 'Basic';
+
+  @override
+  String voiceQualityInUse(String name, String voice) {
+    return '$name\'s voice on this device: $voice';
+  }
+
+  @override
   String get voiceKeptInComposer =>
       'Your coach is still replying. What you said is in the message box.';
 
@@ -1051,7 +1102,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get voiceQualityBody =>
-      'If your coach uses a system voice, Premium or Enhanced voices are optional. Find them in Settings › Accessibility › Spoken Content › Voices.';
+      'For the most natural sound, download a Premium or Enhanced voice from Apple (no cost): Settings › Accessibility › Spoken Content › Voices › English (Spanish for Sofía and Diego), tap a voice such as Ava and download Premium. DateWise uses it automatically.';
 
   @override
   String get voiceQualityDone => 'Got it';

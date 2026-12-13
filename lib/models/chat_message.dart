@@ -33,6 +33,7 @@ class ChatMessage {
     this.failedCode,
     this.failedRetryAt,
     this.failure,
+    this.turnId,
   });
 
   final String id;
@@ -68,6 +69,15 @@ class ChatMessage {
 
   /// See [ReplyFailure]. Persisted.
   ReplyFailure? failure;
+
+  /// A user message only: the turn this message belongs to, when it repeats an earlier user message of the same turn
+  /// (a hands-free double-send). Null means the message is its own turn ([requestTurnId] is then its [id]). Not
+  /// persisted: the server forgets a turn after a short window anyway.
+  final String? turnId;
+
+  /// The `turnId` sent with a request answering this user message: the same for the app's retry of that request and
+  /// for a double-send of the same turn, new for each new user turn.
+  String get requestTurnId => turnId ?? id;
 
   bool get isUser => role == MessageRole.user;
 

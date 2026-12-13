@@ -435,22 +435,10 @@ class AppLocalizationsEs extends AppLocalizations {
   String get typeInstead => 'Escribir en lugar de hablar';
 
   @override
-  String get holdToTalk => 'Mantén presionado para hablar';
-
-  @override
   String get stopReadingAloud => 'Dejar de leer las respuestas en voz alta';
 
   @override
   String get readAloud => 'Leer las respuestas en voz alta';
-
-  @override
-  String holdToTalkFooter(String name, String gender) {
-    String _temp0 = intl.Intl.selectLogic(gender, {
-      'female': 'una',
-      'other': 'un',
-    });
-    return 'Mantén presionado para hablar · $name es $_temp0 coach con IA';
-  }
 
   @override
   String tapToTalkFooter(String name, String gender) {
@@ -507,7 +495,7 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get benefitVoice =>
-      'Práctica por voz: habla y escucha las respuestas en tu dispositivo';
+      'Práctica por voz: habla con tu coach y escucha sus respuestas';
 
   @override
   String get benefitPlan =>
@@ -605,6 +593,14 @@ class AppLocalizationsEs extends AppLocalizations {
   @override
   String get coachPlaybackUnavailable =>
       'El audio del coach no está disponible en este momento. Puedes leer la respuesta aquí.';
+
+  @override
+  String get coachDuplicateRetry =>
+      'Esa respuesta aún no llegó. Toca Reintentar en un momento.';
+
+  @override
+  String get coachVoiceTrialLimit =>
+      'Se alcanzó el límite de la prueba de voz, así que el coach no puede hablar ahora. Puedes leer la respuesta aquí.';
 
   @override
   String get voiceRecognitionUnavailable =>
@@ -974,8 +970,14 @@ class AppLocalizationsEs extends AppLocalizations {
       'Hay mucha demanda de coaching en este momento. Inténtalo más tarde.';
 
   @override
-  String coachLimitBudgetUsedUpAt(String time) {
-    return 'Se agotó el cupo de coaching de hoy. Tu coach volverá a las $time.';
+  String coachLimitBudgetUsedUpAt(String hour, String time) {
+    String _temp0 = intl.Intl.selectLogic(hour, {
+      'one':
+          'Se agotó el cupo de coaching de hoy. Tu coach volverá a la $time.',
+      'other':
+          'Se agotó el cupo de coaching de hoy. Tu coach volverá a las $time.',
+    });
+    return '$_temp0';
   }
 
   @override
@@ -1043,6 +1045,52 @@ class AppLocalizationsEs extends AppLocalizations {
       'No te escuché. Toca el micrófono e inténtalo de nuevo.';
 
   @override
+  String get voiceNoSpeechListening => 'No te escuché. Adelante, te escucho.';
+
+  @override
+  String get voiceIdleEnd => 'Aquí estaré cuando quieras seguir.';
+
+  @override
+  String get voiceThinking => 'Pensando…';
+
+  @override
+  String get voiceSpeakingHint => 'Toca el micrófono para interrumpir';
+
+  @override
+  String get voiceEndConversation => 'Terminar conversación';
+
+  @override
+  String get voicePausedHint => 'Toca el micrófono para seguir hablando';
+
+  @override
+  String get voiceListeningInterrupted =>
+      'Se dejó de escuchar porque cambió el audio. Toca el micrófono para intentarlo de nuevo.';
+
+  @override
+  String get voiceQualityTip =>
+      'Para una voz más natural, descarga una voz Premium de Apple (sin costo).';
+
+  @override
+  String get voiceQualityHow => 'Cómo';
+
+  @override
+  String get voiceQualityLabelPremium => 'Premium';
+
+  @override
+  String get voiceQualityLabelEnhanced => 'Mejorada';
+
+  @override
+  String get voiceQualityLabelStandard => 'Estándar';
+
+  @override
+  String get voiceQualityLabelBasic => 'Básica';
+
+  @override
+  String voiceQualityInUse(String name, String voice) {
+    return 'Voz de $name en este dispositivo: $voice';
+  }
+
+  @override
   String get voiceKeptInComposer =>
       'Tu coach todavía está respondiendo. Lo que dijiste está en el cuadro de mensaje.';
 
@@ -1074,7 +1122,7 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get voiceQualityBody =>
-      'Si tu coach usa una voz del sistema, las voces Premium o Mejoradas son opcionales. Encuéntralas en Configuración › Accesibilidad › Contenido leído › Voces.';
+      'Para un sonido más natural, descarga una voz Premium o Mejorada de Apple (sin costo): Configuración › Accesibilidad › Contenido leído › Voces › Español (Inglés para Ava y Ethan), toca una voz como Paulina y descarga la versión Premium o Mejorada. DateWise la usa automáticamente.';
 
   @override
   String get voiceQualityDone => 'Entendido';

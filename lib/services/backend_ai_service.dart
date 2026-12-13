@@ -332,8 +332,23 @@ class BackendAIService implements AIService {
         'tier': tier.name,
         'coachId': (coach ?? Coaches.fallback).id,
         if (profile != null) 'profile': profile.toJson(),
+        if (turnIdFor(history) case final turnId?) 'turnId': turnId,
         'messages': buildMessages(history, tier, profile, coach),
       };
+
+  /// The server's turn-id format (backend/worker.js TURN_ID).
+  static final RegExp turnIdPattern = RegExp(r'^[A-Za-z0-9_-]{8,64}$');
+
+  /// The `turnId` of a chat request: the newest user message's [ChatMessage.requestTurnId]. The payload is built once
+  /// per reply, so the single automatic retry (502/503/504, network) sends the same id; a double-send of the same turn
+  /// shares it too, and each new user message brings a new one. The server then serves and charges a turn once
+  /// (409 DUPLICATE_REQUEST for a repeat). Null when there is no user message or the id has another format.
+  @visibleForTesting
+  static String? turnIdFor(List<ChatMessage> history) {
+    final user = history.where((m) => m.isUser).lastOrNull;
+    final id = user?.requestTurnId;
+    return id != null && turnIdPattern.hasMatch(id) ? id : null;
+  }
 
   /// Builds the OpenAI-style message list for the worker: a system prompt
   /// (DateWise persona + the user's profile) followed by the newest

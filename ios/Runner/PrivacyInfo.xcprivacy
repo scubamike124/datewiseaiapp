@@ -23,8 +23,8 @@
     for the current month). No conversation content. Not linked, not used
     for tracking.
   Not collected: contact info, identifiers, location, health, diagnostics,
-  other usage data, audio (speech is recognised on the device; only the
-  text you send leaves it). A one-way hash of the IP address (or IPv6
+  other usage data, audio (Apple's speech recognition may process audio; DateWise never
+  receives or stores it; only text, and Apple's signed subscription proof, leave the app). A one-way hash of the IP address (or IPv6
   network block) is used only for short-lived rate limiting (about a
   minute) and is disclosed in the privacy policy.
 

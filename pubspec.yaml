@@ -133,6 +133,11 @@ flutter:
     - assets/avatar/diego/
     # Approved prerecorded coach clips (PR #58): Ava reference + opening, Ethan, Diego, Sofía.
     - assets/coach_clips/
+    # Pre-rendered Kokoro sentences of the fixed notices, per coach (tool/tts/render_bundled_clips.py; ~2.9 MB).
+    - assets/voice_clips/ava/
+    - assets/voice_clips/ethan/
+    - assets/voice_clips/sofia/
+    - assets/voice_clips/diego/
 
   # Bundled OFL fonts (licenses in assets/fonts/OFL-*.txt).
   fonts:

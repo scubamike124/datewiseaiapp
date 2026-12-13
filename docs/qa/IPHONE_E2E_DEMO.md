@@ -293,7 +293,7 @@ These are runbook section 9, owner steps 2 to 4.
    | Use workflow from | `main` |
    | `signed_build` | ticked |
    | `upload_testflight` | ticked |
-   | `coach_backend` | **`staging`** |
+   | `coach_backend` | **`staging`** (the default) |
    | `signing` | **`cloud`** (section 2.1) |
    | `avatar_audio_path` | unticked for the first run (flutter_tts word-anchored mouth driver, the App Store default). Optional second run ticked, see section 6 |
    | `run_tests` | optional |
@@ -314,7 +314,10 @@ What `coach_backend: staging` does:
 
 - **Backend URL.** The build gets
   `--dart-define=COACH_BACKEND_URL=https://datewise-coach-staging.scubamike124.workers.dev`. The URL is a constant in
-  the workflow, never typed in. `production` (the default) passes no define and keeps the app's production URL.
+  the workflow, never typed in. It is the default, and it also points the coaches' voice at the Kokoro trial server
+  (`DW_KOKORO_SPEECH_URL=https://datewise-kokoro-trial-staging.up.railway.app`, which accepts only Sandbox/TestFlight
+  subscriptions and has a 3,000-character allowance for its whole life, about 7 to 10 replies; after that the app says the voice trial limit has been reached). `production` (pick it for an App Store candidate) passes no
+  backend define and keeps the app's production URL; it also fails early unless the repository variable `DW_KOKORO_SPEECH_URL` names a non-trial speech origin.
 - **Build number +50000.** The base is 100 + the run number. The audio path adds 5000, then staging adds 50000. For
   run 50:
 
@@ -329,7 +332,8 @@ What `coach_backend: staging` does:
 - **Labels and checks.** The run summary carries the STAGING warning and the IPA artifact is named
   `datewise-ios-ipa-signed-STAGING`. The job fails if the compiled staging app lacks the staging host, or if a
   production build lacks the production host or contains the staging host.
-- **Unsigned job.** It refuses `coach_backend: staging` or `signing: cloud` without `signed_build`.
+- **Unsigned job.** It always builds against production: `coach_backend: staging` (the default) only prints a notice
+  there. It refuses `signing: cloud` without `signed_build`.
 
 **Never submit a 50000+ build for App Store review.** The workflow has no App Store submission flag (it only uploads
 to TestFlight). Submission is a manual choice in App Store Connect, so this rule is yours to keep. Decide the version
@@ -346,7 +350,7 @@ question in section 2.3 before the first staging build.
 4. **Subscribe.** Open the paywall and buy the monthly plan. The sheet must say **[Environment: Sandbox]** or say
    that you will not be charged. Sign in with the Sandbox tester if asked (on iOS 18+ this is where the sign-in
    happens). The paywall closes and the coaches unlock.
-5. **Permissions.** Open a coach, switch to **Voice mode** ("Talk to <name>"), then press **Hold to talk**. Tap
+5. **Permissions.** Open a coach, tap the **microphone** once (one tap starts the voice conversation). Tap
    **Allow** on the **microphone** prompt and **OK** on the **speech recognition** prompt. If you denied one, the app
    offers **Open Settings**: under **Settings**, then **Apps**, then **DateWise AI** (iOS 18 and later; on iOS 17 and
    earlier **Settings**, then **DateWise AI**), turn on **Microphone** and **Speech Recognition**.
@@ -356,10 +360,10 @@ question in section 2.3 before the first staging build.
 1. **Pick a coach.** Ava or Ethan for English; Sofía or Diego for Spanish.
 2. **Start recording first.** Open Control Center, **long-press** Screen Recording, turn **Microphone On**, then tap
    **Start Recording**. This records your voice along with the coach's audio.
-3. **Speak.** Hold **Hold to talk**, ask a specific question, then release. Suggested: *"I have a first date on Friday
+3. **Speak.** Tap the microphone once, ask a specific question, then simply stop talking (about 1.5 s of silence ends your turn; no holding). Suggested: *"I have a first date on Friday
    at a jazz bar. She loves hiking. What should I ask her?"*
 4. **Expected:**
-   - While you hold, the transcript appears. After you release, your words show as your message.
+   - While you speak, the transcript appears. After you pause, your words show as your message.
    - Within a few seconds the coach's reply starts streaming as text.
    - The coach speaks the reply. The avatar's mouth opens and closes with the words and stops when the speech stops.
 5. **Continue.** Do 3 to 5 exchanges, including one follow-up that depends on the previous answer ("And if she asks
@@ -389,13 +393,13 @@ Record each as PASS / FAIL with a note and the timestamp in the recording.
 | 0 | Isolation | Section 1: namespace `740221` unused elsewhere; staging shows exactly the three bindings |
 | 1 | Correct build | TestFlight build is 50000+; You tab shows the staging coach server line |
 | 2 | Subscription | Sandbox purchase completes; coaches unlocked; no "subscription required" notice in chat |
-| 3 | Permissions | Microphone and speech prompts appear with DateWise's text; allowing them enables Hold to talk |
+| 3 | Permissions | Microphone and speech prompts appear with DateWise's text; allowing them starts listening after one tap |
 | 4 | Speech recognised | The transcript matches what you said (minor wording differences are fine), on device, with no network error |
 | 5 | Real AI reply | Specific to your question, consistent across a follow-up, different when repeated (section 5) |
 | 6 | Voice playback | The whole reply is spoken in the coach's voice and language, not cut off at the end |
 | 7 | Mouth sync | The mouth moves while the voice speaks, is closed in pauses and after the last word, and is not visibly ahead of or behind the sound (under about a tenth of a second by eye) |
-| 8 | Latency | From releasing Hold to talk: first reply text within about 3 s, voice starting within about 2 s after that. Note the times; over 6 s in total is a FAIL to investigate |
-| 9 | Stability | No crash, no stuck "Listening…" state, Hold to talk works again after each reply |
+| 8 | Latency | From the end of your sentence: first reply text within about 3 s, voice starting within about 2 s after that. Note the times; over 6 s in total is a FAIL to investigate |
+| 9 | Stability | No crash, no stuck "Listening…" state, the microphone reopens by itself after each reply (hands-free) |
 
 **Mouth sync has two drivers:**
 

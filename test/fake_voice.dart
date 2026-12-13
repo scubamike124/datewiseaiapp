@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 import 'package:datewise_ai/avatar/lip_sync.dart';
@@ -28,8 +30,27 @@ class ScriptedVoice implements VoiceService, LipSyncSource {
   @override
   ValueListenable<bool> get speaking => _speaking;
 
+  Completer<bool>? _done;
+
+  /// Every [whenDone] call, so tests can see when the screen waited for the speech to end.
+  int doneWaits = 0;
+
+  @override
+  Future<bool> whenDone() {
+    doneWaits++;
+    return _done?.future ?? Future<bool>.value(true);
+  }
+
+  void _end(bool spokenToTheEnd) {
+    final done = _done;
+    _done = null;
+    if (done != null && !done.isCompleted) done.complete(spokenToTheEnd);
+  }
+
   @override
   Future<void> speak(String text, Coach coach) async {
+    _end(false); // replaced
+    _done = Completer<bool>();
     spoken.add(text);
     final clean = text.replaceAll(RegExp(r'\*\*|__|[*_#>`]'), '').trim();
     lipSync.begin(clean, ReplyLanguage.detect(clean, fallback: coach.language));
@@ -51,12 +72,17 @@ class ScriptedVoice implements VoiceService, LipSyncSource {
   @override
   void warmUp() => warmUps++;
 
-  /// The speech finished.
+  /// The speech finished (spoken to the end).
   void finish() {
     lipSync.end();
     _speaking.value = false;
+    _end(true);
   }
 
   @override
-  Future<void> stop() async => finish();
+  Future<void> stop() async {
+    lipSync.end();
+    _speaking.value = false;
+    _end(false);
+  }
 }

@@ -12,7 +12,7 @@ const post = (obj, extra = {}) => ({
 });
 
 test('every app voice is a known Kokoro voice with a matching language', () => {
-  assert.deepEqual(KOKORO_VOICES, { af_bella: 'en-us', am_michael: 'en-us', ef_dora: 'es', em_alex: 'es' });
+  assert.deepEqual(KOKORO_VOICES, { af_heart: 'en-us', af_bella: 'en-us', am_michael: 'en-us', ef_dora: 'es', em_alex: 'es' });
 });
 
 test('a valid request is accepted', () => {

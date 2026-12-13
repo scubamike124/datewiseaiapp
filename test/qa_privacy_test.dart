@@ -13,6 +13,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:datewise_ai/content/legal_text.dart';
+import 'package:datewise_ai/content/support_text.dart';
 import 'package:datewise_ai/models/chat_message.dart';
 import 'package:datewise_ai/models/coach.dart';
 import 'package:datewise_ai/models/tier.dart';
@@ -198,11 +199,14 @@ void main() {
       expect((await SharedPreferences.getInstance()).getString('dw_memory_text'), anyOf(isNull, isEmpty));
     });
 
-    test('requests carry no identifiers: only tier, coachId, profile and messages', () async {
+    test('requests carry no identifiers: only tier, coachId, profile, turnId and messages', () async {
       final (state, ai, _) = await _make(onboardedPrefs());
       await state.sendMessage('hi');
       await Future<void>.delayed(const Duration(milliseconds: 5));
-      expect(ai.payloads.last.keys.toSet(), {'tier', 'coachId', 'profile', 'messages'});
+      expect(ai.payloads.last.keys.toSet(), {'tier', 'coachId', 'profile', 'turnId', 'messages'});
+      // The turn id is the random id of the user's newest message (turn dedupe), never a user or device identifier.
+      final userIds = [for (final m in state.activeThread!.messages) if (m.isUser) m.id];
+      expect(ai.payloads.last['turnId'], userIds.last);
       final profile = ai.payloads.last['profile'] as Map;
       // The device country is sent only as one of four crisis-line regions (compliance F1), never more precise.
       expect(profile.keys.toSet().difference({'country'}), {'goals', 'language'});
@@ -311,12 +315,15 @@ void main() {
       expect(plist, contains('NSMicrophoneUsageDescription'));
       expect(plist, contains('NSSpeechRecognitionUsageDescription'));
       expect(RegExp(r'<key>ITSAppUsesNonExemptEncryption</key>\s*<false/>').hasMatch(plist), isTrue);
-      // The microphone string matches the privacy policy: hold, or VoiceOver tap-to-toggle.
-      expect(plist, contains('only while you hold the talk button (or, with VoiceOver, until you tap it again)'));
+      // The microphone string matches the privacy policy: one tap starts the conversation; no hold-to-talk anywhere.
+      expect(plist, contains('only during a voice conversation you start with a tap, while it is your turn to speak'));
       expect(File('ios/Runner/en.lproj/InfoPlist.strings').readAsStringSync(),
-          contains('only while you hold the talk button (or, with VoiceOver, until you tap it again)'));
+          contains('only during a voice conversation you start with a tap, while it is your turn to speak'));
       expect(File('ios/Runner/es.lproj/InfoPlist.strings').readAsStringSync(),
-          contains('mantienes presionado el botón para hablar (o, con VoiceOver, hasta que lo vuelvas a tocar)'));
+          contains('durante una conversación de voz que inicias con un toque, mientras es tu turno de hablar'));
+      for (final text in [plist, kPrivacyPolicy, kPrivacyPolicyEs, kSupportPage, kSupportPageEs]) {
+        expect(RegExp(r'hold the talk button|hold to talk|mantienes presionado|mantén presionado', caseSensitive: false).hasMatch(text), isFalse);
+      }
     });
   });
 

@@ -24,6 +24,22 @@ on:
         description: Rerun only Maestro, without repeating the voice and avatar suite
         type: boolean
         default: false
+      voice_first:
+        description: Also run the voice-first suite (built-in voice speaks limit/error notices, hands-free turns, latency)
+        type: boolean
+        default: true
+      voice_first_only:
+        description: Run only the voice-first suite (skips the release scenarios)
+        type: boolean
+        default: false
+      kokoro:
+        description: Also run the Kokoro voice suite (local renderer; Ava af_heart; asserts Apple TTS never speaks)
+        type: boolean
+        default: true
+      kokoro_only:
+        description: Run only the Kokoro voice suite
+        type: boolean
+        default: false
   push:
     branches:
       - claude/ios-sim-e2e
@@ -85,8 +101,46 @@ jobs:
           xcrun simctl boot "$UDID" || true
           xcrun simctl bootstatus "$UDID" -b
 
-      - name: flutter test integration_test/release_e2e_test.dart
+      # The Kokoro voice suite talks to a local renderer: backend/kokoro/server.mjs with the same engine, model and voice
+      # files (hash-checked) as the Railway service, on loopback with a synthetic per-run token. $0, nothing deployed.
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        if: ${{ !inputs.maestro_only && (inputs.kokoro != false || inputs.kokoro_only) }}
+        with:
+          node-version: 24
+
+      - name: Start the local Kokoro renderer
+        id: kokoro
+        if: ${{ !inputs.maestro_only && (inputs.kokoro != false || inputs.kokoro_only) }}
+        run: |
+          set -euo pipefail
+          K="$RUNNER_TEMP/kokoro"
+          mkdir -p "$K/models"
+          python3 -m venv "$K/venv"
+          "$K/venv/bin/pip" install --quiet kokoro-onnx==0.6.1 onnxruntime==1.32.0 espeakng-loader==0.2.4 phonemizer==3.6.0 numpy==2.4.6
+          base=https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0
+          curl -fsSL --proto '=https' "$base/kokoro-v1.0.int8.onnx" -o "$K/models/model.onnx"
+          curl -fsSL --proto '=https' "$base/voices-v1.0.bin" -o "$K/models/voices.bin"
+          printf '%s  %s\n' 6e742170d309016e5891a994e1ce1559c702a2ccd0075e67ef7157974f6406cb "$K/models/model.onnx" \
+            bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d "$K/models/voices.bin" | shasum -a 256 --check
+          TOKEN=$(openssl rand -hex 24)
+          echo "::add-mask::$TOKEN"
+          echo "token=$TOKEN" >> "$GITHUB_OUTPUT"
+          KOKORO_MODEL="$K/models/model.onnx" KOKORO_VOICES="$K/models/voices.bin" KOKORO_PYTHON="$K/venv/bin/python" \
+            KOKORO_USAGE_DB="$K/usage.sqlite" KOKORO_DAILY_CHARACTERS=20000 KOKORO_TRIAL_CHARACTERS=20000 \
+            KOKORO_LOCAL_TEST_TOKEN="$TOKEN" KOKORO_BIND=127.0.0.1 PORT=8788 \
+            nohup node backend/kokoro/server.mjs > "$K/server.log" 2>&1 &
+          for i in $(seq 1 30); do curl -fs http://127.0.0.1:8788/health && break; sleep 1; done
+          curl -fs http://127.0.0.1:8788/health | grep -q '"ready":true'
+          "$K/venv/bin/pip" freeze | grep -iE 'kokoro|onnxruntime|espeak|phonemizer|numpy'
+
+      - name: flutter test integration_test/release_e2e_test.dart (+ voice_first_e2e_test.dart, kokoro_voice_e2e_test.dart)
         if: ${{ !inputs.maestro_only }}
+        env:
+          VOICE_FIRST: ${{ inputs.voice_first != false }}
+          VOICE_FIRST_ONLY: ${{ inputs.voice_first_only == true }}
+          KOKORO: ${{ inputs.kokoro != false || inputs.kokoro_only == true }}
+          KOKORO_ONLY: ${{ inputs.kokoro_only == true }}
+          KOKORO_TOKEN: ${{ steps.kokoro.outputs.token }}
         run: |
           set -o pipefail
           OUT="$PWD/build/release-e2e"
@@ -103,14 +157,21 @@ jobs:
           # flutter test sometimes never attaches to the app it launched (the app's VM service is up, the tool waits
           # forever; seen in run 45727766889). Each attempt is watched: no test output within 5 minutes of the Xcode
           # build finishing ends it, and it is tried once more (the second build is incremental).
+          TESTS=(integration_test/release_e2e_test.dart)
+          if [ "$VOICE_FIRST" = "true" ]; then TESTS+=(integration_test/voice_first_e2e_test.dart); fi
+          if [ "$VOICE_FIRST_ONLY" = "true" ]; then TESTS=(integration_test/voice_first_e2e_test.dart); fi
+          if [ "$KOKORO" = "true" ]; then TESTS+=(integration_test/kokoro_voice_e2e_test.dart); fi
+          if [ "$KOKORO_ONLY" = "true" ]; then TESTS=(integration_test/kokoro_voice_e2e_test.dart); fi
           for attempt in 1 2; do
             LOG="$OUT/flutter-test-$attempt.log"
             : > "$LOG"
-            flutter test integration_test/release_e2e_test.dart -d "$UDID" -r expanded \
+            flutter test "${TESTS[@]}" -d "$UDID" -r expanded \
               --dart-define=DW_AVATAR_AUDIO_PATH=true \
               --dart-define=DW_MOCK_AI=true \
               --dart-define=DW_FAKE_STORE=true \
               --dart-define=E2E_OUT_DIR="$OUT" \
+              --dart-define=E2E_KOKORO_URL=http://127.0.0.1:8788 \
+              --dart-define=E2E_KOKORO_TOKEN="$KOKORO_TOKEN" \
               > "$LOG" 2>&1 &
             PID=$!
             BUILT=""
@@ -141,6 +202,19 @@ jobs:
           if [ -n "$C" ] && [ -d "$C/tmp/release-e2e" ]; then cp -R "$C/tmp/release-e2e/." "$OUT/app-tmp/"; fi
           ls -la "$OUT" "$OUT/app-tmp" | head -100
 
+      - name: Compare the app's Kokoro audio with a direct kokoro-onnx render (same machine, same settings)
+        if: always() && !inputs.maestro_only && (inputs.kokoro != false || inputs.kokoro_only)
+        run: |
+          OUT="$PWD/build/release-e2e"
+          D="$OUT/kokoro-clips"; [ -f "$D/requests.json" ] || D="$OUT/app-tmp/kokoro-clips"
+          cp "$RUNNER_TEMP/kokoro/server.log" "$OUT/kokoro-server.log" 2>/dev/null || true
+          if [ -f "$D/requests.json" ]; then
+            "$RUNNER_TEMP/kokoro/venv/bin/python" -I tool/tts/compare_app_clips.py "$D" \
+              "$RUNNER_TEMP/kokoro/models/model.onnx" "$RUNNER_TEMP/kokoro/models/voices.bin" | tee "$OUT/kokoro-compare.txt"
+          else
+            echo "no captured Kokoro clips" | tee "$OUT/kokoro-compare.txt"
+          fi
+
       - name: Scenario summary
         if: always() && !inputs.maestro_only
         run: |
@@ -165,6 +239,27 @@ jobs:
             else
               echo '```'
               grep -E '\[release-e2e\]|All tests passed|Some tests failed|EXCEPTION' build/release-e2e/flutter-test.log | head -100 || echo "(no test output)"
+              echo '```'
+            fi
+            K=build/release-e2e/kokoro-voice-summary.json
+            [ -f "$K" ] || K=build/release-e2e/app-tmp/kokoro-voice-summary.json
+            if [ -f "$K" ]; then
+              echo ""
+              echo "## Kokoro voice (Ava af_heart; Apple TTS never invoked)"
+              echo '```'
+              cat build/release-e2e/kokoro-compare.txt 2>/dev/null || true
+              echo '```'
+              echo '```json'
+              head -c 30000 "$K"
+              echo '```'
+            fi
+            V=build/release-e2e/voice-first-summary.json
+            [ -f "$V" ] || V=build/release-e2e/app-tmp/voice-first-summary.json
+            if [ -f "$V" ]; then
+              echo ""
+              echo "## Voice first (built-in voice, hands-free)"
+              echo '```json'
+              head -c 30000 "$V"
               echo '```'
             fi
           } >> "$GITHUB_STEP_SUMMARY"

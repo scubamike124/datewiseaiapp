@@ -110,6 +110,16 @@ class SpeechText {
       return '$clock ${_esPartOfDay(hour, pm)}';
     });
 
+    // "1-day", "3-step": a number joined to a word is read as two words.
+    t = t.replaceAllMapped(RegExp(r'(\d)-(?=[A-Za-zÁÉÍÓÚÑáéíóúñ])'), (m) => '${m.group(1)} ');
+    if (es) {
+      // "a las 1:47" -> "a la 1:47" (one o'clock is singular in Spanish).
+      t = t.replaceAllMapped(RegExp(r'\b([Aa]) las 1(?!\d)'), (m) => '${m.group(1)} la 1');
+    } else {
+      // The synthesizer spells "OK" letter by letter.
+      t = t.replaceAll(RegExp(r'\bOK\b'), 'okay');
+    }
+
     // Abbreviations (longest first; before sentence splitting).
     for (final e in (es ? _abbrEs : _abbrEn)) {
       t = t.replaceAllMapped(e.$1, (m) => e.$2);

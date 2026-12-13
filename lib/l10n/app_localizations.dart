@@ -78,8 +78,7 @@ abstract class AppLocalizations {
   /// delegates.
   ///
   /// Returns a list of localizations delegates containing this delegate along with
-  /// GlobalMaterialLocalizations.delegate, GlobalCupertinoLocalizations.delegate,
-  /// and GlobalWidgetsLocalizations.delegate.
+  /// GlobalMaterialLocalizations.delegates.
   ///
   /// Additional delegates can be added by appending to this list in
   /// MaterialApp. This list does not have to be used at all if a custom list
@@ -87,9 +86,7 @@ abstract class AppLocalizations {
   static const List<LocalizationsDelegate<dynamic>> localizationsDelegates =
       <LocalizationsDelegate<dynamic>>[
         delegate,
-        GlobalMaterialLocalizations.delegate,
-        GlobalCupertinoLocalizations.delegate,
-        GlobalWidgetsLocalizations.delegate,
+        ...GlobalMaterialLocalizations.delegates,
       ];
 
   /// A list of this localizations delegate's supported locales.
@@ -812,12 +809,6 @@ abstract class AppLocalizations {
   /// **'Type instead'**
   String get typeInstead;
 
-  /// No description provided for @holdToTalk.
-  ///
-  /// In en, this message translates to:
-  /// **'Hold to talk'**
-  String get holdToTalk;
-
   /// No description provided for @stopReadingAloud.
   ///
   /// In en, this message translates to:
@@ -829,12 +820,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Read replies aloud'**
   String get readAloud;
-
-  /// No description provided for @holdToTalkFooter.
-  ///
-  /// In en, this message translates to:
-  /// **'Hold to talk · {name} is an AI coach'**
-  String holdToTalkFooter(String name, String gender);
 
   /// No description provided for @tapToTalkFooter.
   ///
@@ -911,7 +896,7 @@ abstract class AppLocalizations {
   /// No description provided for @benefitVoice.
   ///
   /// In en, this message translates to:
-  /// **'Voice practice: speak and hear replies on your device'**
+  /// **'Voice practice: speak with your coach and hear its replies'**
   String get benefitVoice;
 
   /// No description provided for @benefitPlan.
@@ -1062,6 +1047,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The coach’s audio is unavailable right now. You can read the reply here.'**
   String get coachPlaybackUnavailable;
+
+  /// No description provided for @coachDuplicateRetry.
+  ///
+  /// In en, this message translates to:
+  /// **'That reply didn’t come through yet. Tap Try again in a moment.'**
+  String get coachDuplicateRetry;
+
+  /// No description provided for @coachVoiceTrialLimit.
+  ///
+  /// In en, this message translates to:
+  /// **'The voice trial limit has been reached, so the coach can’t speak right now. You can read the reply here.'**
+  String get coachVoiceTrialLimit;
 
   /// No description provided for @voiceRecognitionUnavailable.
   ///
@@ -1597,11 +1594,11 @@ abstract class AppLocalizations {
   /// **'Coaching is busy right now. Please try again later.'**
   String get coachLimitBusy;
 
-  /// Chat notice: SERVICE_BUDGET_EXHAUSTED with the local time the allowance refills.
+  /// Chat notice: SERVICE_BUDGET_EXHAUSTED with the local time the allowance refills. hour is 'one' when the time is one o'clock (Spanish: a la 1), else 'other'.
   ///
   /// In en, this message translates to:
-  /// **'Today\'s coaching allowance is used up. Your coach will be back at {time}.'**
-  String coachLimitBudgetUsedUpAt(String time);
+  /// **'{hour, select, other{Today\'s coaching allowance is used up. Your coach will be back at {time}.}}'**
+  String coachLimitBudgetUsedUpAt(String hour, String time);
 
   /// Chat notice: SERVICE_BUDGET_EXHAUSTED when the refill time is unknown.
   ///
@@ -1705,6 +1702,90 @@ abstract class AppLocalizations {
   /// **'I didn\'t catch that. Tap the microphone and try again.'**
   String get voiceNoSpeech;
 
+  /// No description provided for @voiceNoSpeechListening.
+  ///
+  /// In en, this message translates to:
+  /// **'I didn\'t catch that. Go ahead, I\'m listening.'**
+  String get voiceNoSpeechListening;
+
+  /// No description provided for @voiceIdleEnd.
+  ///
+  /// In en, this message translates to:
+  /// **'I\'ll be here when you\'re ready.'**
+  String get voiceIdleEnd;
+
+  /// No description provided for @voiceThinking.
+  ///
+  /// In en, this message translates to:
+  /// **'Thinking…'**
+  String get voiceThinking;
+
+  /// No description provided for @voiceSpeakingHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap the microphone to interrupt'**
+  String get voiceSpeakingHint;
+
+  /// No description provided for @voiceEndConversation.
+  ///
+  /// In en, this message translates to:
+  /// **'End conversation'**
+  String get voiceEndConversation;
+
+  /// No description provided for @voicePausedHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap the microphone to keep talking'**
+  String get voicePausedHint;
+
+  /// No description provided for @voiceListeningInterrupted.
+  ///
+  /// In en, this message translates to:
+  /// **'Listening stopped because the audio changed. Tap the microphone to try again.'**
+  String get voiceListeningInterrupted;
+
+  /// No description provided for @voiceQualityTip.
+  ///
+  /// In en, this message translates to:
+  /// **'For a more natural voice, download a Premium voice from Apple (no cost).'**
+  String get voiceQualityTip;
+
+  /// No description provided for @voiceQualityHow.
+  ///
+  /// In en, this message translates to:
+  /// **'How'**
+  String get voiceQualityHow;
+
+  /// No description provided for @voiceQualityLabelPremium.
+  ///
+  /// In en, this message translates to:
+  /// **'Premium'**
+  String get voiceQualityLabelPremium;
+
+  /// No description provided for @voiceQualityLabelEnhanced.
+  ///
+  /// In en, this message translates to:
+  /// **'Enhanced'**
+  String get voiceQualityLabelEnhanced;
+
+  /// No description provided for @voiceQualityLabelStandard.
+  ///
+  /// In en, this message translates to:
+  /// **'Standard'**
+  String get voiceQualityLabelStandard;
+
+  /// No description provided for @voiceQualityLabelBasic.
+  ///
+  /// In en, this message translates to:
+  /// **'Basic'**
+  String get voiceQualityLabelBasic;
+
+  /// No description provided for @voiceQualityInUse.
+  ///
+  /// In en, this message translates to:
+  /// **'{name}\'s voice on this device: {voice}'**
+  String voiceQualityInUse(String name, String voice);
+
   /// No description provided for @voiceKeptInComposer.
   ///
   /// In en, this message translates to:
@@ -1750,7 +1831,7 @@ abstract class AppLocalizations {
   /// Premium-voice tip: steps (iOS Settings path).
   ///
   /// In en, this message translates to:
-  /// **'If your coach uses a system voice, Premium or Enhanced voices are optional. Find them in Settings › Accessibility › Spoken Content › Voices.'**
+  /// **'For the most natural sound, download a Premium or Enhanced voice from Apple (no cost): Settings › Accessibility › Spoken Content › Voices › English (Spanish for Sofía and Diego), tap a voice such as Ava and download Premium. DateWise uses it automatically.'**
   String get voiceQualityBody;
 
   /// Premium-voice tip: close button.

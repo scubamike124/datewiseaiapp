@@ -146,7 +146,8 @@ void main() {
 
   for (final (lang, prefs, prefix) in [
     ('en', onboardedPrefs(), "Today's coaching allowance is used up. Your coach will be back at "),
-    ('es', spanishPrefs(), 'Se agotó el cupo de coaching de hoy. Tu coach volverá a las '),
+    // "a la 1:47" or "a las 4:00".
+    ('es', spanishPrefs(), 'Se agotó el cupo de coaching de hoy. Tu coach volverá a l'),
   ]) {
     testWidgets('[$lang] a used-up allowance names the local time it refills, saved with the reply', (tester) async {
       final app = await _pumpChat(

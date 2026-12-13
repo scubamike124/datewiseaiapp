@@ -687,6 +687,8 @@ void main() {
     test('the paywall shows only the StoreKit price string (no hard-coded \$19.99 in lib)', () {
       for (final f in Directory('lib').listSync(recursive: true).whereType<File>()) {
         if (!f.path.endsWith('.dart') || f.path.contains('/l10n/')) continue;
+        // Generated mouth-loudness numbers of the bundled voice clips (0.99 is a level, not a price).
+        if (f.path.endsWith('bundled_voice_clips_data.dart')) continue;
         // FakeStoreService's default price is the only allowed literal.
         final src = f.readAsStringSync().replaceAll(r"String? price = r'$19.99'", '');
         final lines = src.split('\n').where((l) => !l.trimLeft().startsWith('//')).join('\n');

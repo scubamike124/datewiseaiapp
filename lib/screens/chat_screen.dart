@@ -16,7 +16,9 @@ import '../services/speech_service.dart';
 import '../services/store_service.dart';
 import '../services/voice_service.dart';
 import '../services/voice_timing.dart';
+import '../services/voice_turns.dart';
 import '../state/app_state.dart';
+import '../avatar/premium_voice_tip.dart';
 import '../theme/app_theme.dart';
 import '../widgets/coach_text.dart';
 import '../widgets/dw.dart';
@@ -82,6 +84,9 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   }
   bool _wasResponding = false;
 
+  /// [AppState.duplicateTurnsDropped] as last seen: a reply dropped as a duplicate turn is neither shown nor said.
+  int _duplicatesSeen = 0;
+
   /// False after a second tap, including while recognition is still starting.
   bool _keepListening = false;
 
@@ -90,6 +95,17 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
 
   /// Bumped on every start/stop so a late start result is ignored.
   int _listenGen = 0;
+
+  /// Hands-free conversation (voice first): while on, the microphone re-opens by itself after the coach has spoken,
+  /// the user's turn ends on a natural pause ([VoiceTurns]) and every notice is said aloud. Needs the device voice;
+  /// without it (web, tests without a voice) the tap-to-talk dock works as before.
+  bool _handsFree = false;
+  bool get _canHandsFree => _voice.available;
+  Timer? _endOfTurnTimer;
+  Timer? _idleTimer;
+
+  /// The app is inactive or in the background: nothing listens or speaks until the user returns and resumes.
+  bool _suspended = false;
 
   /// The composer / talk dock, so snackbars float above it, not over it.
   final _dockKey = GlobalKey();
@@ -107,6 +123,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _state = context.read<AppState>();
+    _duplicatesSeen = _state.duplicateTurnsDropped.value;
     _voice = context.read<VoiceService>();
     _speech = context.read<SpeechService>();
     final voice = _voice;
@@ -126,7 +143,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     }
     // Back from Settings after denying the microphone: check again, so the
     // voice button returns once access is allowed.
-    _lifecycle = AppLifecycleListener(onResume: () async {
+    _lifecycle = AppLifecycleListener(onStateChange: _onLifecycle, onResume: () async {
+      // Back from Settings, perhaps with a newly downloaded Premium voice.
+      final voice = _voice;
+      if (voice is DeviceVoiceService) unawaited(voice.refreshVoices());
       await _speech.recheckPermission();
       if (mounted) setState(() {});
     });
@@ -174,6 +194,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     _state.removeListener(_onState);
     _lifecycle.dispose();
     _justSentTimer?.cancel();
+    _clearTurnTimers();
     _listenGen++;
     final voice = _voice;
     if (voice is DeviceVoiceService) voice.kokoroFailures.removeListener(_showPlaybackUnavailable);
@@ -198,31 +219,150 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       final wasListening = _listening || _starting;
       _listenGen++;
       _keepListening = false;
+      _handsFree = false;
+      _clearTurnTimers();
       if (wasListening) _cancelCapture();
       _partial = '';
       if (_listening && mounted) setState(() => _listening = false);
     }
     final responding = _state.isResponding;
-    if (responding && _voiceMode) {
-      final last = _state.activeThread?.messages.lastOrNull;
-      if (last != null && !last.isUser && last.status == MessageStatus.ok && last.text.trim().isNotEmpty) {
+    if (responding && _voiceMode && !_suspended) {
+      final messages = _state.activeThread?.messages ?? const <ChatMessage>[];
+      final last = messages.lastOrNull;
+      // Only the reply to the user's message: a new conversation's greeting (added while the send starts) is never
+      // read aloud in front of the reply.
+      final isReply = messages.length >= 2 && messages[messages.length - 2].isUser;
+      if (last != null && isReply && !last.isUser && last.status == MessageStatus.ok && last.text.trim().isNotEmpty) {
         VoiceTiming.mark('ai_first_text');
         // Sentence by sentence as the reply arrives: the coach starts talking after its first sentence instead of
         // after the whole reply (build 55319 waited for the whole reply before the first sound).
         _voice.speakStreaming(last.text, _state.selectedCoach, done: false, key: last.id);
       }
     }
-    if (_wasResponding && !responding && _voiceMode) {
+    final duplicates = _state.duplicateTurnsDropped.value;
+    final droppedDuplicate = duplicates != _duplicatesSeen;
+    _duplicatesSeen = duplicates;
+    if (_wasResponding && !responding && droppedDuplicate) {
+      // 409 DUPLICATE_REQUEST: the first reply to this turn stands. Nothing is said again; hands-free listens again.
+      if (_voiceMode && !_suspended) _listenAfterSpeaking(Future<bool>.value(true));
+    } else if (_wasResponding && !responding && _voiceMode && !_suspended) {
       final last = _state.activeThread?.messages.lastOrNull;
       // Only a complete reply is read to the end, never a failed or stopped one.
       if (last != null && !last.isUser && last.status == MessageStatus.ok && last.text.trim().isNotEmpty) {
         VoiceTiming.mark('ai_reply_ready');
         _voice.speakStreaming(parseReply(last.text).body, _state.selectedCoach, done: true, key: last.id);
+        _listenAfterSpeaking(_voice.whenDone());
+      } else if (last != null && !last.isUser && last.status == MessageStatus.failed && mounted) {
+        // A limit, guard, service or network notice is said aloud, exactly as shown under the reply. A used-up
+        // allowance (or a subscription problem) ends the hands-free conversation; a passing failure listens again.
+        _say(
+          replyFailureNotice(context.l10n,
+              status: last.status, failure: last.failure, code: last.failedCode, retryAt: last.failedRetryAt),
+          thenListen: !VoiceTurns.failureEndsConversation(last.failedCode),
+        );
       } else if (last != null && !last.isUser) {
         _voice.stop();
       }
     }
     _wasResponding = responding;
+  }
+
+  // --- Hands-free conversation --------------------------------------------
+
+  /// Says [text] in the coach's voice during a voice session (the device's built-in voice; no server, no AI).
+  /// [thenListen]: the microphone re-opens once it has been said to the end (hands-free); otherwise the hands-free
+  /// conversation pauses until the user taps the microphone.
+  void _say(String text, {bool thenListen = false}) {
+    if (!thenListen) _handsFree = false;
+    if (!_voiceMode || _suspended || !_voice.available || text.trim().isEmpty) return;
+    unawaited(_voice.speak(text, _state.selectedCoach));
+    final spoken = _voice.whenDone();
+    if (thenListen) _listenAfterSpeaking(spoken);
+  }
+
+  /// Hands-free: listens again once the coach has finished speaking (never while she speaks, so the microphone
+  /// cannot hear her). A stopped or interrupted speech does not re-open it.
+  void _listenAfterSpeaking(Future<bool> spoken) {
+    if (!_handsFree) return;
+    unawaited(spoken.then((toTheEnd) {
+      if (!toTheEnd || !mounted || !_handsFree || !_voiceMode || _suspended || !widget.active) return;
+      if (_listening || _starting || _captureCancellation != null || _state.isResponding) return;
+      _startListening();
+    }));
+  }
+
+  void _clearTurnTimers() {
+    _endOfTurnTimer?.cancel();
+    _endOfTurnTimer = null;
+    _idleTimer?.cancel();
+    _idleTimer = null;
+  }
+
+  /// Hands-free: the user's turn ends after a natural pause in what they say (longer when the words so far stop
+  /// mid-sentence). Restarted by every new partial result.
+  void _armEndOfTurn(int gen) {
+    if (!_handsFree) return;
+    final words = _recordedText(_partial);
+    if (words.isEmpty) return;
+    _idleTimer?.cancel();
+    _idleTimer = null;
+    _endOfTurnTimer?.cancel();
+    _endOfTurnTimer = Timer(VoiceTurns.endOfTurnPause(words), () {
+      _endOfTurnTimer = null;
+      if (!mounted || gen != _listenGen || !_listening || !_keepListening || !_handsFree) return;
+      VoiceTiming.mark('end_of_turn');
+      _keepListening = false;
+      // Sent at once: no fixed delay between the end of the turn and the request.
+      if (!_starting) unawaited(_finishListening(gen));
+    });
+  }
+
+  /// Hands-free: nothing heard for [VoiceTurns.idleTimeout] ends listening; the coach says she will be there.
+  void _armIdle(int gen) {
+    if (!_handsFree) return;
+    _idleTimer?.cancel();
+    _idleTimer = Timer(VoiceTurns.idleTimeout, () async {
+      _idleTimer = null;
+      if (!mounted || gen != _listenGen || !_listening || _recordedText(_partial).isNotEmpty) return;
+      _listenGen++;
+      _keepListening = false;
+      _recordedSegments.clear();
+      setState(() {
+        _listening = false;
+        _partial = '';
+      });
+      // The microphone is released before the coach speaks.
+      await _cancelCapture();
+      if (!mounted) return;
+      _say(_speechNotice.voiceIdleEnd);
+    });
+  }
+
+  /// Privacy: the app went inactive (screen lock, Control Center, a call or Siri) or to the background. Listening
+  /// stops at once (the recognizer is canceled, which releases the microphone and the audio session and keeps no
+  /// audio), the coach stops speaking, and nothing resumes by itself: the user taps the microphone on return.
+  void _onLifecycle(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _suspended = false;
+      return;
+    }
+    if (state == AppLifecycleState.detached || _suspended) return;
+    _suspended = true;
+    if (!_voiceMode && !_listening && !_starting) return;
+    final cancelCapture = _listening || _starting;
+    _handsFree = false;
+    _clearTurnTimers();
+    _listenGen++;
+    _keepListening = false;
+    _recordedSegments.clear();
+    if (cancelCapture) _cancelCapture();
+    unawaited(_stopVoice());
+    if (mounted) {
+      setState(() {
+        _listening = false;
+        _partial = '';
+      });
+    }
   }
 
   void _consumePending() {
@@ -341,10 +481,12 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
 
   void _showPlaybackUnavailable() {
     if (!mounted || !widget.active) return;
+    final voice = _voice;
+    final limit = voice is DeviceVoiceService && voice.lastFailureWasTrialLimit;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
       behavior: SnackBarBehavior.floating,
       margin: _aboveDock(),
-      content: Text(_speechNotice.coachPlaybackUnavailable),
+      content: Text(limit ? _speechNotice.coachVoiceTrialLimit : _speechNotice.coachPlaybackUnavailable),
     ));
   }
 
@@ -356,12 +498,14 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
 
   /// "I didn't catch that": listening ended with nothing heard.
   void _showNoSpeech() {
+    final text = _handsFree ? _speechNotice.voiceNoSpeechListening : _speechNotice.voiceNoSpeech;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
       key: const ValueKey('voice-no-speech'),
       behavior: SnackBarBehavior.floating,
       margin: _aboveDock(),
-      content: Text(_speechNotice.voiceNoSpeech),
+      content: Text(text),
     ));
+    _say(text, thenListen: _handsFree);
   }
 
   // --- Voice session ------------------------------------------------------
@@ -383,12 +527,35 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     if (!mounted || !widget.active || !_state.canChat) return;
     _focus.unfocus();
     _voice.warmUp();
+    _handsFree = _canHandsFree;
     setState(() => _voiceMode = true);
     if (record) await _startListening();
   }
 
+  /// Once, when a voice conversation ends: if the coach only has a basic system voice on this device, a short,
+  /// dismissible tip says a Premium voice sounds more natural ("How" opens the steps). Never while the mic listens,
+  /// and not when the server voice (Kokoro) is speaking.
+  void _maybeShowVoiceTip() {
+    final voice = _voice;
+    if (!mounted || voice is! DeviceVoiceService || voice.usesServerVoice || _state.voiceTipShown) return;
+    if (voice.hasNaturalVoice(_state.selectedCoach)) return;
+    unawaited(_state.markVoiceTipShown());
+    final l = context.l10n;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      key: const ValueKey('voice-quality-tip'),
+      persist: false,
+      duration: snackBarDuration,
+      behavior: SnackBarBehavior.floating,
+      margin: _aboveDock(),
+      content: Text(l.voiceQualityTip),
+      action: SnackBarAction(label: l.voiceQualityHow, onPressed: () => showPremiumVoiceTip(context)),
+    ));
+  }
+
   void _exitVoice() {
     _voice.stop();
+    _handsFree = false;
+    _clearTurnTimers();
     _listenGen++;
     _keepListening = false;
     if (_listening) _cancelCapture();
@@ -397,6 +564,12 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       _listening = false;
       _partial = '';
     });
+  }
+
+  /// "Type instead": the voice conversation ends from the dock (not from a tab switch, which runs during build).
+  void _typeInstead() {
+    _exitVoice();
+    _maybeShowVoiceTip();
   }
 
   /// Starts recording on a tap. A second tap during startup requests the
@@ -411,6 +584,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       _partial = '';
     });
     HapticFeedback.lightImpact();
+    // A short sound says "your turn" (before the microphone opens, so it is not recorded).
+    if (_handsFree) unawaited(SystemSound.play(SystemSoundType.click));
     // Stop any spoken reply before starting recognition so the microphone
     // does not hear the coach.
     _starting = true;
@@ -427,6 +602,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     VoiceTiming.start();
     _voice.warmUp();
     await _recognizeSegment(gen);
+    if (mounted && gen == _listenGen && _listening && _keepListening && _recordedText(_partial).isEmpty) _armIdle(gen);
   }
 
   Future<void> _recognizeSegment(int gen) async {
@@ -443,10 +619,17 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       fallbackLocales: locales.sublist(1),
       onWords: (w) {
         if (w.isNotEmpty && gen == _listenGen) VoiceTiming.mark('transcription_first_partial');
-        if (mounted && gen == _listenGen && !ended.isCompleted) setState(() => _partial = w);
+        if (mounted && gen == _listenGen && !ended.isCompleted) {
+          setState(() => _partial = w);
+          _armEndOfTurn(gen);
+        }
       },
       onUnsupported: () {
-        if (mounted && gen == _listenGen) _listenFailed(SpeechStart.unsupported);
+        if (!mounted || gen != _listenGen) return;
+        // On iPhone this also comes when the audio route is lost mid-recording (a call, AirPods taken out): that is
+        // an interruption, not an unsupported language.
+        final speech = _speech;
+        _listenFailed(SpeechStart.unsupported, interrupted: speech is DeviceSpeechService && speech.interrupted);
       },
       onEnded: (words) {
         if (!mounted || gen != _listenGen || ended.isCompleted) return;
@@ -487,11 +670,12 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     }));
   }
 
-  void _listenFailed(SpeechStart why) {
+  void _listenFailed(SpeechStart why, {bool interrupted = false}) {
     final draft = _recordedText(_partial);
-    _listenGen++;
+    final gen = ++_listenGen;
     _keepListening = false;
-    _cancelCapture();
+    _clearTurnTimers();
+    final released = _cancelCapture();
     _recordedSegments.clear();
     if (draft.isNotEmpty) _keepTranscript(draft, note: false);
     setState(() {
@@ -499,12 +683,25 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       _partial = '';
       if (draft.isNotEmpty) _voiceMode = false;
     });
+    final String notice;
     if (why == SpeechStart.denied) {
+      notice = _speechNotice.voicePermissionNeeded;
       _showPermissionNeeded();
     } else {
-      final notice = draft.isEmpty ? _speechNotice.voiceLanguageUnsupported : _speechNotice.voiceRecordingIncomplete;
+      notice = draft.isNotEmpty
+          ? _speechNotice.voiceRecordingIncomplete
+          : interrupted
+              ? _speechNotice.voiceListeningInterrupted
+              : _speechNotice.voiceLanguageUnsupported;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(notice)));
     }
+    // Said aloud too, once the microphone is released; the hands-free conversation pauses. Not after End
+    // conversation, a new turn or the app leaving the foreground meanwhile (each moves _listenGen on).
+    _handsFree = false;
+    unawaited(released.whenComplete(() {
+      if (!mounted || gen != _listenGen) return;
+      _say(notice);
+    }));
   }
 
   /// Microphone or speech permission denied: says so, with "Open Settings"
@@ -530,12 +727,18 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       _keepListening = false;
       if (!_starting) await _finishListening(_listenGen);
     } else {
+      // Tapping the microphone (also to interrupt the coach) starts or resumes the hands-free conversation.
+      _handsFree = _canHandsFree;
+      // Interrupting the coach while her reply is still arriving stops that reply (it can be retried).
+      if (_state.isResponding && _voice.speaking.value) await _state.cancelReply();
+      if (!mounted) return;
       await _startListening();
     }
   }
 
   Future<void> _finishListening(int gen) async {
     if (!_listening || gen != _listenGen) return;
+    _clearTurnTimers();
     final mine = ++_listenGen;
     VoiceTiming.mark('speech_released');
     String? words;
@@ -558,6 +761,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(_speechNotice.voiceRecordingIncomplete)),
       );
+      _say(_speechNotice.voiceRecordingIncomplete);
     } else if (text.isNotEmpty) {
       await _send(text, fromVoice: true);
     } else {
@@ -570,6 +774,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
 
   void _stopVoiceTurn() {
     final cancelCapture = _listening || _starting;
+    _handsFree = false;
+    _clearTurnTimers();
     _listenGen++;
     _keepListening = false;
     if (cancelCapture) _cancelCapture();
@@ -579,6 +785,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       _listening = false;
       _partial = '';
     });
+    // End conversation.
+    _maybeShowVoiceTip();
   }
 
   // --- UI -----------------------------------------------------------------
@@ -890,11 +1098,13 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                 child: _voiceMode
                     ? _VoiceDock(
                         listening: _listening,
+                        speaking: speaking,
+                        endsConversation: _canHandsFree,
                         partial: _recordedText(_partial),
                         busy: state.isResponding,
                         canStop: _listening || speaking || state.isResponding,
                         onToggle: _toggleListening,
-                        onKeyboard: _exitVoice,
+                        onKeyboard: _typeInstead,
                         onStop: _stopVoiceTurn,
                       )
                     : _Composer(
@@ -1452,6 +1662,8 @@ class _Composer extends StatelessWidget {
 class _VoiceDock extends StatelessWidget {
   const _VoiceDock({
     required this.listening,
+    this.speaking = false,
+    this.endsConversation = false,
     required this.partial,
     required this.busy,
     required this.canStop,
@@ -1461,6 +1673,12 @@ class _VoiceDock extends StatelessWidget {
   });
 
   final bool listening;
+
+  /// The coach is speaking (tapping the microphone interrupts her and listens).
+  final bool speaking;
+
+  /// Hands-free: Stop ends the conversation (it does not listen again by itself).
+  final bool endsConversation;
   final String partial;
   final bool busy;
   final bool canStop;
@@ -1486,6 +1704,19 @@ class _VoiceDock extends StatelessWidget {
                     Text(partial, textAlign: TextAlign.center, maxLines: 3, overflow: TextOverflow.ellipsis),
                 ],
               ),
+            )
+          else if (speaking || busy)
+            // Thinking, then speaking: one short line, so the user knows whose turn it is.
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(
+                speaking ? l.voiceSpeakingHint : l.voiceThinking,
+                key: const ValueKey('voice-turn-cue'),
+                textAlign: TextAlign.center,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: AppColors.textMuted),
+              ),
             ),
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
@@ -1496,7 +1727,7 @@ class _VoiceDock extends StatelessWidget {
                 key: const ValueKey('voice-mic'),
                 icon: listening ? Icons.graphic_eq_rounded : Icons.mic_rounded,
                 tooltip: listening ? l.tapToSend : l.tapToTalk,
-                onPressed: busy && !listening ? null : onToggle,
+                onPressed: busy && !listening && !speaking ? null : onToggle,
                 size: 64,
                 iconSize: 30,
                 filled: true,
@@ -1505,7 +1736,7 @@ class _VoiceDock extends StatelessWidget {
               CircleIconButton(
                 key: const ValueKey('voice-stop'),
                 icon: Icons.stop_rounded,
-                tooltip: l.voiceStop,
+                tooltip: endsConversation ? l.voiceEndConversation : l.voiceStop,
                 onPressed: canStop ? onStop : null,
               ),
             ],
@@ -1659,17 +1890,7 @@ class _FailedReply extends StatelessWidget {
             const SizedBox(width: 8),
             Expanded(
               child: Text(
-                switch (status) {
-                  MessageStatus.stopped => l.chatErrorStopped,
-                  MessageStatus.interrupted => l.chatErrorInterrupted,
-                  _ => coachLimitMessage(l, code, retryAt: retryAt) ??
-                      switch (failure) {
-                        ReplyFailure.busy => l.chatErrorBusy,
-                        ReplyFailure.offline => l.chatErrorOffline,
-                        ReplyFailure.server => l.chatErrorServer,
-                        null => l.chatErrorUnavailable,
-                      },
-                },
+                replyFailureNotice(l, status: status, failure: failure, code: code, retryAt: retryAt),
                 key: const ValueKey('reply-failed-notice'),
                 style: const TextStyle(fontSize: 14, height: 1.4, color: AppColors.text),
               ),

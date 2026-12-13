@@ -63,7 +63,8 @@ void main() {
 
   tearDown(() {
     DeviceVoiceService.useAudioPath = false;
-    DeviceVoiceService.kokoroStartTimeout = const Duration(seconds: 5);
+    DeviceVoiceService.kokoroStartTimeout = const Duration(seconds: 10);
+    DeviceVoiceService.unavailableNoticeTimeout = const Duration(seconds: 12);
     DeviceVoiceService.kokoroRetryDelay = const Duration(seconds: 30);
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, null);
   });
@@ -82,7 +83,8 @@ void main() {
     const en = 'Hi, I am glad you asked.';
     const es = 'Hola, me alegra mucho que me hayas escrito hoy.';
     await s.speak(en, Coaches.ava);
-    expect(bodies.last['voice'], 'af_bella');
+    expect(bodies.last['voice'], 'af_heart', reason: 'the voice the owner approved for Ava');
+    expect(bodies.last['speed'], 1.0, reason: 'the approved sample\'s speed');
     expect(bodies.last['lang'], 'en-us');
     await s.speak(en, Coaches.ethan);
     expect(bodies.last['voice'], 'am_michael');
@@ -93,18 +95,19 @@ void main() {
     expect(bodies.last['voice'], 'em_alex');
     // Ava keeps her voice preset in Spanish. The renderer changes phonemizers.
     await s.speak(es, Coaches.ava);
-    expect(bodies.last['voice'], 'af_bella');
+    expect(bodies.last['voice'], 'af_heart');
     expect(bodies.last['lang'], 'es');
     expect(calls.where((c) => c == 'speak'), isEmpty, reason: 'the Kokoro path is used, not flutter_tts');
     await s.stop();
   });
 
-  test('the Kokoro request carries the speed for the coach rate', () async {
+  test('the Kokoro request carries the coach\'s fixed speed from the voice map', () async {
     final bodies = <Map<String, dynamic>>[];
     final backend = KokoroSpeechAudioBackend(baseUrl: _base, player: _FakePlayer(), client: _renderer(bodies));
     final s = DeviceVoiceService.forTesting(FlutterTts(), deviceVoices, audio: backend);
     await s.speak('Hi, I am glad you asked.', Coaches.ethan);
-    expect(bodies.last['speed'], closeTo(KokoroSpeechAudioBackend.speedFor(CoachVoiceProfile.ethan.rate), 1e-9));
+    expect(bodies.last['speed'], closeTo(KokoroSpeechAudioBackend.speedOf('am_michael', CoachVoiceProfile.ethan.rate), 1e-9));
+    expect(bodies.last['speed'], 1.0, reason: 'Ethan am_michael at 1.0');
     await s.stop();
   });
 
@@ -124,22 +127,31 @@ void main() {
     await s.stop();
   });
 
-  test('a render that never answers falls back after the Kokoro timeout', () async {
+  test('a render that never answers: no Apple voice; the reply is shown and "voice unavailable" is said once', () async {
     DeviceVoiceService.kokoroStartTimeout = const Duration(milliseconds: 100);
+    DeviceVoiceService.unavailableNoticeTimeout = const Duration(milliseconds: 50);
     final never = Completer<http.Response>();
     final client = MockClient((_) => never.future);
-    final backend = KokoroSpeechAudioBackend(baseUrl: _base, player: _FakePlayer(), client: client);
+    final player = _FakePlayer();
+    final backend = KokoroSpeechAudioBackend(baseUrl: _base, player: player, client: client);
     final s = DeviceVoiceService.forTesting(FlutterTts(), deviceVoices, audio: backend);
     unawaited(s.speak('Hi, I am glad you asked.', Coaches.ava));
-    await Future<void>.delayed(const Duration(milliseconds: 300));
-    expect(calls.where((c) => c == 'speak'), hasLength(1), reason: 'same reply through flutter_tts');
+    final done = s.whenDone();
+    await Future<void>.delayed(const Duration(milliseconds: 400));
+    expect(calls.where((c) => c == 'speak'), isEmpty, reason: 'never the Apple voice in place of Kokoro');
+    expect(s.kokoroFailures.value, 1, reason: 'the chat shows "audio unavailable"');
+    expect(s.voiceUnavailable.value, isTrue);
+    expect(s.unavailableNoticesSpoken, 1);
+    expect(player.plays, greaterThanOrEqualTo(1), reason: 'the bundled af_heart notice clip');
+    expect(await done, isTrue, reason: 'the reply ends normally: a hands-free conversation goes on');
     await s.stop();
     // Completes the hung request so no pending work is left behind.
     never.complete(http.Response('{}', 500));
     await Future<void>.delayed(Duration.zero);
   });
 
-  test('a Kokoro outage uses Apple and recovers on a later reply after cooldown', () async {
+  test('a Kokoro outage never uses Apple; the next reply tries Kokoro again', () async {
+    DeviceVoiceService.unavailableNoticeTimeout = const Duration(milliseconds: 50);
     var requests = 0;
     final player = _FakePlayer();
     final backend = KokoroSpeechAudioBackend(
@@ -155,19 +167,65 @@ void main() {
     addTearDown(service.dispose);
 
     await service.speak('Hi, I am glad you asked.', Coaches.ava);
-    await Future<void>.delayed(Duration.zero);
-    expect(calls.where((c) => c == 'speak'), hasLength(1));
-    expect(service.lipSync.hasAudio, isFalse);
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    expect(calls.where((c) => c == 'speak'), isEmpty);
+    expect(service.kokoroFailures.value, 1);
+    final noticePlays = player.plays;
 
-    await service.speak('Let us try a different approach.', Coaches.ava);
-    expect(requests, 1, reason: 'no request while the service is cooling down');
-    expect(calls.where((c) => c == 'speak'), hasLength(2));
-
-    DeviceVoiceService.kokoroRetryDelay = Duration.zero;
     await service.speak('Here is one thing you can try.', Coaches.ava);
-    expect(requests, 2);
-    expect(player.plays, 1, reason: 'Kokoro is available again');
-    expect(calls.where((c) => c == 'speak'), hasLength(2));
+    expect(requests, 2, reason: 'the next reply asks Kokoro again');
+    expect(player.plays, noticePlays + 1, reason: 'Kokoro is available again');
+    expect(calls.where((c) => c == 'speak'), isEmpty);
+    await service.stop();
+  });
+
+  test('the trial server\'s 429 speech_limit is reported as the voice trial limit, not "audio unavailable"; no Apple voice', () async {
+    DeviceVoiceService.unavailableNoticeTimeout = const Duration(milliseconds: 50);
+    var status = 429;
+    var body = '{"error":"speech_limit"}';
+    final player = _FakePlayer();
+    final backend = KokoroSpeechAudioBackend(baseUrl: _base, player: player, client: MockClient((_) async => http.Response(body, status)));
+    final service = DeviceVoiceService.forTesting(FlutterTts(), deviceVoices, audio: backend);
+    addTearDown(service.dispose);
+
+    await service.speak('Hi, I am glad you asked.', Coaches.ava);
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    expect(calls.where((c) => c == 'speak'), isEmpty, reason: 'never the Apple voice');
+    expect(service.kokoroFailures.value, 1);
+    expect(service.lastFailureWasTrialLimit, isTrue);
+    expect(player.plays, 0, reason: 'the "audio is unavailable" clip would say the wrong thing');
+
+    // A busy answer (warm_limit) or an outage is still plain "audio unavailable".
+    status = 429;
+    body = '{"error":"warm_limit"}';
+    await service.speak('Here is one thing you can try.', Coaches.ava);
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    expect(service.kokoroFailures.value, 2);
+    expect(service.lastFailureWasTrialLimit, isFalse);
+  });
+
+  test('the trial-limit flag is cleared by stop() and once Kokoro speaks again', () async {
+    DeviceVoiceService.unavailableNoticeTimeout = const Duration(milliseconds: 50);
+    var limited = true;
+    final player = _FakePlayer();
+    final backend = KokoroSpeechAudioBackend(
+      baseUrl: _base,
+      player: player,
+      client: MockClient((_) async => limited
+          ? http.Response('{"error":"speech_limit"}', 429)
+          : http.Response(jsonEncode({'timeline': _timeline, 'audio_url': '/clips/a.wav'}), 200)),
+    );
+    final service = DeviceVoiceService.forTesting(FlutterTts(), deviceVoices, audio: backend);
+    addTearDown(service.dispose);
+    await service.speak('Hi, I am glad you asked.', Coaches.ava);
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    expect(service.lastFailureWasTrialLimit, isTrue);
+    await service.stop();
+    limited = false;
+    await service.speak('Here is one thing you can try.', Coaches.ava);
+    player.emit(true);
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(service.lastFailureWasTrialLimit, isFalse, reason: 'Kokoro spoke again');
     await service.stop();
   });
 

@@ -41,6 +41,7 @@ class AppState extends ChangeNotifier {
   @override
   void dispose() {
     _store?.removeListener(_onStoreChanged);
+    duplicateTurnsDropped.dispose();
     super.dispose();
   }
 
@@ -211,6 +212,10 @@ class AppState extends ChangeNotifier {
     notifyListeners();
     await _storage.setVoiceAvatarCollapsed(collapsed);
   }
+
+  /// The one-time tip to download a Premium voice (shown when the coach only has a basic system voice).
+  bool get voiceTipShown => _storage.voiceTipShown;
+  Future<void> markVoiceTipShown() => _storage.setVoiceTipShown();
 
   // --- Coach memory (OFF by default) --------------------------------------
 
@@ -500,11 +505,21 @@ class AppState extends ChangeNotifier {
       return false;
     }
     final now = _clock();
+    // The same words again moments after the previous user message (a hands-free double-send) are the same turn:
+    // they carry its turn id, so the server answers the turn once (409 DUPLICATE_REQUEST) and the first reply stands.
+    // Only while that message has no reply yet: once the coach has answered it, the same words are a new question.
+    final previousIndex = thread.messages.lastIndexWhere((m) => m.isUser);
+    final previous = previousIndex < 0 ? null : thread.messages[previousIndex];
+    final sameTurn = previous != null &&
+        previous.text.trim() == trimmed &&
+        now.difference(previous.createdAt).abs() <= duplicateTurnWindow &&
+        !_hasOkReplyAfter(thread, previousIndex);
     thread.messages.add(ChatMessage(
       id: _uuid.v4(),
       role: MessageRole.user,
       text: trimmed,
       createdAt: now,
+      turnId: sameTurn ? previous.requestTurnId : null,
     ));
     thread.updatedAt = now;
     _autoTitle(thread);
@@ -514,24 +529,37 @@ class AppState extends ChangeNotifier {
     return true;
   }
 
+  /// Whether a complete coach reply stands after the message at [index].
+  static bool _hasOkReplyAfter(ChatThread thread, int index) => thread.messages
+      .skip(index + 1)
+      .any((m) => !m.isUser && m.status == MessageStatus.ok && !m.isStreaming && m.text.trim().isNotEmpty);
+
+  /// How soon after a user message the same words count as the same turn (a double-send), not a new one.
+  static const duplicateTurnWindow = Duration(seconds: 10);
+
+  /// Counts replies dropped because the server was already answering (or had just answered) the same turn
+  /// (409 DUPLICATE_REQUEST) while a complete reply to that message already stands. Nothing is shown or said for
+  /// them; a hands-free chat simply listens again. A 409 with no reply yet shows a failed reply with "Try again".
+  final duplicateTurnsDropped = ValueNotifier<int>(0);
+
   StreamSubscription<String>? _replySub;
   Completer<void>? _replyDone;
   ChatMessage? _replyMsg;
   Future<void>? _replyTask;
   Future<void>? _stopping;
 
-  Future<void> _streamCoachReply(ChatThread thread) {
+  Future<void> _streamCoachReply(ChatThread thread, {DateTime? notBefore}) {
     late final Future<void> task;
     // Cleared when this reply ends, however it ends (normally [_runReply]
     // clears it; this covers a reply that fails before it streams).
-    task = _runReply(thread).whenComplete(() {
+    task = _runReply(thread, notBefore: notBefore).whenComplete(() {
       if (identical(_replyTask, task)) _replyTask = null;
     });
     _replyTask = task;
     return task;
   }
 
-  Future<void> _runReply(ChatThread thread) async {
+  Future<void> _runReply(ChatThread thread, {DateTime? notBefore}) async {
     _isResponding = true;
     final coachMsg = ChatMessage(
       id: _uuid.v4(),
@@ -570,8 +598,20 @@ class AppState extends ChangeNotifier {
     }
     if (!saved) return;
 
+    // "Try again" after a 409 (the server still holds, or has just answered, this turn): wait out its Retry-After
+    // first (Stop ends the wait), so the retry is not refused again at once. Never longer than the server's 30 s window.
+    final latest = DateTime.now().add(const Duration(seconds: 35));
+    if (notBefore != null && notBefore.isAfter(latest)) notBefore = latest;
+    while (notBefore != null && coachMsg.status == MessageStatus.ok) {
+      final wait = notBefore.difference(DateTime.now());
+      if (wait <= Duration.zero) break;
+      await Future<void>.delayed(wait < const Duration(milliseconds: 250) ? wait : const Duration(milliseconds: 250));
+    }
+
     final done = Completer<void>();
     _replyDone = done;
+    var duplicate = false;
+    int? duplicateRetryAfter;
     void finish() {
       if (!done.isCompleted) done.complete();
     }
@@ -594,6 +634,12 @@ class AppState extends ChangeNotifier {
                 notifyListeners();
               },
               onError: (Object e) {
+                if (e is CoachUnavailableException && e.code == CoachLimitCode.duplicateRequest) {
+                  duplicate = true;
+                  duplicateRetryAfter = e.retryAfter;
+                  finish();
+                  return;
+                }
                 coachMsg.status = MessageStatus.failed;
                 coachMsg.failedStatus = e is CoachUnavailableException ? e.statusCode : null;
                 coachMsg.failedCode = e is CoachUnavailableException ? e.code : null;
@@ -625,6 +671,40 @@ class AppState extends ChangeNotifier {
     _replyMsg = null;
     _replyTask = null;
     coachMsg.isStreaming = false;
+    // A 409 means the first reply to this turn stands only if that reply is really here. Otherwise (the connection
+    // dropped before the first token and the automatic retry met the server still holding the turn, or the server
+    // finished but this device lost the tail) the reply is shown as failed, with "Try again" after the Retry-After.
+    if (duplicate && coachMsg.status == MessageStatus.ok) {
+      thread.messages.remove(coachMsg);
+      // The turn's own first user message (a double-sent copy shares its turn id), not the copy.
+      final lastUser = thread.messages.lastIndexWhere((m) => m.isUser);
+      final turnStart = lastUser < 0
+          ? -1
+          : thread.messages.indexWhere((m) => m.isUser && m.requestTurnId == thread.messages[lastUser].requestTurnId);
+      if (!_hasOkReplyAfter(thread, turnStart)) {
+        thread.messages.add(coachMsg);
+        coachMsg
+          ..status = MessageStatus.failed
+          ..text = ''
+          ..failedStatus = 409
+          ..failedCode = CoachLimitCode.duplicateRequest
+          ..failedRetryAt = DateTime.now().add(Duration(seconds: ((duplicateRetryAfter ?? 0) > 0 ? duplicateRetryAfter! : 5).clamp(1, 35)))
+          ..failure = null;
+        duplicate = false;
+      }
+    }
+    if (duplicate) {
+      // The same turn is already answered: show and say nothing, keep the first reply. A
+      // double-sent copy of the user's words goes too, so the conversation reads as one turn.
+      final last = thread.messages.lastOrNull;
+      if (last != null && last.isUser && last.turnId != null && last.turnId != last.id) thread.messages.removeLast();
+      _isResponding = false;
+      thread.updatedAt = _clock();
+      await _persist();
+      duplicateTurnsDropped.value++;
+      notifyListeners();
+      return;
+    }
     if (coachMsg.status == MessageStatus.ok && coachMsg.text.trim().isEmpty) {
       coachMsg.status = MessageStatus.failed;
     }
@@ -687,8 +767,10 @@ class AppState extends ChangeNotifier {
     if (stopping != null) await stopping;
     final thread = activeThread;
     if (thread == null || !canRetry || !canChat || !_aiConsent) return false;
-    thread.messages.removeLast();
-    await _streamCoachReply(thread);
+    final failed = thread.messages.removeLast();
+    // A 409 failure: not before the server said the turn frees up.
+    final notBefore = failed.failedCode == CoachLimitCode.duplicateRequest ? failed.failedRetryAt : null;
+    await _streamCoachReply(thread, notBefore: notBefore);
     return true;
   }
 

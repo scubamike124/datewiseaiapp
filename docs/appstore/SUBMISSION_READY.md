@@ -12,7 +12,7 @@ App record: **DateWise AI - Dating Coach**, Apple ID `6780110141`, bundle `com.d
 
 | Item | Evidence |
 |---|---|
-| Store text EN + ES within limits | Subtitle 20/24 chars, promo 145/149, keywords 96/97 bytes (limit 100). Every feature named exists in `lib/`: four coaches, on-device speech (`speech_service.dart` `onDevice: true`), weekly plan and progress, Coach memory off by default, Delete my data, Restore purchases |
+| Store text EN + ES within limits | Subtitle 20/24 chars, promo 145/149, keywords 96/97 bytes (limit 100). Every feature named exists in `lib/`: four coaches, Apple speech recognition (`speech_service.dart`; not forced on-device on iOS, so Apple may process audio, as the Info.plist says) with server-rendered coach voices, weekly plan and progress, Coach memory off by default, Delete my data, Restore purchases |
 | Subscription in the binary | Only `datewise_premium_monthly` (`DateWise.storekit`, `store_service.dart`, `APPLE_PRODUCT_ID` in `backend/wrangler.toml`). The paywall shows the title, monthly term, StoreKit price, auto-renew terms, Restore, Terms and Privacy (Guideline 3.1.2) |
 | Fair-use numbers | 150 a day, 1,500 a month, 12 a minute, 2 at a time, Sandbox 20 a day. These match `wrangler.toml`, the paywall string and the Terms |
 | Privacy label matches the code | The app sends only the chat turns, goals, language, the optional memory note and the StoreKit JWS (`backend_ai_service.dart` `buildPayload`). There is no analytics, ads, crash or sign-in SDK in `pubspec.yaml`. Server logs hold counts and a hash prefix only (`cost_guard.js` `logUsage`). `PrivacyInfo.xcprivacy` declares the same 3 types, with no tracking |
@@ -124,6 +124,6 @@ You can do all of these in Safari on the iPhone: appstoreconnect.apple.com, deve
 | 2.1: completeness | High until blocker 1 is fixed | The backend and the Sandbox budget need to be ready (step 7). Test switches are off in release |
 | 4.0 / 2.4.1: iPad | Medium | The iPad layout is built, and screenshots exist, but it has never run on a real iPad |
 | 3.1.1 / 3.1.2 | Low | StoreKit only, Restore present, disclosures in the app and the description, Terms link in the description |
-| 4.2: minimum functionality | Low | A native Flutter app with on-device voice, a talking avatar, a weekly plan and 4 coaches. Not a web wrapper |
+| 4.2: minimum functionality | Low | A native Flutter app with voice conversations (Apple speech recognition, Kokoro coach voices), a talking avatar, a weekly plan and 4 coaches. Not a web wrapper |
 | 5.1.1(v): account deletion | Not applicable | The app has no accounts |
 | 1.2: user-generated content | Not applicable | Users cannot see each other's content |

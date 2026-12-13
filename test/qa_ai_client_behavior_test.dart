@@ -523,7 +523,8 @@ void main() {
       });
       await state.sendMessage('Hi');
       final body = server.bodies.last;
-      expect(body.keys.toSet(), {'tier', 'coachId', 'profile', 'messages'});
+      // turnId is the newest user message's random id (turn dedupe, chat-v8): no identifier of the user.
+      expect(body.keys.toSet(), {'tier', 'coachId', 'profile', 'turnId', 'messages'});
       // Plus, at most, the crisis-line region (compliance F1): one of four codes, never a city.
       final profile = body['profile'] as Map;
       expect(profile.keys.toSet().difference({'country'}), {'goals', 'language'});
@@ -549,7 +550,7 @@ void main() {
       expect(before, contains('uses the app in Español'));
       // D8 fixed: the profile line names only the interface language and
       // defers to the LANGUAGE rule, so there is no competing "prefers".
-      expect(after, contains('By default reply in natural, warm, neutral Latin-American Spanish'));
+      expect(after, contains('LANGUAGE: Reply in warm, neutral Latin-American Spanish'));
       expect(after, contains('uses the app in English (follow your LANGUAGE rule for replies)'));
       expect(after, isNot(contains('prefers')));
     });

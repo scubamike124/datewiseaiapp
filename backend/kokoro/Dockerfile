@@ -2,7 +2,8 @@ FROM node:24-bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl python3 python3-venv \
     && rm -rf /var/lib/apt/lists/*
 RUN python3 -m venv /opt/kokoro \
-    && /opt/kokoro/bin/pip install --no-cache-dir kokoro-onnx==0.6.1
+    && /opt/kokoro/bin/pip install --no-cache-dir kokoro-onnx==0.6.1 onnxruntime==1.32.0 espeakng-loader==0.2.4 \
+       phonemizer==3.6.0 numpy==2.4.6
 WORKDIR /app
 RUN mkdir -p /app/models /data \
     && base=https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0 \
