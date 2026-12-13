@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 
 import '../../avatar/speech_audio.dart';
 import '../../models/coach.dart';
@@ -21,7 +22,15 @@ import 'spanish_phonemizer.dart';
 ///
 /// Audio plays through the app's existing audio session ([PcmPlayer] never changes its category when [keepSession]
 /// says the hands-free microphone owns it), so there is still exactly one microphone engine.
-class NeuralSpeechAudioBackend implements SpeechAudioBackend {
+/// A sentence the neural voice could not speak. [countsAsMiss] is false when it was not the voice's fault (a cold model
+/// that was still loading, or nothing speakable such as an emoji): the Apple voice speaks that sentence and the neural
+/// voice is not marked as failing.
+class NeuralSpeechError extends SpeechAudioError {
+  const NeuralSpeechError(super.message, {super.started, this.countsAsMiss = true});
+  final bool countsAsMiss;
+}
+
+class NeuralSpeechAudioBackend with WidgetsBindingObserver implements SpeechAudioBackend {
   NeuralSpeechAudioBackend({
     required this.library,
     required NeuralSynth synth,
@@ -29,7 +38,11 @@ class NeuralSpeechAudioBackend implements SpeechAudioBackend {
     required bool Function() keepSession,
   })  : _synth = synth,
         _player = player,
-        _keepSession = keepSession;
+        _keepSession = keepSession {
+    try {
+      WidgetsBinding.instance.addObserver(this);
+    } catch (_) {} // no binding (a plain Dart run)
+  }
 
   /// The voice packs on this device (the Settings card downloads into it).
   final NeuralVoiceLibrary library;
@@ -47,6 +60,19 @@ class NeuralSpeechAudioBackend implements SpeechAudioBackend {
 
   @override
   Stream<SpeechAudioEvent> get events => _events.stream;
+
+  /// Free the model when the system is short of memory (it is loaded again on the next sentence; that sentence is
+  /// spoken by the Apple voice if the load is slow).
+  @override
+  void didHaveMemoryPressure() {
+    unawaited(_synth.unloadAll());
+  }
+
+  /// Whether [voiceId]'s model is in memory: a sentence then starts fast, and gets the short (2.5 s) budget.
+  bool isWarm(String voiceId) => _synth.isLoaded(voiceId);
+
+  /// The Apple voice is about to speak: the player must not release the audio session under it.
+  Future<void> yieldSession() => _player.yieldSession();
 
   /// True when [coach] speaking [language] has its neural voice on the device. Anything else is spoken by Apple.
   bool canSpeak(Coach coach, CoachLanguage language) => library.isInstalled(NeuralVoices.forCoach(coach, language));
@@ -85,18 +111,27 @@ class NeuralSpeechAudioBackend implements SpeechAudioBackend {
     var started = false;
     try {
       final paths = voice == null ? null : library.pathsOf(voice);
-      if (voice == null || paths == null) return _emit(gen, const SpeechAudioError('neural voice is not installed'));
-      final clock = Stopwatch()..start();
-      if (!await _synth.load(voice, paths)) return _emit(gen, const SpeechAudioError('neural voice could not be loaded'));
-      if (gen != _gen) return;
+      if (voice == null || paths == null) {
+        return _emit(gen, const NeuralSpeechError('neural voice is not installed', countsAsMiss: false));
+      }
       final spanish = voice.language == CoachLanguage.es;
-      final audio = await _synth.synthesize(
-        voice,
-        text: spanish ? '' : EnglishText.prepare(text),
-        phonemes: spanish ? SpanishPhonemizer.phonemize(text) : null,
-      );
+      final english = spanish ? '' : EnglishText.prepare(text);
+      final phonemes = spanish ? SpanishPhonemizer.phonemize(text) : null;
+      // Nothing to say (an emoji, only symbols): the Apple voice handles the sentence; this is not a failure.
+      if (spanish ? phonemes!.isEmpty : !RegExp(r'[A-Za-z]').hasMatch(english)) {
+        return _emit(gen, const NeuralSpeechError('nothing speakable', countsAsMiss: false));
+      }
+      final clock = Stopwatch()..start();
+      final cold = !_synth.isLoaded(voice.id);
+      if (!await _synth.load(voice, paths)) {
+        // A load that fails or is slow is the cold start, not a render failure: it is counted only when warm.
+        return _emit(gen, NeuralSpeechError('neural voice could not be loaded', countsAsMiss: !cold));
+      }
       if (gen != _gen) return;
-      if (audio == null || audio.samples.isEmpty) return _emit(gen, const SpeechAudioError('neural voice made no audio'));
+      final audio = await _synth.synthesize(voice, text: english, phonemes: phonemes);
+      if (gen != _gen) return;
+      if (audio == null) return _emit(gen, const NeuralSpeechError('neural voice failed to render'));
+      if (audio.samples.isEmpty) return _emit(gen, const NeuralSpeechError('neural voice made no audio', countsAsMiss: false));
       lastRenderMillis = clock.elapsedMilliseconds;
       lastRealTimeFactor = audio.seconds == 0 ? null : clock.elapsedMilliseconds / 1000 / audio.seconds;
       debugPrint('DateWise neural voice ${voice.id}: $lastRenderMillis ms for ${audio.seconds.toStringAsFixed(2)} s of speech');
@@ -115,7 +150,7 @@ class NeuralSpeechAudioBackend implements SpeechAudioBackend {
       final completed = await playback.finished;
       _emit(gen, SpeechAudioDone(interrupted: !completed));
     } catch (e) {
-      _emit(gen, SpeechAudioError('$e', started: started));
+      _emit(gen, NeuralSpeechError('$e', started: started));
     }
   }
 
@@ -136,6 +171,9 @@ class NeuralSpeechAudioBackend implements SpeechAudioBackend {
 
   Future<void> dispose() async {
     _gen++;
+    try {
+      WidgetsBinding.instance.removeObserver(this);
+    } catch (_) {}
     await _synth.dispose();
     await _events.close();
   }

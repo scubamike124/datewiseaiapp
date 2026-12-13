@@ -16,6 +16,7 @@ import 'package:http/testing.dart';
 import 'package:datewise_ai/models/coach.dart';
 import 'package:datewise_ai/services/neural_voice/english_text.dart';
 import 'package:datewise_ai/services/neural_voice/neural_voice_library.dart';
+import 'package:datewise_ai/services/neural_voice/neural_voice_notices.dart';
 import 'package:datewise_ai/services/neural_voice/neural_voice_store.dart';
 import 'package:datewise_ai/services/neural_voice/neural_voices.dart';
 import 'package:datewise_ai/services/neural_voice/spanish_phonemizer.dart';
@@ -55,6 +56,15 @@ void main() {
       expect(NeuralVoices.byId('en-f')!.name, 'en_US-kristin-medium');
       expect(NeuralVoices.byId('nope'), isNull);
     });
+  });
+
+  test('the NOTICE file matches the in-app notices and names every voice, ONNX Runtime and sherpa-onnx', () {
+    final notice = File('NOTICE').readAsStringSync();
+    expect(notice, 'Third-party notices for the DateWise natural coach voice\n\n${NeuralVoiceNotices.text}');
+    for (final v in NeuralVoices.all) {
+      expect(notice, contains(v.name));
+    }
+    expect(notice, allOf(contains('sherpa-onnx'), contains('ONNX Runtime'), contains('CMU Pronouncing Dictionary'), contains('Misaki')));
   });
 
   group('spoken numbers', () {
@@ -287,6 +297,66 @@ void main() {
       final store2 = NeuralVoiceStore(root: dir, client: serving({b.archiveUrl: archiveBytes}, requests: requests));
       expect(await store2.install(b), isTrue);
       expect(requests.where((r) => r == lex.url), hasLength(1));
+    });
+
+    test('redirects are followed only over HTTPS, and not forever', () async {
+      final v = voice('https://voices.example.test/pack.tar.bz2');
+      final hops = <String>[];
+      final client = MockClient.streaming((req, _) async {
+        hops.add(req.url.toString());
+        expect(req.followRedirects, isFalse, reason: 'redirects are handled by hand');
+        if (req.url.host == 'voices.example.test') {
+          return http.StreamedResponse(const Stream.empty(), 302, headers: {'location': 'https://cdn.example.test/blob'});
+        }
+        return http.StreamedResponse(Stream.value(archiveBytes), 200);
+      });
+      final store = NeuralVoiceStore(root: dir, client: client);
+      expect(await store.install(v), isTrue);
+      expect(hops, ['https://voices.example.test/pack.tar.bz2', 'https://cdn.example.test/blob']);
+
+      final down = MockClient.streaming((req, _) async =>
+          http.StreamedResponse(const Stream.empty(), 302, headers: {'location': 'http://cdn.example.test/blob'}));
+      final s2 = NeuralVoiceStore(root: Directory.systemTemp.createTempSync('neural_redirect'), client: down);
+      expect(await s2.install(v), isFalse);
+      expect(s2.stateOf(v.id).error, contains('HTTPS'));
+
+      final loop = MockClient.streaming((req, _) async =>
+          http.StreamedResponse(const Stream.empty(), 302, headers: {'location': 'https://voices.example.test/again'}));
+      final s3 = NeuralVoiceStore(root: Directory.systemTemp.createTempSync('neural_redirect'), client: loop);
+      expect(await s3.install(v), isFalse);
+      expect(s3.stateOf(v.id).error, contains('redirects'));
+    });
+
+    Uint8List packOf(Archive tar) => Uint8List.fromList(BZip2Encoder().encodeBytes(TarEncoder().encodeBytes(tar)));
+
+    test('a hostile pack is refused: a path with .. or an absolute path installs nothing', () async {
+      for (final evil in ['vits/../../model.onnx', '/etc/model.onnx']) {
+        final bytes = packOf(Archive()
+          ..addFile(ArchiveFile(evil, 4, utf8.encode('evil')))
+          ..addFile(ArchiveFile('vits-piper-test/es_MX-test-medium.onnx', 3, utf8.encode('ok!')))
+          ..addFile(ArchiveFile('vits-piper-test/tokens.txt', 3, utf8.encode('a 1'))));
+        final root = Directory.systemTemp.createTempSync('neural_hostile');
+        addTearDown(() => root.deleteSync(recursive: true));
+        final v = voice('https://voices.example.test/pack.tar.bz2', sha: sha256.convert(bytes).toString(), bytes: bytes.length);
+        final store = NeuralVoiceStore(root: root, client: serving({v.archiveUrl: bytes}));
+        expect(await store.install(v), isFalse, reason: evil);
+        expect(store.isInstalled(v), isFalse);
+        expect(File('${root.path}/../model.onnx').existsSync(), isFalse);
+      }
+    });
+
+    test('a symlink named model.onnx is not unpacked as the model', () async {
+      final link = ArchiveFile('vits-piper-test/es_MX-test-medium.onnx', 0, <int>[])..symbolicLink = '/etc/passwd';
+      final bytes = packOf(Archive()
+        ..addFile(link)
+        ..addFile(ArchiveFile('vits-piper-test/tokens.txt', 3, utf8.encode('a 1'))));
+      final root = Directory.systemTemp.createTempSync('neural_link');
+      addTearDown(() => root.deleteSync(recursive: true));
+      final v = voice('https://voices.example.test/pack.tar.bz2', sha: sha256.convert(bytes).toString(), bytes: bytes.length);
+      final store = NeuralVoiceStore(root: root, client: serving({v.archiveUrl: bytes}));
+      expect(await store.install(v), isFalse);
+      expect(store.isInstalled(v), isFalse);
+      expect(store.stateOf(v.id).error, contains('model.onnx'));
     });
 
     test('remove deletes a voice', () async {

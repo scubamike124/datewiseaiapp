@@ -4,8 +4,8 @@ Pod::Spec.new do |s|
   s.summary          = 'Plays one sentence of neural-voice speech inside the app audio session.'
   s.description      = 'DateWise: AVAudioPlayer for a WAV buffer, stopped at once on barge-in. Does not own the audio session.'
   s.homepage         = 'https://github.com/scubamike124/datewiseaiapp'
-  s.license          = { :type => 'Proprietary' }
-  s.author           = { 'DateWise' => 'noreply@datewise.invalid' }
+  s.license          = { :type => 'Proprietary', :text => 'Copyright DateWise. All rights reserved. Internal plugin; not distributed separately.' }
+  s.author           = { 'scubamike124' => 'https://github.com/scubamike124' }
   s.source           = { :path => '.' }
   s.source_files     = 'Classes/**/*'
   s.dependency 'Flutter'

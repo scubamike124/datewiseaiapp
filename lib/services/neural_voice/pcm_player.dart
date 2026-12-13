@@ -22,6 +22,9 @@ abstract class PcmPlayer {
 
   /// Stops at once (a barge-in flushes the coach's voice here).
   Future<void> stop();
+
+  /// The Apple voice is about to speak: the player must not release the audio session under it later.
+  Future<void> yieldSession();
 }
 
 /// 16-bit mono WAV bytes of [samples] (what AVAudioPlayer reads).
@@ -91,10 +94,27 @@ class ChannelPcmPlayer implements PcmPlayer {
     _ends.clear();
   }
 
+  @override
+  Future<void> yieldSession() async {
+    try {
+      await _channel.invokeMethod<void>('yieldSession');
+    } catch (_) {}
+  }
+
   /// Tells iOS not to put the voice packs into iCloud / device backups (they are re-downloadable).
   Future<void> excludeFromBackup(String path) async {
     try {
       await _channel.invokeMethod<void>('excludeFromBackup', {'path': path});
     } catch (_) {}
+  }
+}
+
+/// True on cellular or a personal hotspot (iOS "expensive" network path); false on Wi-Fi; null when unknown. The
+/// download card warns before a 67 MB download on a metered connection.
+Future<bool?> networkIsExpensive([MethodChannel? channel]) async {
+  try {
+    return await (channel ?? const MethodChannel('datewise/pcm_player')).invokeMethod<bool>('networkIsExpensive');
+  } catch (_) {
+    return null;
   }
 }

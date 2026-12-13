@@ -8,13 +8,12 @@ import 'neural_voice_library.dart';
 import 'neural_voices.dart';
 
 /// sherpa-onnx (Apache-2.0) running the Piper voices on the CPU, in one long-lived background isolate so the model
-/// stays loaded between sentences and the UI thread is never blocked. At most [maxLoaded] models are kept in memory
-/// (about 100 MB each); loading another drops the oldest.
+/// stays loaded between sentences and the UI thread is never blocked. One model is resident at a time (about 100 MB);
+/// loading another replaces it, and [unloadAll] frees it (memory pressure).
 class SherpaNeuralSynth implements NeuralSynth {
-  SherpaNeuralSynth({this.threads = 2, this.maxLoaded = 2, this.libraryPath});
+  SherpaNeuralSynth({this.threads = 2, this.libraryPath});
 
   final int threads;
-  final int maxLoaded;
 
   /// Folder holding the sherpa-onnx shared library when it is not on the loader path (host tests only; iOS links it).
   final String? libraryPath;
@@ -22,13 +21,14 @@ class SherpaNeuralSynth implements NeuralSynth {
   Isolate? _isolate;
   SendPort? _port;
   final _replies = <int, Completer<Object?>>{};
-  final _loaded = <String>[];
+  final _loading = <String, Future<bool>>{};
+  String? _loaded;
   int _next = 0;
   Future<void>? _starting;
 
   Future<void> _start() => _starting ??= () async {
         final receive = ReceivePort();
-        _isolate = await Isolate.spawn(_worker, [receive.sendPort, libraryPath, threads, maxLoaded]);
+        _isolate = await Isolate.spawn(_worker, [receive.sendPort, libraryPath, threads]);
         final ready = Completer<SendPort>();
         receive.listen((m) {
           if (m is SendPort) {
@@ -49,28 +49,23 @@ class SherpaNeuralSynth implements NeuralSynth {
   }
 
   @override
-  bool isLoaded(String voiceId) => _loaded.contains(voiceId);
+  bool isLoaded(String voiceId) => _loaded == voiceId;
 
   @override
-  Future<bool> load(NeuralVoice voice, NeuralVoicePaths paths) async {
-    if (isLoaded(voice.id)) {
-      _loaded
-        ..remove(voice.id)
-        ..add(voice.id);
-      return true;
-    }
-    try {
-      final ok = await _ask(['load', voice.id, paths.model, paths.tokens, paths.lexicon ?? '']) == true;
-      if (ok) {
-        _loaded.add(voice.id);
-        while (_loaded.length > maxLoaded) {
-          _loaded.removeAt(0);
-        }
+  Future<bool> load(NeuralVoice voice, NeuralVoicePaths paths) {
+    if (isLoaded(voice.id)) return Future.value(true);
+    // warmUp() and the first sentence ask at the same time: they share one load instead of loading twice.
+    return _loading[voice.id] ??= () async {
+      try {
+        final ok = await _ask(['load', voice.id, paths.model, paths.tokens, paths.lexicon ?? '']) == true;
+        if (ok) _loaded = voice.id;
+        return ok;
+      } catch (_) {
+        return false;
+      } finally {
+        _loading.remove(voice.id);
       }
-      return ok;
-    } catch (_) {
-      return false;
-    }
+    }();
   }
 
   @override
@@ -86,12 +81,22 @@ class SherpaNeuralSynth implements NeuralSynth {
   }
 
   @override
+  Future<void> unloadAll() async {
+    _loaded = null;
+    if (_port == null) return;
+    try {
+      await _ask(['unload']);
+    } catch (_) {}
+  }
+
+  @override
   Future<void> dispose() async {
     _isolate?.kill(priority: Isolate.immediate);
     _isolate = null;
     _port = null;
     _starting = null;
-    _loaded.clear();
+    _loaded = null;
+    _loading.clear();
     for (final c in _replies.values) {
       if (!c.isCompleted) c.complete(null);
     }
@@ -103,10 +108,9 @@ class SherpaNeuralSynth implements NeuralSynth {
   static void _worker(List<Object?> init) {
     final main = init[0] as SendPort;
     final threads = init[2] as int;
-    final maxLoaded = init[3] as int;
     sherpa.initBindings(init[1] as String?);
-    final models = <String, sherpa.OfflineTts>{};
-    final order = <String>[];
+    String? loadedId;
+    sherpa.OfflineTts? model;
     final inbox = ReceivePort();
     main.send(inbox.sendPort);
     inbox.listen((m) {
@@ -116,43 +120,43 @@ class SherpaNeuralSynth implements NeuralSynth {
         switch (msg[1]) {
           case 'load':
             final voiceId = msg[2] as String;
-            final lexicon = msg[5] as String;
-            final tts = sherpa.OfflineTts(sherpa.OfflineTtsConfig(
+            if (loadedId == voiceId && model != null) {
+              main.send([id, true]); // already resident: never load it twice
+              return;
+            }
+            model?.free();
+            model = null;
+            loadedId = null;
+            model = sherpa.OfflineTts(sherpa.OfflineTtsConfig(
               model: sherpa.OfflineTtsModelConfig(
-                vits: sherpa.OfflineTtsVitsModelConfig(model: msg[3] as String, tokens: msg[4] as String, lexicon: lexicon),
+                vits: sherpa.OfflineTtsVitsModelConfig(model: msg[3] as String, tokens: msg[4] as String, lexicon: msg[5] as String),
                 numThreads: threads,
               ),
               maxNumSentences: 1,
             ));
-            models.remove(voiceId)?.free();
-            models[voiceId] = tts;
-            order
-              ..remove(voiceId)
-              ..add(voiceId);
-            while (order.length > maxLoaded) {
-              models.remove(order.removeAt(0))?.free();
-            }
+            loadedId = voiceId;
+            main.send([id, true]);
+          case 'unload':
+            model?.free();
+            model = null;
+            loadedId = null;
             main.send([id, true]);
           case 'synth':
-            final tts = models[msg[2] as String];
-            if (tts == null) {
+            final tts = model;
+            if (tts == null || loadedId != msg[2]) {
               main.send([id, null]);
               return;
             }
             final phonemes = msg[4] as List?;
-            final speed = (msg[5] as num).toDouble();
             final audio = tts.generateWithConfig(
               text: phonemes == null ? msg[3] as String : '',
               config: sherpa.OfflineTtsGenerationConfig(
-                speed: speed,
+                speed: (msg[5] as num).toDouble(),
                 silenceScale: 0.1,
                 phonemeCodepoints: phonemes == null ? null : [for (final s in phonemes) (s as List).cast<int>()],
               ),
             );
-            if (audio.samples.isEmpty) {
-              main.send([id, null]);
-              return;
-            }
+            // No samples: nothing speakable (reported as empty audio, not as a failure).
             main.send([id, [TransferableTypedData.fromList([audio.samples]), audio.sampleRate]]);
         }
       } catch (_) {

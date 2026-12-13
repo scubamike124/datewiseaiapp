@@ -20,8 +20,12 @@ abstract class NeuralSynth {
 
   bool isLoaded(String voiceId);
 
+  /// Frees every loaded model (memory pressure, or the voice is switched off).
+  Future<void> unloadAll();
+
   /// Renders [text] (English: words, read through the lexicon) or, for Spanish, the pre-phonemized [phonemes]
-  /// (one list of code points per sentence). Null when synthesis failed.
+  /// (one list of code points per sentence). Null when synthesis failed; audio with no samples means there was nothing
+  /// to say (emoji only, words the lexicon lacks), which is not a failure.
   Future<NeuralAudio?> synthesize(NeuralVoice voice, {required String text, List<List<int>>? phonemes});
 
   Future<void> dispose();

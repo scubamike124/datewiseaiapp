@@ -368,5 +368,10 @@
   "neuralVoiceDone": "Listo",
   "voiceDetailsButton": "Detalles de voces",
   "voiceDetailsCopy": "Copiar",
-  "voiceDetailsCopied": "Copiado"
+  "voiceDetailsCopied": "Copiado",
+  "neuralOfferTitle": "{coach} puede sonar más natural",
+  "neuralOfferBody": "Descarga una vez la voz natural de {coach} ({size} MB; mejor con Wi-Fi). Se genera en tu teléfono y funciona sin conexión. Puedes seguir conversando mientras se descarga: hasta que esté lista, {coach} usa la voz estándar de tu teléfono.",
+  "neuralOfferMobileData": "No estás con Wi-Fi: esta descarga usa unos {size} MB de datos móviles.",
+  "neuralOfferNotNow": "Ahora no",
+  "neuralVoiceSwitchedOff": "La voz natural se desactivó en esta sesión tras varios problemas; se usa la voz de tu teléfono. Reinicia la app para probarla de nuevo."
 }

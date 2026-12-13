@@ -234,6 +234,13 @@ Data. Confirm the Photos or Videos classification before submitting the photo-en
   subscription proof (`X-DateWise-Entitlement`, checked and not stored), is sent to the
   Kokoro speech host (Railway) to render audio: it is covered by User Content (chat
   messages) and Purchases, and the privacy policy names Railway as a service provider.
+- Natural coach voice (on-device, optional): the voice files are downloaded from GitHub release assets
+  (github.com / objects.githubusercontent.com) after the person taps Download. The request carries no
+  account, identifier, message or audio, so nothing new is collected by DateWise and no App Privacy answer
+  changes; GitHub sees the device's IP address like any download, and the privacy policy says so. Speech is
+  made on the device. Privacy manifest: File timestamp C617.1 declared (voice-pack file checks and the
+  sherpa-onnx framework); see the comment in `PrivacyInfo.xcprivacy`. **OWNER:** the Kokoro/Railway sentence
+  above is out of date (Apple voices only since #81) and was left unchanged here.
 - Model provider wording: the policy and the AI disclosure name Cloudflare Workers AI
   running Meta's Llama. Update both (and regenerate the hosted pages) before
   `CHAT_MODEL` is switched to Gemma or any other model.

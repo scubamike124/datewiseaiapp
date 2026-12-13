@@ -1391,4 +1391,26 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get voiceDetailsCopied => 'Copiado';
+
+  @override
+  String neuralOfferTitle(String coach) {
+    return '$coach puede sonar más natural';
+  }
+
+  @override
+  String neuralOfferBody(String coach, int size) {
+    return 'Descarga una vez la voz natural de $coach ($size MB; mejor con Wi-Fi). Se genera en tu teléfono y funciona sin conexión. Puedes seguir conversando mientras se descarga: hasta que esté lista, $coach usa la voz estándar de tu teléfono.';
+  }
+
+  @override
+  String neuralOfferMobileData(int size) {
+    return 'No estás con Wi-Fi: esta descarga usa unos $size MB de datos móviles.';
+  }
+
+  @override
+  String get neuralOfferNotNow => 'Ahora no';
+
+  @override
+  String get neuralVoiceSwitchedOff =>
+      'La voz natural se desactivó en esta sesión tras varios problemas; se usa la voz de tu teléfono. Reinicia la app para probarla de nuevo.';
 }

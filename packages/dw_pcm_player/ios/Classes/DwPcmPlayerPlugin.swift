@@ -1,5 +1,6 @@
 import AVFoundation
 import Flutter
+import Network
 import UIKit
 
 /// Plays one sentence of neural-voice speech (a 16-bit mono WAV from Dart) with AVAudioPlayer.
@@ -40,6 +41,25 @@ public final class DwPcmPlayerPlugin: NSObject, FlutterPlugin, AVAudioPlayerDele
     case "stop":
       stopNow()
       result(nil)
+    case "yieldSession":
+      // The Apple voice (or the microphone) is about to use the session: never release it under them.
+      releaseTimer?.invalidate()
+      releaseTimer = nil
+      ownsSession = false
+      result(nil)
+    case "networkIsExpensive":
+      // True on cellular or a personal hotspot: the consent card then warns before a 67 MB download.
+      let monitor = NWPathMonitor()
+      var answered = false
+      monitor.pathUpdateHandler = { path in
+        DispatchQueue.main.async {
+          guard !answered else { return }
+          answered = true
+          monitor.cancel()
+          result(path.isExpensive || path.usesInterfaceType(.cellular))
+        }
+      }
+      monitor.start(queue: DispatchQueue.global(qos: .utility))
     case "excludeFromBackup":
       if let args = call.arguments as? [String: Any], let path = args["path"] as? String {
         var url = URL(fileURLWithPath: path)
@@ -56,7 +76,11 @@ public final class DwPcmPlayerPlugin: NSObject, FlutterPlugin, AVAudioPlayerDele
   private func play(id: Int, wav: Data, keepSession: Bool, result: @escaping FlutterResult) {
     stopNow()
     releaseTimer?.invalidate()
-    if !keepSession {
+    releaseTimer = nil
+    if keepSession {
+      // Hands-free owns the session now: this plugin must not release it later.
+      ownsSession = false
+    } else {
       do {
         let session = AVAudioSession.sharedInstance()
         try session.setCategory(.playback, mode: .spokenAudio,
@@ -114,6 +138,11 @@ public final class DwPcmPlayerPlugin: NSObject, FlutterPlugin, AVAudioPlayerDele
     releaseTimer?.invalidate()
     releaseTimer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: false) { [weak self] _ in
       guard let self = self, self.player == nil, self.ownsSession else { return }
+      // Only release the plain playback session this plugin set up; never the hands-free .playAndRecord one.
+      guard AVAudioSession.sharedInstance().category == .playback else {
+        self.ownsSession = false
+        return
+      }
       self.ownsSession = false
       try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }

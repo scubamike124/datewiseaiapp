@@ -70,6 +70,7 @@ void main() {
       final paths = store.pathsOf(v);
       expect(paths, isNotNull, reason: '${v.name} unpacked');
       final unpackMs = unpack.elapsedMilliseconds;
+      final rssAfterUnpack = (ProcessInfo.maxRss / 1e6).round();
       final model = File(paths!.model).lengthSync();
 
       final load = Stopwatch()..start();
@@ -104,7 +105,7 @@ void main() {
       }
       report
         ..writeln('${v.name} (${v.id}, ${v.license}): pack ${(v.archiveBytes / 1e6).toStringAsFixed(1)} MB, model on disk '
-            '${(model / 1e6).toStringAsFixed(1)} MB, unpack $unpackMs ms, load $loadMs ms, warm RTF '
+            '${(model / 1e6).toStringAsFixed(1)} MB, unpack $unpackMs ms (process peak RSS so far $rssAfterUnpack MB), load $loadMs ms, warm RTF '
             '${(renderMs / 1000 / audioSeconds).toStringAsFixed(3)}')
         ..writeAll(lines, '\n')
         ..writeln();
@@ -148,4 +149,7 @@ class _CountingPlayer implements PcmPlayer {
 
   @override
   Future<void> stop() async {}
+
+  @override
+  Future<void> yieldSession() async {}
 }

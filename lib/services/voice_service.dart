@@ -14,6 +14,8 @@ import '../models/coach.dart';
 import 'coach_kokoro_voices.dart';
 import 'neural_voice/neural_speech_audio_backend.dart';
 import 'neural_voice/neural_voice_factory.dart';
+import 'neural_voice/neural_voice_notices.dart';
+import 'neural_voice/neural_voices.dart';
 import 'speech_service.dart';
 import 'reply_language.dart';
 import 'speech_text.dart';
@@ -213,6 +215,13 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
   /// The neural voice's budget per sentence (render + start of playback). A sentence not audible within it is spoken by
   /// the Apple voice instead, and two such misses in a row turn the neural voice off for the session.
   static Duration neuralStartTimeout = const Duration(milliseconds: 2500);
+
+  /// The first sentence after the model was (re)loaded: loading takes 1-2.5 s on top of rendering. Such a sentence that
+  /// is late goes to the Apple voice but is not counted against the neural voice.
+  static Duration neuralColdStartTimeout = const Duration(seconds: 6);
+
+  /// True once repeated render/play failures switched the neural voice off until the app restarts (Settings says so).
+  bool get neuralSwitchedOff => _neural && _audioFailed;
 
   /// The on-device neural voice, when this device has one (iPhone); the Settings card downloads its voice packs.
   NeuralSpeechAudioBackend? get neural {
@@ -500,7 +509,9 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
         _audioEndWatchdog?.cancel();
         _fallback = null;
         _chunkEnded(ok: !interrupted);
-      case SpeechAudioError(:final started, :final trialLimit):
+      case final SpeechAudioError error:
+        final started = error.started;
+        final trialLimit = error.trialLimit;
         if (trialLimit) _trialLimitPending = true;
         if (started) {
           // A failure in mid-playback is never the allowance answer.
@@ -511,7 +522,7 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
           VoiceTiming.mark('kokoro_playback_error');
           kokoroFailures.value++;
         }
-        _audioFailure(replay: !started);
+        _audioFailure(replay: !started, countMiss: error is! NeuralSpeechError || error.countsAsMiss);
     }
   }
 
@@ -578,6 +589,7 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
       if (defaultTargetPlatform == TargetPlatform.iOS) debugPrint('DateWise voice path: device voice (native Apple TTS)');
       // The on-device neural voice (iPhone, once its voice pack is downloaded) goes behind the same audio-path contract;
       // null elsewhere, so every sentence is spoken by the Apple voice as before.
+      NeuralVoiceNotices.register();
       final neural = await createNeuralBackend(keepSession: () => DeviceSpeechService.audioSessionShared);
       final service = DeviceVoiceService._(tts, voices, neural);
       return service;
@@ -826,6 +838,16 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
       b.writeln('${v['name']} | ${v['locale']} | ${label(voiceQuality(v))}${isPersonalVoice(v) ? ' | personal (not used)' : ''}');
     }
     if (list.isEmpty) b.writeln('(none reported)');
+    final n = neural;
+    if (n != null) {
+      b.writeln('\nNatural voice (on this phone)');
+      for (final v in NeuralVoices.all) {
+        b.writeln('${v.id} ${v.name}: ${n.library.isInstalled(v) ? 'installed' : 'not downloaded'}');
+      }
+      b.writeln(neuralSwitchedOff
+          ? 'Switched off for this session after repeated problems (the phone voice is used).'
+          : 'Used for a coach whose voice is installed; any sentence it cannot speak is spoken by the phone voice.');
+    }
     return b.toString();
   }
 
@@ -1066,6 +1088,9 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
         await _kokoroUnavailable(gen, profile, language);
         return;
       }
+      // The neural player must not release the audio session while the Apple voice is speaking.
+      final yielding = _audio;
+      if (yielding is NeuralSpeechAudioBackend) unawaited(yielding.yieldSession());
       await _prepareAudioSession();
       if (gen != _generation) return;
       // Canceled neural audio may have already sent its loudness timeline.
@@ -1093,8 +1118,13 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
       final isKokoro = audio is KokoroSpeechAudioBackend;
       final isNeural = audio is NeuralSpeechAudioBackend;
       _audioWatchdog?.cancel();
-      _audioWatchdog = Timer(isKokoro ? kokoroStartTimeout : (isNeural ? neuralStartTimeout : audioStartTimeout), () {
-        if (_audioGeneration == _generation && _fallback != null) _audioFailure(replay: true, timeout: true);
+      // A neural sentence that has to load the model first gets the longer budget and its lateness is not a miss.
+      final coldNeural = audio is NeuralSpeechAudioBackend && !audio.isWarm(NeuralSpeechAudioBackend.voiceIdFor(coach, language));
+      _audioWatchdog = Timer(
+          isKokoro ? kokoroStartTimeout : (isNeural ? (coldNeural ? neuralColdStartTimeout : neuralStartTimeout) : audioStartTimeout), () {
+        if (_audioGeneration == _generation && _fallback != null) {
+          _audioFailure(replay: true, timeout: true, countMiss: !coldNeural);
+        }
       });
       try {
         final started = audio.speak(
@@ -1132,7 +1162,7 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
   /// timeout only this reply falls back, unless it happens twice in a row.
   /// Kokoro outages fall back for the current reply and retry only on a later
   /// reply after the cooldown, independently of the native engine state.
-  void _audioFailure({required bool replay, bool timeout = false}) {
+  void _audioFailure({required bool replay, bool timeout = false, bool countMiss = true}) {
     _audioWatchdog?.cancel();
     _audioEndWatchdog?.cancel();
     // Late events of this attempt (a "start" after the timeout) are ignored.
@@ -1140,9 +1170,12 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
     if (_audio is KokoroSpeechAudioBackend) {
       _backOffKokoro();
     } else if (timeout || _neural) {
-      // A neural sentence that was late or failed is spoken by the Apple voice; only repeated misses switch it off.
-      _startTimeouts++;
-      if (_startTimeouts >= (_audioEverStarted ? maxStartTimeouts : maxColdStartTimeouts)) _audioFailed = true;
+      // A neural sentence that was late or failed is spoken by the Apple voice; only repeated render/play misses
+      // switch it off (a cold model load or a sentence with nothing to say is not a miss).
+      if (countMiss) {
+        _startTimeouts++;
+        if (_startTimeouts >= (_audioEverStarted ? maxStartTimeouts : maxColdStartTimeouts)) _audioFailed = true;
+      }
     } else {
       _audioFailed = true;
     }

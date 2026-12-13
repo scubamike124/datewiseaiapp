@@ -2316,6 +2316,36 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Copied'**
   String get voiceDetailsCopied;
+
+  /// Chat card offering the coach's on-device voice.
+  ///
+  /// In en, this message translates to:
+  /// **'{coach} can sound more natural'**
+  String neuralOfferTitle(String coach);
+
+  /// Chat card: what, size, and that the conversation continues.
+  ///
+  /// In en, this message translates to:
+  /// **'Download {coach}\'s natural voice once ({size} MB; Wi-Fi recommended). It is made on your phone and works offline. You can keep chatting while it downloads: until it is ready, {coach} uses your phone\'s standard voice.'**
+  String neuralOfferBody(String coach, int size);
+
+  /// Chat card: warning on a cellular or hotspot connection.
+  ///
+  /// In en, this message translates to:
+  /// **'You are not on Wi-Fi: this download uses about {size} MB of mobile data.'**
+  String neuralOfferMobileData(int size);
+
+  /// Chat card: decline; the offer then only appears in Settings.
+  ///
+  /// In en, this message translates to:
+  /// **'Not now'**
+  String get neuralOfferNotNow;
+
+  /// Neural voice card in Settings: the voice stopped working this session.
+  ///
+  /// In en, this message translates to:
+  /// **'The natural voice was switched off for this session after repeated problems; your phone\'s voice is being used. Restart the app to try it again.'**
+  String get neuralVoiceSwitchedOff;
 }
 
 class _AppLocalizationsDelegate

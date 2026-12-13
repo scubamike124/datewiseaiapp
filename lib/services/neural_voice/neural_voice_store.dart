@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 
-import 'package:archive/archive.dart';
+import 'package:archive/archive_io.dart';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
@@ -180,8 +180,7 @@ class NeuralVoiceStore extends ChangeNotifier implements NeuralVoiceLibrary {
     final uri = Uri.parse(url);
     if (uri.scheme != 'https') throw _Verification('refusing a non-HTTPS download');
     if (dest.existsSync()) dest.deleteSync();
-    final response = await _client.send(http.Request('GET', uri)).timeout(idleTimeout);
-    if (response.statusCode != 200) throw _Verification('the download server answered ${response.statusCode}');
+    final response = await _open(uri);
     final sink = dest.openWrite();
     final digest = _DigestSink();
     final hasher = sha256.startChunkedConversion(digest);
@@ -207,19 +206,67 @@ class NeuralVoiceStore extends ChangeNotifier implements NeuralVoiceLibrary {
     }
   }
 
-  /// The default [NeuralPackExtractor]: bzip2 + tar in a background isolate (about 65 MB in, 80 MB out).
+  /// GET [uri], following at most [maxRedirects] redirects by hand so that every hop must be HTTPS (GitHub release assets
+  /// redirect to its CDN). The checksum is the real protection; this keeps a downgrade to HTTP from ever being tried.
+  static const maxRedirects = 4;
+  Future<http.StreamedResponse> _open(Uri uri) async {
+    var current = uri;
+    for (var hop = 0; hop <= maxRedirects; hop++) {
+      if (current.scheme != 'https') throw _Verification('refusing a non-HTTPS download');
+      final request = http.Request('GET', current)..followRedirects = false;
+      final response = await _client.send(request).timeout(idleTimeout);
+      if (const {301, 302, 303, 307, 308}.contains(response.statusCode)) {
+        final location = response.headers['location'];
+        unawaited(response.stream.drain<void>().catchError((Object _) {}));
+        if (location == null) throw _Verification('the download server sent a bad redirect');
+        current = current.resolve(location);
+        continue;
+      }
+      if (response.statusCode != 200) throw _Verification('the download server answered ${response.statusCode}');
+      return response;
+    }
+    throw _Verification('too many redirects');
+  }
+
+  /// The default [NeuralPackExtractor]: bzip2 + tar in a background isolate.
   static Future<void> extractPack(String archivePath, String outDir, String modelName) =>
       Isolate.run(() => _extractSync(archivePath, outDir, modelName));
 
+  /// bzip2 to a temporary tar on disk, then tar entries streamed out one by one: memory stays small (the 63 MB model is
+  /// never held whole). Entries with an absolute path or a `..` segment make the whole pack invalid; links and
+  /// directories are skipped; only the three wanted file names are written, always at a fixed place in [outDir].
   static void _extractSync(String archivePath, String outDir, String modelName) {
-    final tar = BZip2Decoder().decodeBytes(File(archivePath).readAsBytesSync());
-    final archive = TarDecoder().decodeBytes(tar);
-    for (final f in archive.files) {
-      if (!f.isFile) continue;
-      final base = p.basename(f.name);
-      final target = base == modelName ? 'model.onnx' : (base == 'tokens.txt' || base == 'MODEL_CARD' ? base : null);
-      if (target == null) continue;
-      File(p.join(outDir, target)).writeAsBytesSync(f.content as List<int>);
+    final tarPath = p.join(outDir, '.pack.tar');
+    final input = InputFileStream(archivePath);
+    final tarOut = OutputFileStream(tarPath);
+    try {
+      BZip2Decoder().decodeStream(input, tarOut);
+    } finally {
+      tarOut.closeSync();
+      input.closeSync();
+    }
+    final tarIn = InputFileStream(tarPath);
+    try {
+      final archive = TarDecoder().decodeStream(tarIn);
+      for (final f in archive.files) {
+        final name = f.name.replaceAll('\\', '/');
+        if (name.startsWith('/') || name.split('/').contains('..')) {
+          throw StateError('the voice pack has an unsafe file path');
+        }
+        if (!f.isFile || f.isSymbolicLink) continue;
+        final base = p.posix.basename(name);
+        final target = base == modelName ? 'model.onnx' : (base == 'tokens.txt' || base == 'MODEL_CARD' ? base : null);
+        if (target == null) continue;
+        final out = OutputFileStream(p.join(outDir, target));
+        try {
+          f.writeContent(out);
+        } finally {
+          out.closeSync();
+        }
+      }
+    } finally {
+      tarIn.closeSync();
+      File(tarPath).deleteSync();
     }
   }
 

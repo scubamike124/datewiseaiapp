@@ -47,12 +47,20 @@ release assets when that happens.
 
 ## Download, checking, install
 
+**Default experience (chat).** When a person is in a conversation with a coach whose voice (in the coach's language) is not on the
+phone, a consent card appears above the composer (`lib/avatar/neural_voice_offer.dart`, English and Spanish): what it is, the size,
+Wi-Fi advice, a mobile-data warning when iOS reports an expensive connection, and Download / Not now. Nothing downloads without the
+tap. Only that coach's voice is fetched (never all four; the shared English word list only with an English voice). The conversation
+is never held up: until the pack is installed every sentence is spoken by the Apple voice, then the neural voice takes over from
+the next sentence (never mid-sentence). Progress and Cancel show on the card. "Not now" is remembered (`dw_neural_voice_declined`);
+the card then appears only in Settings. The card is hidden while the keyboard is open.
+
 Settings › "Natural coach voice (on your phone)" opens a card: what it is, about 70 MB per coach voice, Wi-Fi advised, one
 row per coach with Download / progress / Cancel / Ready / Remove (English and Spanish text). Nothing downloads without a tap.
 
 - HTTPS only, from the GitHub release assets of `k2-fsa/sherpa-onnx` (`tts-models`), SHA-256 pinned per file; a mismatch
   deletes the file and installs nothing; a download larger than pinned is stopped; a stalled connection times out.
-- Unpacked in a background isolate into a temporary folder, renamed into place only when complete. Only `model.onnx`,
+- Redirects are followed by hand and every hop must be HTTPS. Unpacked in a background isolate (bzip2 to a temporary tar on disk, then entries streamed out, so the 63 MB model is never held whole) into a temporary folder, renamed into place only when complete. A pack with an absolute path or a `..` segment is refused whole; links are skipped. Only `model.onnx`,
   `tokens.txt` and `MODEL_CARD` are kept (the GPL `espeak-ng-data` folder in each pack is dropped).
 - Stored in Application Support, marked "exclude from backup" (re-downloadable). About 64 MB on disk per voice.
 - Not bundled (each pack is far above the 30 MB limit). The iOS binary grows by the sherpa-onnx framework (28 MB arm64,
@@ -107,9 +115,25 @@ Intelligibility check (a proxy, not a quality score): the synthesized sentences 
 sound natural is for the owner's ear. WAVs can be regenerated with `NEURAL_VOICE_OUT=<folder> flutter test
 test/neural_voice_host_test.dart` (see the file header).
 
+## Licenses: what was verified (2026-12-13)
+
+From each voice's `MODEL_CARD` in `rhasspy/piper-voices` (read through Hugging Face) and the sherpa-onnx release:
+
+- `en_US-kristin-medium`: trained from scratch on LibriVox recordings (public domain). Not fine-tuned from any other model.
+- `en_US-joe-medium`: fine-tuned from the `rdh` base model (Flemish, CC0) on OHF-Voice data (CC0).
+- `es_MX-ald-medium`: fine-tuned from `rdh` (CC0) on the Ald dataset (Unlicense).
+- `es_MX-claude-high`: license Apache-2.0 as declared by the contributor (HirCoir). **Its MODEL_CARD says only "See URL"; the base checkpoint it was trained from is not documented**, so it cannot be shown that it was not fine-tuned from a restricted checkpoint (such as lessac). This is the one open licensing question. If the owner wants certainty, the replacement with a verified lineage is `es_ES-davefx-medium` (CC0, from `rdh`, male, Spain accent) or a Spanish female voice with documented terms once one exists; the swap is one catalog entry.
+- None of the four is fine-tuned from `lessac` or from a CC BY-NC checkpoint, except that `claude-high`'s lineage is unknown (above).
+- English lexicon: the sherpa-onnx generator script states it is built from the Misaki word lists (hexgrad/misaki, repository licensed Apache-2.0) plus pronunciations phonemized with espeak-ng; the file's own header says "CMUDict + en_list + compounds". The Misaki README does not say where its dictionary entries come from, so the origin of those entries is not verified. Misaki is the text front end made for Kokoro; **no Kokoro model, voice, weights or code is used here, only that word list as data**. The CMU Pronouncing Dictionary has a BSD-style notice; the full CMU text is not reproduced in `NOTICE` (a link is given); add it if counsel requires.
+- `NOTICE` (repository root) and the app's licenses page carry: sherpa-onnx (Apache-2.0), ONNX Runtime (MIT), Piper (MIT), the word list sources, and each voice's data license. A test keeps them identical. The sherpa_onnx package's own Apache-2.0 text is collected by Flutter automatically.
+
+## Privacy manifest
+
+`ios/Runner/PrivacyInfo.xcprivacy` now declares File timestamp C617.1 (stat on the voice packs in the app's own container, and the sherpa-onnx framework, which ships no manifest and whose string table shows `stat`/`fstat`). Not declared because not found in `SherpaOnnxC` 2.0.4 or the app code: system boot time, disk space. The check was a string-table inspection, not a full symbol dump. The policy (in-app and web, English and Spanish) names GitHub as the download host (IP address visible), says speech is made on the device, packs are excluded from backup and removed in Settings; "Delete my data" does not remove them.
+
 ## Not verified
 
-- Anything on an iPhone: sound, latency, memory (about 100 MB per loaded model plus a 65 MB / 80 MB peak while unpacking),
+- Anything on an iPhone: sound, latency, memory (about 100 MB per loaded model; one model is kept resident and freed on a memory warning; unpacking is streamed),
   battery, the first-load time, echo cancellation of this audio in hands-free mode, barge-in feel.
 - The Xcode/CocoaPods build of `dw_pcm_player` and the sherpa_onnx_ios pod (CI builds it).
 - Android behaviour (guarded off; not run).

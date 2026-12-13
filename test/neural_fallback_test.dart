@@ -2,8 +2,6 @@
 // to the Apple voice (flutter_tts) for that sentence when the voice is missing, fails or is too slow (2.5 s budget),
 // is flushed by stop() (barge-in), and is turned off for the session after repeated misses.
 
-import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -12,89 +10,11 @@ import 'package:flutter_tts/flutter_tts.dart';
 
 import 'package:datewise_ai/models/coach.dart';
 import 'package:datewise_ai/services/neural_voice/neural_speech_audio_backend.dart';
-import 'package:datewise_ai/services/neural_voice/neural_synth.dart';
 import 'package:datewise_ai/services/neural_voice/neural_voice_factory.dart';
-import 'package:datewise_ai/services/neural_voice/neural_voice_library.dart';
-import 'package:datewise_ai/services/neural_voice/neural_voices.dart';
 import 'package:datewise_ai/services/neural_voice/pcm_player.dart';
 import 'package:datewise_ai/services/voice_service.dart';
 
-class FakeLibrary extends ChangeNotifier implements NeuralVoiceLibrary {
-  final installed = <String>{};
-
-  @override
-  bool isInstalled(NeuralVoice voice) => installed.contains(voice.id);
-
-  @override
-  NeuralVoicePaths? pathsOf(NeuralVoice voice) =>
-      installed.contains(voice.id) ? NeuralVoicePaths(model: '/m/${voice.id}.onnx', tokens: '/m/tokens.txt') : null;
-
-  @override
-  NeuralVoiceState stateOf(String id) => NeuralVoiceState(installed.contains(id) ? NeuralInstallPhase.ready : NeuralInstallPhase.none);
-
-  @override
-  Future<bool> install(NeuralVoice voice) async => installed.add(voice.id);
-
-  @override
-  void cancel(String id) {}
-
-  @override
-  Future<void> remove(NeuralVoice voice) async => installed.remove(voice.id);
-}
-
-class FakeSynth implements NeuralSynth {
-  final calls = <({String voice, String text, List<List<int>>? phonemes})>[];
-  Duration delay = Duration.zero;
-  bool fail = false;
-  bool loads = true;
-  final loaded = <String>{};
-
-  @override
-  Future<bool> load(NeuralVoice voice, NeuralVoicePaths paths) async {
-    if (loads) loaded.add(voice.id);
-    return loads;
-  }
-
-  @override
-  bool isLoaded(String voiceId) => loaded.contains(voiceId);
-
-  @override
-  Future<NeuralAudio?> synthesize(NeuralVoice voice, {required String text, List<List<int>>? phonemes}) async {
-    calls.add((voice: voice.id, text: text, phonemes: phonemes));
-    if (delay > Duration.zero) await Future<void>.delayed(delay);
-    if (fail) return null;
-    final samples = Float32List.fromList([for (var i = 0; i < 22050; i++) 0.3 * math.sin(i * 0.05)]);
-    return NeuralAudio(samples, 22050);
-  }
-
-  @override
-  Future<void> dispose() async {}
-}
-
-class FakePlayer implements PcmPlayer {
-  final played = <({int samples, int rate, bool keepSession})>[];
-  int stops = 0;
-  bool throwOnPlay = false;
-  Completer<bool>? _current;
-
-  /// Ends the sentence that is playing.
-  void finish({bool completed = true}) => _current?.complete(completed);
-
-  @override
-  Future<PcmPlayback> play(Float32List samples, int sampleRate, {required bool keepSession}) async {
-    if (throwOnPlay) throw PlatformException(code: 'play');
-    played.add((samples: samples.length, rate: sampleRate, keepSession: keepSession));
-    final c = _current = Completer<bool>();
-    return PcmPlayback(latency: 0.02, finished: c.future);
-  }
-
-  @override
-  Future<void> stop() async {
-    stops++;
-    final c = _current;
-    if (c != null && !c.isCompleted) c.complete(false);
-  }
-}
+import 'support/neural_fakes.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -214,6 +134,7 @@ void main() {
   test('a sentence not audible within the 2.5 s budget is spoken by the Apple voice and the late audio is dropped', () async {
     library.installed.add('en-f');
     DeviceVoiceService.neuralStartTimeout = const Duration(milliseconds: 60);
+    synth.loaded.add('en-f'); // warm: the short budget applies
     synth.delay = const Duration(milliseconds: 300);
     await service.speak('This takes too long.', Coaches.ava);
     await Future<void>.delayed(const Duration(milliseconds: 120));
@@ -222,8 +143,69 @@ void main() {
     expect(player.played, isEmpty, reason: 'the late neural audio must not play over the Apple voice');
   });
 
-  test('the budget is 2.5 seconds', () {
+  test('the budget is 2.5 seconds for a warm sentence and longer for the first one after a model load', () {
     expect(savedBudget, const Duration(milliseconds: 2500));
+    expect(DeviceVoiceService.neuralColdStartTimeout, greaterThan(savedBudget));
+  });
+
+  test('cold starts and sentences with nothing to say are never counted against the neural voice', () async {
+    library.installed.add('en-f');
+    synth.loads = false; // the model cannot be loaded yet (cold): Apple speaks, no miss
+    for (var i = 0; i < 6; i++) {
+      await service.speak('Cold sentence number $i.', Coaches.ava);
+      await pumpEventQueue();
+    }
+    expect(appleSpoken(), hasLength(6));
+    synth.loads = true;
+    synth.empty = true; // nothing to say
+    for (var i = 0; i < 6; i++) {
+      await service.speak('Empty sentence number $i.', Coaches.ava);
+      await pumpEventQueue();
+    }
+    synth.empty = false;
+    final before = synth.calls.length;
+    await service.speak('Now it works.', Coaches.ava);
+    await pumpEventQueue();
+    expect(synth.calls.length, before + 1, reason: 'still asked: never switched off');
+    expect(player.played, hasLength(1));
+    expect(service.neuralSwitchedOff, isFalse);
+  });
+
+  test('a late cold load falls back to the Apple voice without a miss (longer budget, then no count)', () async {
+    library.installed.add('en-f');
+    DeviceVoiceService.neuralColdStartTimeout = const Duration(milliseconds: 60);
+    addTearDown(() => DeviceVoiceService.neuralColdStartTimeout = const Duration(seconds: 6));
+    synth.delay = const Duration(milliseconds: 300);
+    for (var i = 0; i < 5; i++) {
+      synth.loaded.clear();
+      await service.speak('Slow cold sentence $i.', Coaches.ava);
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+    expect(appleSpoken(), hasLength(5));
+    expect(service.neuralSwitchedOff, isFalse);
+  });
+
+  test('the Apple voice taking over tells the player to give up the audio session', () async {
+    await service.speak('Apple speaks.', Coaches.ava);
+    await pumpEventQueue();
+    expect(player.yields, 1);
+  });
+
+  test('memory pressure frees the model', () async {
+    backend.didHaveMemoryPressure();
+    await pumpEventQueue();
+    expect(synth.unloads, 1);
+  });
+
+  test('text with nothing speakable (an emoji) is reported as a non-miss', () async {
+    library.installed.add('en-f');
+    final events = <Object>[];
+    backend.events.listen(events.add);
+    await backend.speak(text: '😀', voice: 'en-f', language: 'en-US', rate: 0.45, pitch: 1);
+    await pumpEventQueue();
+    final e = events.single as NeuralSpeechError;
+    expect(e.countsAsMiss, isFalse);
+    expect(synth.calls, isEmpty);
   });
 
   test('a player that cannot start falls back to the Apple voice', () async {

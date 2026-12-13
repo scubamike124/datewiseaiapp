@@ -1369,4 +1369,26 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get voiceDetailsCopied => 'Copied';
+
+  @override
+  String neuralOfferTitle(String coach) {
+    return '$coach can sound more natural';
+  }
+
+  @override
+  String neuralOfferBody(String coach, int size) {
+    return 'Download $coach\'s natural voice once ($size MB; Wi-Fi recommended). It is made on your phone and works offline. You can keep chatting while it downloads: until it is ready, $coach uses your phone\'s standard voice.';
+  }
+
+  @override
+  String neuralOfferMobileData(int size) {
+    return 'You are not on Wi-Fi: this download uses about $size MB of mobile data.';
+  }
+
+  @override
+  String get neuralOfferNotNow => 'Not now';
+
+  @override
+  String get neuralVoiceSwitchedOff =>
+      'The natural voice was switched off for this session after repeated problems; your phone\'s voice is being used. Restart the app to try it again.';
 }

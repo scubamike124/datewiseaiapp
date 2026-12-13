@@ -23,15 +23,18 @@ Future<void> showNeuralVoiceSheet(BuildContext context) {
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
-    builder: (ctx) => NeuralVoiceCard(library: library),
+    builder: (ctx) => NeuralVoiceCard(library: library, switchedOff: voice is DeviceVoiceService && voice.neuralSwitchedOff),
   );
 }
 
 /// The card: what the voice is, its size, one row per coach with Download / progress / Cancel / Ready / Remove.
 class NeuralVoiceCard extends StatelessWidget {
-  const NeuralVoiceCard({super.key, required this.library});
+  const NeuralVoiceCard({super.key, required this.library, this.switchedOff = false});
 
   final NeuralVoiceLibrary library;
+
+  /// The voice stopped working this session (repeated failures): said plainly.
+  final bool switchedOff;
 
   @override
   Widget build(BuildContext context) {
@@ -47,6 +50,12 @@ class NeuralVoiceCard extends StatelessWidget {
             Semantics(header: true, child: Text(l.neuralVoiceTitle, style: AppText.name.copyWith(fontSize: 22))),
             const SizedBox(height: 10),
             Text(l.neuralVoiceBody, style: const TextStyle(fontSize: 15, height: 1.45, color: AppColors.text)),
+            if (switchedOff) ...[
+              const SizedBox(height: 10),
+              Text(l.neuralVoiceSwitchedOff,
+                  key: const ValueKey('neural-voice-switched-off'),
+                  style: const TextStyle(fontSize: 14, height: 1.4, color: AppColors.textMuted)),
+            ],
             const SizedBox(height: 14),
             ListenableBuilder(
               listenable: library,
