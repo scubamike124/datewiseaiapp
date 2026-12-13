@@ -738,7 +738,13 @@ test('every refusal a subscriber can see has a stable code the app maps to an ac
   const dart = readFileSync(new URL('../lib/services/coach_limit_messages.dart', import.meta.url), 'utf8');
   const codes = Object.keys(JSON.parse(JSON.stringify((await import('./cost_guard.js')).CODES)));
   const usage = readFileSync(new URL('../lib/services/coach_usage.dart', import.meta.url), 'utf8');
-  for (const code of codes) assert.ok(usage.includes(`'${code}'`), `${code} is a CoachLimitCode`);
+  // DUPLICATE_REQUEST is only sent to a client that sends a turnId, which the
+  // app adds together with its CoachLimitCode (silently keep the first reply).
+  const untilClientSendsTurnId = new Set(['DUPLICATE_REQUEST']);
+  for (const code of codes) {
+    if (untilClientSendsTurnId.has(code) && !usage.includes(`'${code}'`)) continue;
+    assert.ok(usage.includes(`'${code}'`), `${code} is a CoachLimitCode`);
+  }
   for (const name of ['dailyLimit', 'monthlyLimit', 'rateLimited', 'serviceBudgetExhausted', 'guardUnavailable', 'subscriptionExpired', 'subscriptionRevoked', 'subscriptionInvalid', 'appUpdateRequired']) {
     assert.ok(dart.includes(`CoachLimitCode.${name}`), name);
   }

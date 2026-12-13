@@ -182,6 +182,52 @@ test('bounded staging chat fails on a license error without calling AI again', a
   assert.equal(f.calls[0].input.stream, true);
 });
 
+test('bounded staging: a failed provider call gives its whole reservation back to the tester allowance', async () => {
+  let fail = true;
+  const sse = 'data: {"response":"Hi"}\n\ndata: [DONE]\n\n';
+  const f = fakeEnv(() => {
+    if (fail) throw new Error('AiError: 3040: Capacity temporarily exceeded');
+    return new Response(sse).body;
+  });
+  const body = { coachId: 'ava', messages: [{ role: 'user', content: 'Hello' }] };
+  // Room for exactly one worst-case reservation: if the failed call kept its
+  // reservation, the retry would be refused with SERVICE_BUDGET_EXHAUSTED.
+  const probe = fakeEnv(() => new Response(sse).body);
+  probe.env.BOUNDED_STAGING_QA = '1';
+  const logs = [];
+  const log = console.log;
+  console.log = (line) => logs.push(String(line));
+  try {
+    const settled = [];
+    const ok = await worker.fetch(post(body), probe.env, { waitUntil: (t) => settled.push(t) });
+    await ok.text();
+    await Promise.all(settled);
+  } finally {
+    console.log = log;
+  }
+  const reserve = logs.map((l) => { try { return JSON.parse(l); } catch { return null; } })
+    .find((e) => e?.event === 'usage' && e.reserve)?.reserve;
+  assert.ok(Number.isSafeInteger(reserve) && reserve > 0, 'reservation logged');
+  Object.assign(f.env, {
+    BOUNDED_STAGING_QA: '1',
+    DAILY_NEURON_BUDGET: String(reserve + Math.floor(reserve / 2)),
+    SANDBOX_NEURON_BUDGET: String(reserve + Math.floor(reserve / 2)),
+  });
+  for (let i = 0; i < 3; i++) {
+    const settled = [];
+    const failed = await worker.fetch(post(body), f.env, { waitUntil: (t) => settled.push(t) });
+    await Promise.all(settled);
+    assert.equal(failed.status, 502);
+  }
+  fail = false;
+  const settled = [];
+  const res = await worker.fetch(post(body), f.env, { waitUntil: (t) => settled.push(t) });
+  assert.equal(res.status, 200, 'the allowance survived three provider failures');
+  assert.match(await res.text(), /Hi/);
+  await Promise.all(settled);
+  assert.equal(f.calls.length, 4);
+});
+
 test('single photo: when JSON mode fails, the plain-text fallback on the same text model still parses', async () => {
   const f = fakeEnv((model, input) => {
     if (model === VISION_MODEL) return { response: 'A warm, friendly photo with soft light.' };
@@ -255,3 +301,78 @@ test('an oversized v1-signature request (no token) gets the 426 update notice, n
   assert.equal((await worker.fetch(huge, f.env)).status, 413);
 });
 
+
+// --- chat-v8 token economy ---------------------------------------------------
+const okStream = () => new Response('data: {"response":"Hi"}\n\ndata: [DONE]\n\n').body;
+const send = async (env, body) => {
+  const settled = [];
+  const res = await worker.fetch(post(body), env, { waitUntil: (t) => settled.push(t) });
+  const text = await res.text();
+  await Promise.all(settled);
+  return { res, text };
+};
+
+test('a repeated turn id is served and charged once; a failed first attempt frees it for the retry', async () => {
+  let fail = false;
+  const f = fakeEnv(() => { if (fail) throw new Error('AiError: 3040: Capacity temporarily exceeded'); return okStream(); });
+  const body = { coachId: 'ava', turnId: 'turn-000001', messages: [{ role: 'user', content: 'Hello' }] };
+  assert.equal((await send(f.env, body)).res.status, 200);
+  const dup = await send(f.env, body);
+  assert.equal(dup.res.status, 409);
+  assert.equal(JSON.parse(dup.text).code, 'DUPLICATE_REQUEST');
+  assert.equal(f.calls.length, 1, 'the duplicate never reached the model');
+  // A different turn, or the same turn id with new text, is a new request.
+  assert.equal((await send(f.env, { ...body, turnId: 'turn-000002' })).res.status, 200);
+  assert.equal((await send(f.env, { ...body, messages: [{ role: 'user', content: 'Hello again' }] })).res.status, 200);
+  // No turn id (older apps): no dedupe, exactly as before.
+  const plain = { coachId: 'ava', messages: [{ role: 'user', content: 'Hi' }] };
+  assert.equal((await send(f.env, plain)).res.status, 200);
+  assert.equal((await send(f.env, plain)).res.status, 200);
+  // The app's single retry after a 502 is served (the failure cost nothing).
+  fail = true;
+  const retryBody = { ...body, turnId: 'turn-000003' };
+  assert.equal((await send(f.env, retryBody)).res.status, 502);
+  fail = false;
+  assert.equal((await send(f.env, retryBody)).res.status, 200);
+  // Malformed turn ids are ignored, not trusted.
+  assert.equal((await send(f.env, { ...plain, turnId: 'x' })).res.status, 200);
+  assert.equal((await send(f.env, { ...plain, turnId: 'x' })).res.status, 200);
+  // Only salted hashes are kept, never the text.
+  const states = [...f.env.USAGE_GUARD.objects.values()].map((o) => JSON.stringify(o.data.get('u') || {}));
+  assert.ok(states.some((s) => /"dd":\{"[0-9a-f]{32}"/.test(s)));
+  for (const s of states) assert.ok(!s.includes('turn-00000') && !s.includes('Hello'));
+});
+
+test('long conversations send the newest turns plus a short summary, never the whole history', async () => {
+  const f = fakeEnv(okStream);
+  const messages = [];
+  for (let i = 0; i < 20; i++) {
+    messages.push({ role: 'user', content: `user message ${i} ${'x'.repeat(300)}` });
+    messages.push({ role: 'assistant', content: `coach reply ${i} ${'y'.repeat(300)}` });
+  }
+  messages.push({ role: 'user', content: 'latest question' });
+  assert.equal((await send(f.env, { coachId: 'ava', messages })).res.status, 200);
+  const sent = f.calls[0].input.messages;
+  assert.equal(sent[0].role, 'system');
+  assert.equal(sent[1].role, 'user');
+  assert.match(sent[1].content, /^\(Summary of what I said earlier in this chat, oldest first:\)/);
+  assert.ok(sent[1].content.length < 700);
+  assert.ok(!sent[1].content.includes('coach reply'), 'older coach replies are left out');
+  assert.equal(sent.length, 2 + 6);
+  assert.equal(sent.at(-1).content, 'latest question');
+  assert.ok(!sent.some((m) => m.role === 'system' && m !== sent[0]), 'the summary is never system text');
+});
+
+test('CHAT_MODEL selects an allowed chat model; anything else keeps Llama 3.3 70B', async () => {
+  for (const [value, expected] of [
+    ['@cf/google/gemma-4-26b-a4b-it', '@cf/google/gemma-4-26b-a4b-it'],
+    [undefined, TEXT_MODEL],
+    ['@cf/qwen/qwen3.8-27b', TEXT_MODEL],
+    ['@cf/meta/llama-3.1-8b-instruct-fp8', TEXT_MODEL],
+  ]) {
+    const f = fakeEnv(okStream);
+    if (value) f.env.CHAT_MODEL = value;
+    assert.equal((await send(f.env, { coachId: 'sofia', messages: [{ role: 'user', content: 'Hola' }] })).res.status, 200);
+    assert.equal(f.calls[0].model, expected, String(value));
+  }
+});
