@@ -768,7 +768,7 @@ final class AmberDuplexListenerTests: XCTestCase {
         XCTAssertEqual(decide(), .none, "speech-like level and moving levels: the person is still talking")
         XCTAssertEqual(decide(level: -30, spread: 2), .endTurn, "flat audio and a frozen transcript: steady noise")
         XCTAssertEqual(decide(level: -55, spread: 20), .endTurn, "level back near the floor: the person stopped")
-        XCTAssertEqual(decide(level: -55, sinceChange: 2.5), .none, "not yet 3 seconds")
+        XCTAssertEqual(decide(sinceChange: 2.5, level: -55), .none, "not yet 3 seconds")
         XCTAssertEqual(decide(companion: true, level: -55, spread: 2), .none, "the coach's echo is never a turn")
         XCTAssertEqual(decide(finishing: true, level: -55), .none)
         XCTAssertEqual(decide(voice: false, level: -55), .none)
