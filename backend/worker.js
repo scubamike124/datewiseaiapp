@@ -117,6 +117,21 @@ export const MAX_LEGACY_BODY_BYTES = 12 * 1024 * 1024;
 // token-by-token as Server-Sent Events so the app renders them live. Unlike the
 // photo coach, chat is available on every tier.
 const CHAT_MODEL = TEXT_MODEL;
+// Chat models a Worker may select with the CHAT_MODEL var (anything else falls
+// back to CHAT_MODEL). Gemma 4 26B A4B is about 3x cheaper per input token and
+// 7.5x per output token than Llama 3.3 70B on Workers AI (Cloudflare's own
+// recommended smaller replacement); both stream a format the app and
+// meterStream read.
+export const CHAT_MODELS = new Set([TEXT_MODEL, '@cf/google/gemma-4-26b-a4b-it']);
+export function chatModel(env) {
+  return CHAT_MODELS.has(env?.CHAT_MODEL) ? env.CHAT_MODEL : CHAT_MODEL;
+}
+// Typical spoken coaching reply (2-5 short sentences), used for the budget
+// reservation; replies may still use up to the max_tokens cap.
+export const EXPECTED_REPLY_TOKENS = 200;
+// Optional client turn id (stable across the app's retry and any double-send of
+// the same turn); with it, repeats of that turn are deduplicated.
+const TURN_ID = /^[A-Za-z0-9_-]{8,64}$/;
 const MAX_CHAT_MESSAGES = 24; // cap how many turns we forward to the model
 const MAX_CHAT_CHARS = 24_000; // total prompt budget, trimmed from the newest end
 const MAX_CHAT_TOKENS = 800;
@@ -619,7 +634,8 @@ function sanitizeMessages(messages) {
 // license (AiError 5016) on first use, then retrying — same as runModel.
 async function runChatStream(env, messages, maxTokens = MAX_CHAT_TOKENS) {
   const input = { messages, max_tokens: maxTokens, stream: true };
-  if (env.BOUNDED_STAGING_QA === '1') return env.AI.run(CHAT_MODEL, input);
+  const model = chatModel(env);
+  if (env.BOUNDED_STAGING_QA === '1' || model !== CHAT_MODEL) return env.AI.run(model, input);
   try {
     return await env.AI.run(CHAT_MODEL, input);
   } catch (e) {
@@ -708,15 +724,25 @@ async function handleChat(request, env, ctx, body, stagingProbe = false) {
     Math.min(MAX_CHAT_TOKENS, cfg.MAX_OUTPUT_TOKENS, stagingProbe ? 160 : Infinity, legacy ? cfg.LEGACY_MAX_OUTPUT_TOKENS : Infinity) || MAX_CHAT_TOKENS;
   const fitted = fitToInputBudget(safe, stagingProbe ? 2000 : legacy ? Math.min(cfg.MAX_INPUT_TOKENS, cfg.LEGACY_MAX_INPUT_TOKENS) : cfg.MAX_INPUT_TOKENS);
   const inTokens = estimateTokens(fitted);
+  const model = chatModel(env);
+  // Turn dedupe key: a salted hash of the subscriber-supplied turn id and the
+  // latest user text (never stored as text). Only with a valid turnId.
+  let dedupe = null;
+  if (!legacy && !stagingProbe && typeof body.turnId === 'string' && TURN_ID.test(body.turnId)) {
+    const lastUser = [...fitted].reverse().find((m) => m.role === 'user')?.content || '';
+    dedupe = (await sha256Hex(new TextEncoder().encode(`${cfg.ID_HASH_SALT}\nturn\n${body.turnId}\n${lastUser}`))).slice(0, 32);
+  }
   const gate = await admit(request, env, corsHeaders(), {
     kind: legacy ? 'legacy-chat' : 'chat',
     // A v2 request (coachId or token) is served only with a valid StoreKit
     // token: 403 SUBSCRIPTION_REQUIRED otherwise, whatever REQUIRE_SUBSCRIPTION says.
     requireToken: !legacy,
     stagingProbe,
-    model: CHAT_MODEL,
+    model,
     inTokens,
     outTokens: maxOut,
+    expectedOutTokens: Math.min(maxOut, EXPECTED_REPLY_TOKENS),
+    dedupe,
   });
   if (gate.response) return gate.response;
   const { ticket } = gate;
@@ -739,14 +765,16 @@ async function handleChat(request, env, ctx, body, stagingProbe = false) {
     return json({ error: 'Workers AI error', detail: upstreamErrorDetail(e) }, 502);
   }
   const metered = meterStream(stream, (m) => {
-    const actual = neuronsFor(CHAT_MODEL, m.inTokens || estimateTokens(modelMessages), m.outTokens);
+    const actual = neuronsFor(model, m.inTokens || estimateTokens(modelMessages), m.outTokens);
     // A server-side failure (the model stream broke, or ended with no reply)
     // gives the message back; a client that hangs up still uses it.
     const refund = m.outcome === 'error' || (m.outcome === 'done' && !m.produced);
     // Measured usage is charged, as in production: charging every staging turn
     // its worst-case reservation used up the 1,000-neuron tester allowance in
     // 6-8 turns. The reservation still bounds each turn before the model runs.
-    const done = ticket.finish(actual, { refund });
+    // An abandoned stream (the client hung up) still uses the neurons, but frees
+    // its turn id so the app's retry is served.
+    const done = ticket.finish(actual, { refund, forget: m.outcome === 'canceled' });
     if (ctx?.waitUntil) ctx.waitUntil(done);
   });
   // Workers AI returns an SSE ReadableStream ("data: {\"response\":\"…\"}\n\n"
@@ -804,10 +832,10 @@ async function stagingProbeRoute(request, env, ctx, url) {
   for (let i = 0; i < expected.length; i++) difference |= expected.charCodeAt(i) ^ provided.charCodeAt(i);
   if (difference !== 0) return json({ code: 'NOT_FOUND' }, 404);
   if (url.pathname === '/__staging/guard') {
-    const needed = 10 * neuronsFor(CHAT_MODEL, 2000, 160);
+    const needed = 10 * neuronsFor(chatModel(env), 2000, 160);
     const status = await stagingGuardStatus(env, needed);
     const headers = { 'Cache-Control': 'no-store' };
-    return new Response(JSON.stringify({ ...status, needed, model: CHAT_MODEL, aiBinding: Boolean(env.AI) }), {
+    return new Response(JSON.stringify({ ...status, needed, model: chatModel(env), aiBinding: Boolean(env.AI) }), {
       status: status.code === 'READY' ? 200 : 503,
       headers: { ...headers, 'Content-Type': 'application/json' },
     });

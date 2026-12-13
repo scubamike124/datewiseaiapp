@@ -143,7 +143,7 @@ The kit refuses `https://datewise-photo-coach.…` (production) unless `--allow-
 The kit reads the token only from `DW_TEST_JWS` and refuses `--jws` on the command line. It prints and stores only
 `sha256:<12 hex>…`. Exit code 0 = no failing check, 1 = a failing check or an early stop, 2 = refused to start.
 
-**Expected cost of the full plan: 36 HTTP requests, 30 admitted, about 2,700 neurons** (worst case 6,456, but the staging
+**Expected cost of the full plan: 36 HTTP requests, 30 admitted, about 2,372 neurons** (worst case 6,456, but the staging
 Worker stops it at `SANDBOX_NEURON_BUDGET` 3,300). That is about 27% of the free 10,000-neuron daily allowance, so **$0**:
 on Workers Free, AI calls past the allowance fail rather than bill (about $0.02 at the paid rate, $0.011 per 1,000
 neurons, `docs/business/AI_COST_MODEL.md`). The allowance is per account, so staging and production share it on the test
