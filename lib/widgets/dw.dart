@@ -238,14 +238,10 @@ class CircleIconButton extends StatelessWidget {
     this.iconSize = 20,
     this.filled = false,
     this.color,
-    this.onLongPress,
   });
 
   final IconData icon;
   final VoidCallback? onPressed;
-
-  /// A long press (the tooltip's own long press would otherwise take it): the temporary voice diagnostics.
-  final VoidCallback? onLongPress;
   final String tooltip;
   final double size;
   final double iconSize;
@@ -266,7 +262,6 @@ class CircleIconButton extends StatelessWidget {
           child: InkWell(
             customBorder: const CircleBorder(),
             onTap: onPressed,
-            onLongPress: onLongPress,
             child: SizedBox(
               width: size,
               height: size,

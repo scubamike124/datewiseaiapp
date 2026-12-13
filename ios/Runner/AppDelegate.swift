@@ -392,7 +392,7 @@ private final class ContinuousDictationChannel {
     let duplex = AmberDuplexListener()
     listener = duplex
     conversation = AmberHandsFreeConversation(listener: duplex)
-    // The on-device diagnostic log (Dart shows it on long-press of the microphone; nothing leaves the device).
+    // The on-device diagnostic log (Dart shows it from the chat menu, Voice diagnostics; nothing leaves the device).
     duplex.onDiag = { [weak self] line in self?.channel.invokeMethod("diag", arguments: line) }
     duplex.diagContext = { [weak self] in self?.conversation.statusText ?? "" }
     conversation.onPartial = { [weak self] text in self?.channel.invokeMethod("words", arguments: text) }

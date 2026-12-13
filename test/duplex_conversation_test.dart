@@ -327,7 +327,7 @@ void main() {
     await t.pump(const Duration(seconds: 1));
   });
 
-  testWidgets('long press on the microphone opens the copyable voice diagnostic log', (t) async {
+  testWidgets('the chat menu opens the copyable voice diagnostic log', (t) async {
     VoiceDiagnostics.clear();
     final speech = _DuplexFake();
     final voice = ScriptedVoice();
@@ -339,7 +339,9 @@ void main() {
     voice.finish();
     await t.pump(const Duration(milliseconds: 50));
 
-    await t.longPress(find.byKey(const ValueKey('voice-mic')));
+    await t.tap(find.byKey(const ValueKey('chat-menu')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('menu-voice-diagnostics')));
     await t.pumpAndSettle();
     expect(find.byKey(const ValueKey('voice-diagnostics-text')), findsOneWidget);
     expect(find.byKey(const ValueKey('voice-diagnostics-copy')), findsOneWidget);

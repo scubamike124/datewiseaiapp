@@ -971,6 +971,16 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                   _openMicLanguage();
                 },
               ),
+            if (_speech is DuplexSpeech && (_speech as DuplexSpeech).duplexActive)
+              _SheetTile(
+                key: const ValueKey('menu-voice-diagnostics'),
+                icon: Icons.bug_report_outlined,
+                label: 'Voice diagnostics (temporary)',
+                onTap: () {
+                  Navigator.pop(ctx);
+                  showVoiceDiagnostics(context);
+                },
+              ),
             _SheetTile(
               key: const ValueKey('menu-history'),
               icon: Icons.history_rounded,
@@ -1212,7 +1222,6 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                         onToggle: _toggleListening,
                         onKeyboard: _typeInstead,
                         onStop: _stopVoiceTurn,
-                        onDiagnostics: () => showVoiceDiagnostics(context),
                       )
                     : _Composer(
                         controller: _input,
@@ -1222,7 +1231,6 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                         onSend: () => _send(_input.text, fromComposer: true),
                         onStop: _stopReply,
                         onVoice: _speech.available && !state.isResponding ? () => _enterVoice(record: true) : null,
-                        onDiagnostics: () => showVoiceDiagnostics(context),
                       ),
               ),
           ],
@@ -1657,10 +1665,8 @@ class _Composer extends StatelessWidget {
     required this.onSend,
     required this.onStop,
     required this.onVoice,
-    this.onDiagnostics,
   });
 
-  final VoidCallback? onDiagnostics;
   final TextEditingController controller;
   final FocusNode focus;
   final String hint;
@@ -1727,7 +1733,6 @@ class _Composer extends StatelessWidget {
               tooltip: l.tapToTalk,
               size: 48,
               onPressed: onVoice,
-              onLongPress: onDiagnostics,
             ),
           ],
           const SizedBox(width: 8),
@@ -1781,11 +1786,8 @@ class _VoiceDock extends StatelessWidget {
     required this.onToggle,
     required this.onKeyboard,
     required this.onStop,
-    this.onDiagnostics,
   });
 
-  /// Long press on the microphone: the temporary voice diagnostic log.
-  final VoidCallback? onDiagnostics;
   final bool listening;
 
   /// The coach is speaking (tapping the microphone interrupts her and listens).
@@ -1842,7 +1844,6 @@ class _VoiceDock extends StatelessWidget {
                 icon: listening ? Icons.graphic_eq_rounded : Icons.mic_rounded,
                 tooltip: listening ? l.tapToSend : l.tapToTalk,
                 onPressed: busy && !listening && !speaking ? null : onToggle,
-                onLongPress: onDiagnostics,
                 size: 64,
                 iconSize: 30,
                 filled: true,
