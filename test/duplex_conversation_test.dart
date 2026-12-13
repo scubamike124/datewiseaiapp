@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:datewise_ai/models/chat_message.dart';
 import 'package:datewise_ai/screens/shell.dart';
 import 'package:datewise_ai/services/speech_service.dart';
+import 'package:datewise_ai/services/voice_diagnostics.dart';
 
 import 'fake_voice.dart';
 import 'helpers.dart';
@@ -298,5 +299,70 @@ void main() {
     expect(find.byKey(const ValueKey('voice-permission-snackbar')), findsOneWidget);
     expect(find.textContaining('Turn on microphone and speech recognition for DateWise in Settings'), findsOneWidget);
     await t.pump(const Duration(seconds: 30));
+  });
+
+  testWidgets('one tap starts a continuous conversation: three turns follow with no further tap on the microphone', (t) async {
+    final speech = _DuplexFake();
+    final voice = ScriptedVoice();
+    final app = await pumpApp(t, tab: AppTab.chat, speech: speech, voice: voice, prefs: onboardedPrefs());
+    await _enter(t); // the only tap
+    await t.pump();
+    expect(speech.starts, 1);
+
+    for (var turn = 1; turn <= 3; turn++) {
+      speech.turnStart();
+      speech.partial('Question $turn');
+      speech.say('Question $turn', turn);
+      await settleReply(t, app.state);
+      expect(voice.speaking.value, isTrue, reason: 'turn $turn is answered aloud');
+      voice.finish();
+      await t.pump(const Duration(milliseconds: 50));
+      expect(speech.events.last, 'finished $turn', reason: 'the listener hears that the coach is done, so it listens again');
+    }
+    final users = app.state.activeThread!.messages.where((m) => m.isUser).map((m) => m.text).toList();
+    expect(users, ['Question 1', 'Question 2', 'Question 3']);
+    expect(speech.starts, 1, reason: 'one start for the whole conversation: no tap, no restart');
+    expect(speech.stops, 0);
+    expect(speech.cancels, 0);
+    await t.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('the chat menu opens the copyable voice diagnostic log', (t) async {
+    VoiceDiagnostics.clear();
+    final speech = _DuplexFake();
+    final voice = ScriptedVoice();
+    final app = await pumpApp(t, tab: AppTab.chat, speech: speech, voice: voice, prefs: onboardedPrefs());
+    await _enter(t);
+    await t.pump();
+    speech.say('How do I open the chat?', 1);
+    await settleReply(t, app.state);
+    voice.finish();
+    await t.pump(const Duration(milliseconds: 50));
+
+    await t.tap(find.byKey(const ValueKey('chat-menu')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('menu-voice-diagnostics')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('voice-diagnostics-text')), findsOneWidget);
+    expect(find.byKey(const ValueKey('voice-diagnostics-copy')), findsOneWidget);
+    final log = VoiceDiagnostics.text;
+    expect(log, contains('duplex selected=true'));
+    expect(log, contains('speech start result=SpeechStart.started'));
+    expect(log, contains('final turn=1'));
+    expect(log, contains('coach finished speaking turn 1'));
+    expect(log, isNot(contains('How do I open the chat?')), reason: 'only lengths are logged, never what was said');
+  });
+
+  testWidgets('a failed hands-free start opens the diagnostic log by itself', (t) async {
+    VoiceDiagnostics.clear();
+    final speech = _DuplexFake()..startResult = SpeechStart.unsupported;
+    final voice = ScriptedVoice();
+    await pumpApp(t, tab: AppTab.chat, speech: speech, voice: voice, prefs: onboardedPrefs());
+    await t.tap(find.byKey(const ValueKey('voice-mode')));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 600));
+    expect(find.byKey(const ValueKey('voice-diagnostics-text')), findsOneWidget);
+    expect(VoiceDiagnostics.text, contains('speech start result=SpeechStart.unsupported'));
+    expect(VoiceDiagnostics.text, contains('listening failed'));
   });
 }

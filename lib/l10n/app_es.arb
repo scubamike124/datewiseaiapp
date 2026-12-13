@@ -288,7 +288,7 @@
   "avatarThinking": "Retrato animado de {name}, coach con IA, pensando",
   "voiceQualityRow": "Voces más naturales para tu coach",
   "voiceQualityTitle": "Consigue voces más naturales",
-  "voiceQualityBody": "Para un sonido más natural, descarga una voz Premium o Mejorada de Apple (sin costo): Configuración › Accesibilidad › Contenido leído › Voces › Español (Inglés para Ava y Ethan), toca una voz como Paulina y descarga la versión Premium o Mejorada. DateWise la usa automáticamente.",
+  "voiceQualityBody": "Para un sonido más natural, descarga una voz Premium o Mejorada de Apple (sin costo): Configuración › Accesibilidad › Contenido leído › Voces › Español (Inglés para Ava y Ethan), toca una voz como Paulina o Mónica (Premium o Mejorada) y toca Descargar (Inglés: Ava o Zoe). Al terminar la descarga, vuelve a DateWise: usa la nueva voz automáticamente.",
   "voiceQualityDone": "Entendido",
   "aiConsentTitle": "¿Compartir tus mensajes con nuestro proveedor de IA?",
   "aiConsentBody": "Para escribir las respuestas de tu coach, DateWise envía tus mensajes (escritos o dichos en voz alta, como texto), tus preferencias de coaching, tu país (solo Estados Unidos, Canadá, México o España, para las líneas de crisis correctas) y, si la Memoria del coach está activada, tu nota a Cloudflare Workers AI, que ejecuta el modelo Llama de Meta. Solo se procesan para escribir la respuesta: no se guardan en nuestros servidores, no se usan para entrenar modelos de IA y no se vinculan con tu identidad. Consulta nuestra Política de privacidad para más detalles.",
@@ -354,6 +354,7 @@
   "coachClipUnavailable": "Este clip no se pudo reproducir en este dispositivo.",
   "coachClipReference": "Referencia",
   "coachClipOpening": "Frase de inicio",
+<<<<<<< HEAD
   "neuralVoiceRow": "Voz natural del coach (en tu teléfono)",
   "neuralVoiceTitle": "Una voz más natural para tu coach",
   "neuralVoiceBody": "Esta voz se genera en tu teléfono: funciona sin conexión y no se envía ningún audio de voz a ningún lado. Descárgala una vez (unos 70 MB por voz de coach; mejor con Wi-Fi). Mientras una voz no esté lista, o si alguna vez falla, el coach usa la voz estándar de tu teléfono, frase por frase. La voz de Sofía también lee en español para Ava, y la de Diego para Ethan.",
@@ -366,4 +367,9 @@
   "neuralVoiceFailed": "No se pudo descargar: {reason}. Toca para reintentar.",
   "neuralVoiceCoachRow": "{coach} · {language} · {size} MB",
   "neuralVoiceDone": "Listo"
+=======
+  "voiceDetailsButton": "Detalles de voces",
+  "voiceDetailsCopy": "Copiar",
+  "voiceDetailsCopied": "Copiado"
+>>>>>>> origin/main
 }

@@ -1122,7 +1122,7 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get voiceQualityBody =>
-      'Para un sonido más natural, descarga una voz Premium o Mejorada de Apple (sin costo): Configuración › Accesibilidad › Contenido leído › Voces › Español (Inglés para Ava y Ethan), toca una voz como Paulina y descarga la versión Premium o Mejorada. DateWise la usa automáticamente.';
+      'Para un sonido más natural, descarga una voz Premium o Mejorada de Apple (sin costo): Configuración › Accesibilidad › Contenido leído › Voces › Español (Inglés para Ava y Ethan), toca una voz como Paulina o Mónica (Premium o Mejorada) y toca Descargar (Inglés: Ava o Zoe). Al terminar la descarga, vuelve a DateWise: usa la nueva voz automáticamente.';
 
   @override
   String get voiceQualityDone => 'Entendido';
@@ -1341,45 +1341,11 @@ class AppLocalizationsEs extends AppLocalizations {
   String get coachClipOpening => 'Frase de inicio';
 
   @override
-  String get neuralVoiceRow => 'Voz natural del coach (en tu teléfono)';
+  String get voiceDetailsButton => 'Detalles de voces';
 
   @override
-  String get neuralVoiceTitle => 'Una voz más natural para tu coach';
+  String get voiceDetailsCopy => 'Copiar';
 
   @override
-  String get neuralVoiceBody =>
-      'Esta voz se genera en tu teléfono: funciona sin conexión y no se envía ningún audio de voz a ningún lado. Descárgala una vez (unos 70 MB por voz de coach; mejor con Wi-Fi). Mientras una voz no esté lista, o si alguna vez falla, el coach usa la voz estándar de tu teléfono, frase por frase. La voz de Sofía también lee en español para Ava, y la de Diego para Ethan.';
-
-  @override
-  String get neuralVoiceDownload => 'Descargar';
-
-  @override
-  String neuralVoiceDownloading(int percent) {
-    return 'Descargando $percent%';
-  }
-
-  @override
-  String get neuralVoiceInstalling => 'Preparando…';
-
-  @override
-  String get neuralVoiceCancel => 'Cancelar';
-
-  @override
-  String get neuralVoiceReady => 'Lista';
-
-  @override
-  String get neuralVoiceRemove => 'Quitar';
-
-  @override
-  String neuralVoiceFailed(String reason) {
-    return 'No se pudo descargar: $reason. Toca para reintentar.';
-  }
-
-  @override
-  String neuralVoiceCoachRow(String coach, String language, int size) {
-    return '$coach · $language · $size MB';
-  }
-
-  @override
-  String get neuralVoiceDone => 'Listo';
+  String get voiceDetailsCopied => 'Copiado';
 }

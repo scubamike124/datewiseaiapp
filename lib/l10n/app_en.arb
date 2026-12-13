@@ -778,7 +778,7 @@
   "@voiceQualityTitle": {
     "description": "Premium-voice tip: title."
   },
-  "voiceQualityBody": "For the most natural sound, download a Premium or Enhanced voice from Apple (no cost): Settings › Accessibility › Spoken Content › Voices › English (Spanish for Sofía and Diego), tap a voice such as Ava and download Premium. DateWise uses it automatically.",
+  "voiceQualityBody": "For the most natural sound, download a Premium or Enhanced voice from Apple (no cost): Settings › Accessibility › Spoken Content › Voices › English (Spanish for Sofía and Diego), tap a voice such as Ava (Premium) or Zoe (Premium) and tap Download (Spanish: Paulina or Mónica). When the download finishes, come back to DateWise: it uses the new voice automatically.",
   "@voiceQualityBody": {
     "description": "Premium-voice tip: steps (iOS Settings path)."
   },
@@ -963,6 +963,7 @@
   "coachClipUnavailable": "This clip could not be played on this device.",
   "coachClipReference": "Reference",
   "coachClipOpening": "Opening line",
+<<<<<<< HEAD
   "neuralVoiceRow": "Natural coach voice (on your phone)",
   "@neuralVoiceRow": {"description": "Settings row that opens the on-device neural voice download card."},
   "neuralVoiceTitle": "A more natural coach voice",
@@ -987,4 +988,12 @@
   "@neuralVoiceCoachRow": {"description": "Neural voice card: one coach's voice and its size.", "placeholders": {"coach": {"type": "String"}, "language": {"type": "String"}, "size": {"type": "int"}}},
   "neuralVoiceDone": "Done",
   "@neuralVoiceDone": {"description": "Neural voice card: close button."}
+=======
+  "voiceDetailsButton": "Voice details",
+  "@voiceDetailsButton": {"description": "Voice tip: opens the list of installed voices."},
+  "voiceDetailsCopy": "Copy",
+  "@voiceDetailsCopy": {"description": "Voice details: copy the list."},
+  "voiceDetailsCopied": "Copied",
+  "@voiceDetailsCopied": {"description": "Voice details: copied confirmation."}
+>>>>>>> origin/main
 }
