@@ -638,7 +638,7 @@ abstract class AppLocalizations {
   /// No description provided for @voicePermissionNeeded.
   ///
   /// In en, this message translates to:
-  /// **'Voice needs microphone and speech recognition access. You can allow it in Settings.'**
+  /// **'Turn on microphone and speech recognition for DateWise in Settings.'**
   String get voicePermissionNeeded;
 
   /// No description provided for @voiceUnavailableNote.
@@ -1069,7 +1069,7 @@ abstract class AppLocalizations {
   /// No description provided for @voiceLanguageUnsupported.
   ///
   /// In en, this message translates to:
-  /// **'Voice isn\'t available for this language on this device. You can type your message instead.'**
+  /// **'Voice isn\'t available for this language on this device. Download it in Settings > General > Keyboard > Dictation languages, or type your message.'**
   String get voiceLanguageUnsupported;
 
   /// No description provided for @photoNoLongerAvailable.

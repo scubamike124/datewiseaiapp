@@ -1,4 +1,4 @@
 /* English usage strings (same text as Info.plist). */
 "CFBundleDisplayName" = "DateWise AI";
-"NSMicrophoneUsageDescription" = "DateWise AI uses the microphone only during a voice conversation you start with a tap, while it is your turn to speak, so you can talk with your AI coach.";
-"NSSpeechRecognitionUsageDescription" = "DateWise AI uses Apple speech recognition to turn what you say into a message for your coach. Apple may process audio when needed for your language.";
+"NSMicrophoneUsageDescription" = "DateWise AI uses the microphone for a hands-free voice conversation you start with a tap: it stays open while your coach replies so you can talk over her, until you stop or go quiet. Speech is recognized on your iPhone where available. No audio is recorded or stored.";
+"NSSpeechRecognitionUsageDescription" = "DateWise AI uses Apple speech recognition to turn what you say into a message for your coach. It runs on your iPhone when the language model is installed; otherwise Apple's servers may process the audio.";

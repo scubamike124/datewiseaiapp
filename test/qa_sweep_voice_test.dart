@@ -147,7 +147,7 @@ class _Speech implements SpeechService {
 const _deniedNote =
     'Microphone or speech recognition access is turned off for DateWise. Allow it in Settings to talk with Ava, or type instead.';
 const _permissionNeeded =
-    'Voice needs microphone and speech recognition access. You can allow it in Settings.';
+    'Turn on microphone and speech recognition for DateWise in Settings.';
 
 Future<void> _openMenu(WidgetTester t) async {
   await t.tap(find.byKey(const ValueKey('chat-menu')));

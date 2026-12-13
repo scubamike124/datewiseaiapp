@@ -316,11 +316,12 @@ void main() {
       expect(plist, contains('NSSpeechRecognitionUsageDescription'));
       expect(RegExp(r'<key>ITSAppUsesNonExemptEncryption</key>\s*<false/>').hasMatch(plist), isTrue);
       // The microphone string matches the privacy policy: one tap starts the conversation; no hold-to-talk anywhere.
-      expect(plist, contains('only during a voice conversation you start with a tap, while it is your turn to speak'));
+      expect(plist, contains('hands-free voice conversation you start with a tap'));
+      expect(plist, contains('No audio is recorded or stored'));
       expect(File('ios/Runner/en.lproj/InfoPlist.strings').readAsStringSync(),
-          contains('only during a voice conversation you start with a tap, while it is your turn to speak'));
+          contains('hands-free voice conversation you start with a tap'));
       expect(File('ios/Runner/es.lproj/InfoPlist.strings').readAsStringSync(),
-          contains('durante una conversación de voz que inicias con un toque, mientras es tu turno de hablar'));
+          contains('conversación de voz manos libres que inicias con un toque'));
       for (final text in [plist, kPrivacyPolicy, kPrivacyPolicyEs, kSupportPage, kSupportPageEs]) {
         expect(RegExp(r'hold the talk button|hold to talk|mantienes presionado|mantén presionado', caseSensitive: false).hasMatch(text), isFalse);
       }

@@ -211,7 +211,7 @@
   "quickDatePrompt": "Help me prepare for a date.",
   "quickReply": "Help me reply",
   "quickReplyPrompt": "Help me reply to a message.",
-  "voicePermissionNeeded": "Voice needs microphone and speech recognition access. You can allow it in Settings.",
+  "voicePermissionNeeded": "Turn on microphone and speech recognition for DateWise in Settings.",
   "voiceUnavailableNote": "Voice isn't available on this device. You can type to {name}.",
   "@voiceUnavailableNote": {
     "placeholders": {
@@ -420,7 +420,7 @@
   "coachDuplicateRetry": "That reply didn’t come through yet. Tap Try again in a moment.",
   "coachVoiceTrialLimit": "The voice trial limit has been reached, so the coach can’t speak right now. You can read the reply here.",
   "voiceRecognitionUnavailable": "Speech recognition isn't available on this device right now. You can type your message instead.",
-  "voiceLanguageUnsupported": "Voice isn't available for this language on this device. You can type your message instead.",
+  "voiceLanguageUnsupported": "Voice isn't available for this language on this device. Download it in Settings > General > Keyboard > Dictation languages, or type your message.",
   "photoNoLongerAvailable": "Photo from an earlier version (no longer available)",
   "restorePurchases": "Restore purchases",
   "termsOfUse": "Terms of Use",

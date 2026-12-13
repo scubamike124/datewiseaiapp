@@ -329,7 +329,7 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get voicePermissionNeeded =>
-      'La voz necesita acceso al micrófono y al reconocimiento de voz. Puedes permitirlo en Configuración.';
+      'Activa el micrófono y el reconocimiento de voz para DateWise en Configuración.';
 
   @override
   String voiceUnavailableNote(String name) {
@@ -608,7 +608,7 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get voiceLanguageUnsupported =>
-      'La voz no está disponible para este idioma en este dispositivo. Puedes escribir tu mensaje.';
+      'La voz no está disponible para este idioma en este dispositivo. Descárgalo en Configuración > General > Teclado > Idiomas de dictado, o escribe tu mensaje.';
 
   @override
   String get photoNoLongerAvailable =>

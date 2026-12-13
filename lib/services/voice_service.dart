@@ -12,6 +12,7 @@ import '../avatar/lip_sync.dart';
 import '../avatar/speech_audio.dart';
 import '../models/coach.dart';
 import 'coach_kokoro_voices.dart';
+import 'speech_service.dart';
 import 'reply_language.dart';
 import 'speech_text.dart';
 import 'voice_timing.dart';
@@ -197,12 +198,11 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
   /// character caps). Not a secret.
   static const String kokoroTrialOrigin = 'https://datewise-kokoro-trial-staging.up.railway.app';
 
-  /// Base URL of the server-rendered Kokoro speech service (lib/avatar/kokoro_audio_backend.dart). Kokoro is the coaches'
-  /// voice on iOS by default (this service, with no setup); it does not need DW_AVATAR_AUDIO_PATH. A build can point it
-  /// elsewhere with --dart-define=DW_KOKORO_SPEECH_URL=https://..., or pass an empty value to use the device voice.
-  /// Unsigned and local builds (no define) carry the Sandbox-only trial origin; the signed production build never does
-  /// (.github/workflows/ios-build.yml fails without a non-trial DW_KOKORO_SPEECH_URL).
-  static const String kokoroSpeechUrl = String.fromEnvironment('DW_KOKORO_SPEECH_URL', defaultValue: kokoroTrialOrigin);
+  /// Base URL of the server-rendered Kokoro speech service (lib/avatar/kokoro_audio_backend.dart). NOT USED by the app any
+  /// more: [create] speaks every coach with the native Apple voice (flutter_tts). Empty by default (no server is
+  /// contacted); kept only for the Kokoro backend and its tests, and a build could still pass
+  /// --dart-define=DW_KOKORO_SPEECH_URL=https://....
+  static const String kokoroSpeechUrl = String.fromEnvironment('DW_KOKORO_SPEECH_URL');
 
   /// How long to wait for the native path to start playing before giving
   /// up and speaking through flutter_tts instead.
@@ -553,16 +553,11 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
           for (final v in raw)
             if (v is Map) {for (final e in v.entries) '${e.key}': '${e.value}'},
       ];
-      final ios = defaultTargetPlatform == TargetPlatform.iOS;
-      final SpeechAudioBackend? audio = !ios
-          ? null
-          : kokoroBaseUrl(kokoroSpeechUrl) != null
-              ? audioBackendFor(kokoroSpeechUrl)
-              : DeviceVoiceService.useAudioPath
-                  ? audioBackendFor('')
-                  : null;
-      if (ios) debugPrint('DateWise voice path: ${audio is KokoroSpeechAudioBackend ? 'Kokoro $kokoroSpeechUrl' : audio != null ? 'native audio path' : 'device voice'}');
-      final service = DeviceVoiceService._(tts, voices, audio);
+      // Native Apple voices through flutter_tts only (the owner's decision): no Kokoro server voice and no second audio
+      // engine next to the hands-free microphone (AmberDuplexListener). The Kokoro and native-audio backends stay in the
+      // code (and their tests) but are never created here.
+      if (defaultTargetPlatform == TargetPlatform.iOS) debugPrint('DateWise voice path: device voice (native Apple TTS)');
+      final service = DeviceVoiceService._(tts, voices, null);
       return service;
     } catch (_) {
       return NoVoiceService();
@@ -1102,6 +1097,8 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
     }
   }
 
+  bool _sessionKeptOpen = false;
+
   /// Configures the iOS audio session only when the coach is about to speak:
   /// playback (no recording, so never a microphone prompt) that ducks and
   /// mixes with the user's own audio instead of stopping it. flutter_tts
@@ -1110,6 +1107,17 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
   Future<void> _prepareAudioSession() async {
     if (defaultTargetPlatform != TargetPlatform.iOS) return;
     try {
+      if (DeviceSpeechService.audioSessionShared) {
+        // Hands-free: the microphone is open (AI LIVE duplex listener, voice-processing I/O). The coach speaks inside
+        // that session; flutter_tts must neither change its category nor deactivate it when an utterance ends.
+        await _tts.autoStopSharedSession(false);
+        _sessionKeptOpen = true;
+        return;
+      }
+      if (_sessionKeptOpen) {
+        await _tts.autoStopSharedSession(true);
+        _sessionKeptOpen = false;
+      }
       await _tts.setIosAudioCategory(
         IosTextToSpeechAudioCategory.playback,
         [

@@ -220,20 +220,9 @@ void main() {
       expect(build, contains('--dart-define=DW_KOKORO_SPEECH_URL="\$KOKORO_SPEECH_URL"'));
     });
 
-    test('a production build fails early unless DW_KOKORO_SPEECH_URL is a non-trial origin; staging keeps the trial server', () {
-      final guard = s.substring(s.indexOf('- name: Production build needs a non-trial speech origin'));
-      final step = guard.substring(0, guard.indexOf('- name: Validate Kokoro TestFlight inputs'));
-      expect(step, contains("if: inputs.coach_backend != 'staging'"));
-      expect(step, contains('SPEECH_URL: \${{ vars.DW_KOKORO_SPEECH_URL }}'));
-      expect(step, contains('exit 1'));
-      expect(step, contains(r'! "$SPEECH_URL" =~ ^https://[.-]*[a-zA-Z0-9]'), reason: 'https://. has no host');
-      expect(step, contains('names the Sandbox-only trial server'));
-      expect(step, contains("tr 'A-Z' 'a-z'"), reason: 'macOS bash 3.2 has no lower-casing expansion');
-      // No trial fallback left in the build step: production gets the repository variable or the guard stops the run.
-      expect(build, isNot(contains('|| vars.DW_KOKORO_SPEECH_URL || env.KOKORO_TRIAL_ORIGIN')));
-      expect(build, contains("&& env.KOKORO_TRIAL_ORIGIN || vars.DW_KOKORO_SPEECH_URL }}"));
-      // The guard runs before signing starts.
-      expect(s.indexOf('- name: Production build needs a non-trial speech origin'), lessThan(s.indexOf('- name: Check signing secrets')));
+    test('a production build needs no Kokoro speech origin (coaches speak with the native Apple voice)', () {
+      expect(s, isNot(contains('- name: Production build needs a non-trial speech origin')));
+      expect(s, isNot(contains('names the Sandbox-only trial server')));
     });
 
     test('staging (the default) without signed_build is only a notice; the unsigned build stays production', () {

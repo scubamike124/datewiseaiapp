@@ -293,29 +293,7 @@ jobs:
     # No secrets at job level: each step gets only the secrets it uses. The
     # check below sees only whether each secret is set ("true"/"false").
     steps:
-      # A production (App Store candidate) build must never ship the Sandbox-only trial speech origin: its server answers
-      # real customers 403, which the app shows as "audio unavailable", and it has a 3,000-character lifetime cap
-      # (backend/kokoro/server.mjs). Fails here, before any signing or build work.
-      - name: Production build needs a non-trial speech origin
-        if: inputs.coach_backend != 'staging'
-        env:
-          SPEECH_URL: ${{ vars.DW_KOKORO_SPEECH_URL }}
-          TRIAL_URL: ${{ env.KOKORO_TRIAL_ORIGIN }}
-        run: |
-          # macOS runners ship bash 3.2, which has no lower-casing expansion.
-          norm() { printf '%s' "$1" | tr 'A-Z' 'a-z' | sed 's#/*$##'; }
-          if [[ -z "$SPEECH_URL" ]]; then
-            echo "::error::coach_backend=production needs the repository variable DW_KOKORO_SPEECH_URL (the production speech server origin). It is unset, and the Sandbox-only trial origin is never used for an App Store build (real customers would get 'audio unavailable'). Set it, or build with coach_backend=staging for TestFlight. See docs/launch/WORKER_DEPLOY_RUNBOOK.md."
-            exit 1
-          fi
-          if [[ ! "$SPEECH_URL" =~ ^https://[a-zA-Z0-9.-]+/?$ || ! "$SPEECH_URL" =~ ^https://[.-]*[a-zA-Z0-9] ]]; then
-            echo "::error::DW_KOKORO_SPEECH_URL must be an https origin with a host name and no path."
-            exit 1
-          fi
-          if [[ "$(norm "$SPEECH_URL")" == "$(norm "$TRIAL_URL")" || "$(norm "$SPEECH_URL")" == *trial* ]]; then
-            echo "::error::DW_KOKORO_SPEECH_URL names the Sandbox-only trial server. A production build needs the production speech origin."
-            exit 1
-          fi
+      # Speech is the native Apple voice (no Kokoro server): a production build needs no speech origin variable.
 
       - name: Validate Kokoro TestFlight inputs
         if: inputs.kokoro_sandbox_bootstrap || inputs.require_kokoro
