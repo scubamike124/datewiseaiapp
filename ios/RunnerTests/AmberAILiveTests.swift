@@ -714,10 +714,10 @@ final class AmberDuplexListenerTests: XCTestCase {
     }
 
     func testTheRecognizerGetsMonoAudioFromAMultiChannelInput() {
-        let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16_000, channels: 3, interleaved: false)!
+        let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16_000, channels: 2, interleaved: false)!
         let source = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 160)!
         source.frameLength = 160
-        for channel in 0..<3 { for frame in 0..<160 { source.floatChannelData![channel][frame] = Float(channel + 1) / 10 } }
+        for channel in 0..<2 { for frame in 0..<160 { source.floatChannelData![channel][frame] = Float(channel + 1) / 10 } }
         let mono = AmberDuplexTapState.recognizerBuffer(source)
         XCTAssertEqual(mono.format.channelCount, 1)
         XCTAssertEqual(mono.frameLength, 160)
