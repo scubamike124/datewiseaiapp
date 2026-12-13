@@ -1721,15 +1721,13 @@ class _Composer extends StatelessWidget {
           ),
           if (onVoice != null) ...[
             const SizedBox(width: 8),
-            GestureDetector(
+            CircleIconButton(
+              key: const ValueKey('voice-mode'),
+              icon: Icons.mic_none_rounded,
+              tooltip: l.tapToTalk,
+              size: 48,
+              onPressed: onVoice,
               onLongPress: onDiagnostics,
-              child: CircleIconButton(
-                key: const ValueKey('voice-mode'),
-                icon: Icons.mic_none_rounded,
-                tooltip: l.tapToTalk,
-                size: 48,
-                onPressed: onVoice,
-              ),
             ),
           ],
           const SizedBox(width: 8),
@@ -1839,17 +1837,15 @@ class _VoiceDock extends StatelessWidget {
             children: [
               CircleIconButton(icon: Icons.keyboard_alt_outlined, tooltip: l.typeInstead, onPressed: onKeyboard),
               const SizedBox(width: 20),
-              GestureDetector(
+              CircleIconButton(
+                key: const ValueKey('voice-mic'),
+                icon: listening ? Icons.graphic_eq_rounded : Icons.mic_rounded,
+                tooltip: listening ? l.tapToSend : l.tapToTalk,
+                onPressed: busy && !listening && !speaking ? null : onToggle,
                 onLongPress: onDiagnostics,
-                child: CircleIconButton(
-                  key: const ValueKey('voice-mic'),
-                  icon: listening ? Icons.graphic_eq_rounded : Icons.mic_rounded,
-                  tooltip: listening ? l.tapToSend : l.tapToTalk,
-                  onPressed: busy && !listening && !speaking ? null : onToggle,
-                  size: 64,
-                  iconSize: 30,
-                  filled: true,
-                ),
+                size: 64,
+                iconSize: 30,
+                filled: true,
               ),
               const SizedBox(width: 20),
               CircleIconButton(
