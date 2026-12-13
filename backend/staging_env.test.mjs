@@ -17,6 +17,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { STAGING_NORMAL_DAILY_NEURONS, STAGING_MAX_INPUT_TOKENS, STAGING_MAX_OUTPUT_TOKENS, TEST_DAY_VARS } from '../tool/live/live_chat_test.mjs';
+import { STAGING_NEURON_CEILING, guardConfig } from './cost_guard.js';
 
 const TOML_PATH = fileURLToPath(new URL('./wrangler.toml', import.meta.url));
 const WORKFLOW = readFileSync(new URL('../.github/workflows/deploy-worker.yml', import.meta.url), 'utf8');
@@ -102,9 +103,11 @@ test('staging: production security settings, test-sized limits inside the free a
   assert.equal(Number(v.MAX_OUTPUT_TOKENS), STAGING_MAX_OUTPUT_TOKENS);
   // Test-sized limits.
   assert.equal(v.SANDBOX_DAILY_LIMIT, '40');
-  assert.equal(v.SANDBOX_NEURON_BUDGET, '1000');
+  assert.equal(v.SANDBOX_NEURON_BUDGET, '3000');
   const daily = Number(v.DAILY_NEURON_BUDGET);
-  assert.ok(daily > 0 && daily <= 1000, 'DAILY_NEURON_BUDGET at most 1000 (staging slice of the shared 10,000 a day per account)');
+  // Amber 2,000 + production 4,000 + staging <= 9,500 of the shared free 10,000 a day.
+  assert.ok(daily > 0 && 2000 + Number(prod.DAILY_NEURON_BUDGET) + daily <= 9500, 'staging fits the shared pool with Amber and production');
+  assert.ok(daily <= STAGING_NEURON_CEILING, 'within the Worker-enforced staging ceiling');
   assert.ok(Number(v.SANDBOX_NEURON_BUDGET) <= daily);
   for (const [k, val] of Object.entries(v)) assert.ok(val !== '' && val !== '-1', `${k} is set explicitly`);
   // Normal days: staging's slice of the shared pool (owner split 2026-11-29), below the
@@ -147,7 +150,7 @@ test('workflow check: the real wrangler.toml passes for chat-v7 and chat-v7-stag
   for (const target of ['chat-v7-cost-guard', 'chat-v7-staging']) {
     const r = runCheck(target, toml);
     assert.ok(r.ok, r.out);
-    assert.match(r.out, /\[env\.staging\] name=datewise-coach-staging SANDBOX_DAILY_LIMIT=40 SANDBOX_NEURON_BUDGET=1000/);
+    assert.match(r.out, /\[env\.staging\] name=datewise-coach-staging SANDBOX_DAILY_LIMIT=40 SANDBOX_NEURON_BUDGET=3000/);
   }
   // chat-v7-staging needs [env.staging].
   const noStaging = toml.slice(0, toml.indexOf('# STAGING:'));
@@ -174,10 +177,10 @@ test('workflow check: a broken staging section fails (on staging and production 
     [broken('namespace_id = "740221"', 'namespace_id = "REPLACE_ME"'), /namespace_id must be a positive integer/],
     [broken('[env.staging.ai]\nbinding = "AI"', '[env.staging.ai]\nbinding = "X"'), /binding = "AI" is missing/],
     [broken('MAX_OUTPUT_TOKENS = "300"', 'MAX_OUTPUT_TOKENS = "800"'), /bounded staging QA/],
-    [broken('DAILY_NEURON_BUDGET = "1000"', 'DAILY_NEURON_BUDGET = "0"'), /DAILY_NEURON_BUDGET must be above 0/],
-    [broken('DAILY_NEURON_BUDGET = "1000"', 'DAILY_NEURON_BUDGET = "1001"'), /at most 1000/],
-    [broken('DAILY_NEURON_BUDGET = "1000"', 'DAILY_NEURON_BUDGET = "TODO"'), /placeholder/],
-    [broken('SANDBOX_NEURON_BUDGET = "1000"', 'SANDBOX_NEURON_BUDGET = "-1"'), /SANDBOX_NEURON_BUDGET must be a whole number above 0/],
+    [broken('DAILY_NEURON_BUDGET = "3000"', 'DAILY_NEURON_BUDGET = "0"'), /DAILY_NEURON_BUDGET must be above 0/],
+    [broken('DAILY_NEURON_BUDGET = "3000"', 'DAILY_NEURON_BUDGET = "3001"'), /at most 3000/],
+    [broken('DAILY_NEURON_BUDGET = "3000"', 'DAILY_NEURON_BUDGET = "TODO"'), /placeholder/],
+    [broken('SANDBOX_NEURON_BUDGET = "3000"', 'SANDBOX_NEURON_BUDGET = "-1"'), /SANDBOX_NEURON_BUDGET must be a whole number above 0/],
     [broken('SANDBOX_DAILY_LIMIT = "40"', 'SANDBOX_DAILY_LIMIT = "0"'), /SANDBOX_DAILY_LIMIT must be a whole number above 0/],
     [broken('ALLOW_SANDBOX = "1"', 'ALLOW_SANDBOX = "0"'), /ALLOW_SANDBOX must be "1"/],
     [broken('LEGACY_CLIENTS = "0"', 'LEGACY_CLIENTS = "1"'), /LEGACY_CLIENTS must be "0"/],
@@ -203,7 +206,7 @@ test('workflow check: a broken staging section fails (on staging and production 
 });
 
 test('workflow check: production may use at most 4000 neurons of the shared free pool', { skip }, () => {
-  // Owner split 2026-11-29 (Workers Paid account): production 4000, staging 1000, Amber 4000.
+  // Owner split 2026-11-29 (Workers Paid account): production 4000, staging 1000, Amber 4000; 2026-12-13: Amber ceiling 2000, staging 3000 (9,000 <= 9,500).
   const toml = readFileSync(TOML_PATH, 'utf8');
   const at = toml.indexOf('[env.staging]');
   const head = toml.slice(0, at);
@@ -248,4 +251,14 @@ test('workflow build-key check walks [env.staging] too', { skip }, () => {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('the staging Worker clamps its neuron budget to the shared-pool ceiling, whatever its vars say', () => {
+  const cfg = guardConfig({ BOUNDED_STAGING_QA: '1', DAILY_NEURON_BUDGET: '9000', SANDBOX_NEURON_BUDGET: '9000' });
+  assert.equal(STAGING_NEURON_CEILING, 3000);
+  assert.equal(cfg.DAILY_NEURON_BUDGET, 3000);
+  assert.equal(cfg.SANDBOX_NEURON_BUDGET, 3000);
+  assert.equal(guardConfig({ BOUNDED_STAGING_QA: '1', DAILY_NEURON_BUDGET: '1000', SANDBOX_NEURON_BUDGET: '3000' }).SANDBOX_NEURON_BUDGET, 1000);
+  // Production is not affected by the staging ceiling.
+  assert.equal(guardConfig({ DAILY_NEURON_BUDGET: '4000' }).DAILY_NEURON_BUDGET, 4000);
 });

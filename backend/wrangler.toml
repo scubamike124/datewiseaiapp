@@ -188,11 +188,13 @@ namespace_id = "740221"
 [env.staging.vars]
 BOUNDED_STAGING_QA = "1"
 # Test-sized budgets: the staging slice of the account's shared free 10,000-neuron
-# daily allowance (owner split 2026-11-29: at most 1000 here; the account is on
-# Workers Paid, so going over the pool is billed). The full live plan needs about
-# 2,566 neurons, so it now runs over several UTC days (stopped each day by
-# SANDBOX_NEURON_BUDGET at 1,000).
-DAILY_NEURON_BUDGET = "1000"
+# daily allowance. The account is on Workers Paid, so going over the pool is
+# billed. 2026-12-13: Amber's Cloudflare ceiling is 2,000/day and production
+# 4,000, so staging may use 3,000: 2,000 + 4,000 + 3,000 = 9,000 <= 9,500 (500
+# margin under the free 10,000). The Worker also clamps staging to 3,000
+# (STAGING_NEURON_CEILING in cost_guard.js), whatever this says. If Amber's
+# ceiling goes back up (it was 4,000 in the 2026-11-29 split), lower this first.
+DAILY_NEURON_BUDGET = "3000"
 # No v1 traffic on staging: no anonymous slice.
 ANON_NEURON_BUDGET = "0"
 MONTHLY_NEURON_BUDGET = "0"
@@ -220,7 +222,7 @@ APPLE_PRODUCT_ID = "datewise_premium_monthly"
 ALLOW_SANDBOX = "1"
 # Test-sized: the full live plan admits 30 requests per Sandbox subscriber.
 SANDBOX_DAILY_LIMIT = "40"
-SANDBOX_NEURON_BUDGET = "1000"
+SANDBOX_NEURON_BUDGET = "3000"
 EXPIRY_LEEWAY_MINUTES = "60"
 BILLING_GRACE_DAYS = "0"
 ASSN_ENABLED = "0"
