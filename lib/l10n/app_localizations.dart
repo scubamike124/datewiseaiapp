@@ -1831,7 +1831,7 @@ abstract class AppLocalizations {
   /// Premium-voice tip: steps (iOS Settings path).
   ///
   /// In en, this message translates to:
-  /// **'For the most natural sound, download a Premium or Enhanced voice from Apple (no cost): Settings › Accessibility › Spoken Content › Voices › English (Spanish for Sofía and Diego), tap a voice such as Ava and download Premium. DateWise uses it automatically.'**
+  /// **'For the most natural sound, download a Premium or Enhanced voice from Apple (no cost): Settings › Accessibility › Spoken Content › Voices › English (Spanish for Sofía and Diego), tap a voice such as Ava (Premium) or Zoe (Premium) and tap Download (Spanish: Paulina or Mónica). When the download finishes, come back to DateWise: it uses the new voice automatically.'**
   String get voiceQualityBody;
 
   /// Premium-voice tip: close button.
@@ -2223,6 +2223,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Opening line'**
   String get coachClipOpening;
+
+  /// Voice tip: opens the list of installed voices.
+  ///
+  /// In en, this message translates to:
+  /// **'Voice details'**
+  String get voiceDetailsButton;
+
+  /// Voice details: copy the list.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy'**
+  String get voiceDetailsCopy;
+
+  /// Voice details: copied confirmation.
+  ///
+  /// In en, this message translates to:
+  /// **'Copied'**
+  String get voiceDetailsCopied;
 }
 
 class _AppLocalizationsDelegate

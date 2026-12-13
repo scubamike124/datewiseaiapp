@@ -778,7 +778,7 @@
   "@voiceQualityTitle": {
     "description": "Premium-voice tip: title."
   },
-  "voiceQualityBody": "For the most natural sound, download a Premium or Enhanced voice from Apple (no cost): Settings › Accessibility › Spoken Content › Voices › English (Spanish for Sofía and Diego), tap a voice such as Ava and download Premium. DateWise uses it automatically.",
+  "voiceQualityBody": "For the most natural sound, download a Premium or Enhanced voice from Apple (no cost): Settings › Accessibility › Spoken Content › Voices › English (Spanish for Sofía and Diego), tap a voice such as Ava (Premium) or Zoe (Premium) and tap Download (Spanish: Paulina or Mónica). When the download finishes, come back to DateWise: it uses the new voice automatically.",
   "@voiceQualityBody": {
     "description": "Premium-voice tip: steps (iOS Settings path)."
   },
@@ -962,5 +962,11 @@
   "coachClipPause": "Pause clip",
   "coachClipUnavailable": "This clip could not be played on this device.",
   "coachClipReference": "Reference",
-  "coachClipOpening": "Opening line"
+  "coachClipOpening": "Opening line",
+  "voiceDetailsButton": "Voice details",
+  "@voiceDetailsButton": {"description": "Voice tip: opens the list of installed voices."},
+  "voiceDetailsCopy": "Copy",
+  "@voiceDetailsCopy": {"description": "Voice details: copy the list."},
+  "voiceDetailsCopied": "Copied",
+  "@voiceDetailsCopied": {"description": "Voice details: copied confirmation."}
 }

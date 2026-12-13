@@ -95,10 +95,10 @@ class CoachVoiceProfile {
   /// renderer selects the phonemizer.
   final String kokoroVoice;
 
-  static const _enFemale = ['Ava', 'Samantha', 'Allison', 'Susan', 'Zoe', 'Nicky', 'Joelle', 'Noelle'];
+  static const _enFemale = ['Ava', 'Zoe', 'Samantha', 'Allison', 'Susan', 'Nicky', 'Joelle', 'Noelle'];
   // Real voices only: the Eloquence (Reed, Eddy, Flo…) and novelty (Fred) voices are ranked last by quality.
-  static const _enMale = ['Evan', 'Nathan', 'Alex', 'Tom', 'Aaron', 'Daniel', 'Arthur', 'Oliver'];
-  static const _esFemale = ['Paulina', 'Mónica', 'Monica', 'Marisol', 'Angélica', 'Angelica', 'Isabela', 'Soledad'];
+  static const _enMale = ['Evan', 'Nathan', 'Tom', 'Aaron', 'Alex', 'Daniel', 'Arthur', 'Oliver'];
+  static const _esFemale = ['Paulina', 'Mónica', 'Monica', 'Angélica', 'Angelica', 'Marisol', 'Isabela', 'Soledad'];
   static const _esMale = ['Juan', 'Jorge', 'Diego', 'Carlos'];
 
   static const _enLocales = ['en-US', 'en-GB', 'en-AU', 'en'];
@@ -637,6 +637,8 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
   @visibleForTesting
   static Map<String, String>? pickVoice(List<Map<String, String>> voices, Coach coach,
       {CoachLanguage? language, Set<String> avoid = const {}}) {
+    // A Personal Voice is the user's own recording, never a coach voice.
+    voices = [for (final v in voices) if (!isPersonalVoice(v)) v];
     final profile = CoachVoiceProfile.forLanguage(coach, language ?? coach.language);
     final want = coach.gender == CoachGender.female ? 'female' : 'male';
 
@@ -740,6 +742,13 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
     return i < 0 ? 0 : 60 - i;
   }
 
+  /// A Personal Voice (iOS 17+, user-created): never offered as a coach voice.
+  @visibleForTesting
+  static bool isPersonalVoice(Map<String, String> v) {
+    return (v['identifier'] ?? '').toLowerCase().contains('personalvoice') ||
+        (v['isPersonalVoice'] ?? '').toLowerCase() == 'true';
+  }
+
   static const qualityNovelty = 0, qualityEloquence = 1, qualityCompact = 2, qualityDefault = 3;
   static const qualityEnhanced = 4, qualityPremium = 5, qualitySiri = 6;
 
@@ -765,6 +774,37 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
     final v = _voiceFor(coach, coach.language);
     if (v == null) return null;
     return (name: v['name'] ?? '', quality: voiceQuality(v));
+  }
+
+  /// Plain-text list of every installed English and Spanish voice (name, language, quality) and the voice each coach
+  /// uses, for the Settings voice diagnostic (copyable).
+  String voiceReport() {
+    String label(int q) => switch (q) {
+          >= qualitySiri => 'siri',
+          qualityPremium => 'premium',
+          qualityEnhanced => 'enhanced',
+          qualityDefault => 'default',
+          qualityCompact => 'compact',
+          qualityEloquence => 'eloquence',
+          _ => 'novelty',
+        };
+    final b = StringBuffer('Coach voices\n');
+    for (final c in Coaches.all) {
+      for (final lang in {c.language}) {
+        final v = _voiceFor(c, lang);
+        b.writeln('${c.name} (${lang.locale}): ${v == null ? 'system default' : '${v['name']} ${v['locale']} ${label(voiceQuality(v))}'}');
+      }
+    }
+    b.writeln('\nInstalled voices (English and Spanish)');
+    final list = [
+      for (final v in _voices)
+        if ((v['locale'] ?? '').toLowerCase().startsWith('en') || (v['locale'] ?? '').toLowerCase().startsWith('es')) v
+    ]..sort((a, b) => '${a['locale']}${a['name']}'.compareTo('${b['locale']}${b['name']}'));
+    for (final v in list) {
+      b.writeln('${v['name']} | ${v['locale']} | ${label(voiceQuality(v))}${isPersonalVoice(v) ? ' | personal (not used)' : ''}');
+    }
+    if (list.isEmpty) b.writeln('(none reported)');
+    return b.toString();
   }
 
   /// Whether [coach] has a Premium or Enhanced voice here (otherwise the chat suggests downloading one, once).
