@@ -12,6 +12,8 @@ import '../avatar/lip_sync.dart';
 import '../avatar/speech_audio.dart';
 import '../models/coach.dart';
 import 'coach_kokoro_voices.dart';
+import 'neural_voice/neural_speech_audio_backend.dart';
+import 'neural_voice/neural_voice_factory.dart';
 import 'speech_service.dart';
 import 'reply_language.dart';
 import 'speech_text.dart';
@@ -208,6 +210,18 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
   /// up and speaking through flutter_tts instead.
   static Duration audioStartTimeout = const Duration(seconds: 3);
 
+  /// The neural voice's budget per sentence (render + start of playback). A sentence not audible within it is spoken by
+  /// the Apple voice instead, and two such misses in a row turn the neural voice off for the session.
+  static Duration neuralStartTimeout = const Duration(milliseconds: 2500);
+
+  /// The on-device neural voice, when this device has one (iPhone); the Settings card downloads its voice packs.
+  NeuralSpeechAudioBackend? get neural {
+    final audio = _audio;
+    return audio is NeuralSpeechAudioBackend ? audio : null;
+  }
+
+  bool get _neural => _audio is NeuralSpeechAudioBackend;
+
   /// Kokoro renders each chunk before playback. Bound server and startup latency
   /// so a stalled service does not make the conversation wait indefinitely. There is no Apple voice to fall back on
   /// (giving up means the "audio unavailable" notice), so it waits long enough for a cold renderer.
@@ -258,6 +272,10 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
   @override
   void warmUp() {
     final audio = _audio;
+    if (audio is NeuralSpeechAudioBackend) {
+      unawaited(audio.warmUp()); // the model is loaded before the coach's first sentence
+      return;
+    }
     if (audio is! KokoroSpeechAudioBackend || !_audioPathOn) return;
     if (_lastWarmUp.isRunning && _lastWarmUp.elapsed < warmUpInterval) return;
     _lastWarmUp
@@ -294,7 +312,7 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
 
   bool get _audioPathOn =>
       _audio != null &&
-      (useAudioPath || _kokoro) &&
+      (useAudioPath || _kokoro || _neural) &&
       !_audioFailed &&
       (!_kokoro ||
           // Without an Apple fallback, backing off only silences the next replies: build 55319 stayed silent for 30 s
@@ -387,6 +405,7 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
     kokoroFailures.dispose();
     final audio = _audio;
     if (audio is KokoroSpeechAudioBackend) await audio.dispose();
+    if (audio is NeuralSpeechAudioBackend) await audio.dispose();
   }
 
   void _wireTts() {
@@ -557,7 +576,10 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
       // engine next to the hands-free microphone (AmberDuplexListener). The Kokoro and native-audio backends stay in the
       // code (and their tests) but are never created here.
       if (defaultTargetPlatform == TargetPlatform.iOS) debugPrint('DateWise voice path: device voice (native Apple TTS)');
-      final service = DeviceVoiceService._(tts, voices, null);
+      // The on-device neural voice (iPhone, once its voice pack is downloaded) goes behind the same audio-path contract;
+      // null elsewhere, so every sentence is spoken by the Apple voice as before.
+      final neural = await createNeuralBackend(keepSession: () => DeviceSpeechService.audioSessionShared);
+      final service = DeviceVoiceService._(tts, voices, neural);
       return service;
     } catch (_) {
       return NoVoiceService();
@@ -1013,7 +1035,10 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
       await _tts.speak(text);
     }
 
-    if (_audioPathOn) {
+    // The neural voice speaks only when this coach's voice pack is on the device; otherwise the Apple voice does.
+    final neuralNow = _audio;
+    final neuralMissing = neuralNow is NeuralSpeechAudioBackend && !neuralNow.canSpeak(coach, language);
+    if (_audioPathOn && !neuralMissing) {
       _audioGeneration = gen;
       _fallback = viaTts;
       _audioEndWatchdog?.cancel();
@@ -1026,14 +1051,17 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
       // so it gets the longer timeout; the native path sends the Apple voice identifier, Kokoro the Kokoro voice name.
       final audio = _audio!;
       final isKokoro = audio is KokoroSpeechAudioBackend;
+      final isNeural = audio is NeuralSpeechAudioBackend;
       _audioWatchdog?.cancel();
-      _audioWatchdog = Timer(isKokoro ? kokoroStartTimeout : audioStartTimeout, () {
+      _audioWatchdog = Timer(isKokoro ? kokoroStartTimeout : (isNeural ? neuralStartTimeout : audioStartTimeout), () {
         if (_audioGeneration == _generation && _fallback != null) _audioFailure(replay: true, timeout: true);
       });
       try {
         final started = audio.speak(
           text: text,
-          voice: isKokoro ? profile.kokoroVoice : voice?['identifier'],
+          voice: isKokoro
+              ? profile.kokoroVoice
+              : (isNeural ? NeuralSpeechAudioBackend.voiceIdFor(coach, language) : voice?['identifier']),
           language: voice?['locale'] ?? language.locale,
           rate: profile.rate,
           pitch: profile.pitch,
@@ -1071,7 +1099,8 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
     _audioGeneration = -1;
     if (_audio is KokoroSpeechAudioBackend) {
       _backOffKokoro();
-    } else if (timeout) {
+    } else if (timeout || _neural) {
+      // A neural sentence that was late or failed is spoken by the Apple voice; only repeated misses switch it off.
       _startTimeouts++;
       if (_startTimeouts >= (_audioEverStarted ? maxStartTimeouts : maxColdStartTimeouts)) _audioFailed = true;
     } else {
