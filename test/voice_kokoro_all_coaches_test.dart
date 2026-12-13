@@ -51,6 +51,13 @@ void main() {
     EntitlementToken.update('header.payload.signature');
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
       ttsCalls.add(call.method);
+      if (call.method == 'speak') {
+        // The fake synthesizer finishes shortly after speak().
+        Timer(const Duration(milliseconds: 5), () {
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.handlePlatformMessage(
+              'flutter_tts', const StandardMethodCodec().encodeMethodCall(const MethodCall('speak.onComplete')), (_) {});
+        });
+      }
       return 1;
     });
   });
@@ -89,7 +96,7 @@ void main() {
       expect(ttsCalls.where((c) => c == 'speak'), isEmpty, reason: 'never the Apple voice');
     });
 
-    test('${coach.id}: a server failure says "audio unavailable" from bundled clips (no Apple voice); the next reply '
+    test('${coach.id}: a server failure is spoken by the device voice with no banner; the next reply '
         'is rendered again', () async {
       DeviceVoiceService.unavailableNoticeTimeout = const Duration(seconds: 2);
       final bodies = <Map<String, dynamic>>[];
@@ -119,13 +126,12 @@ void main() {
 
       unawaited(s.speak(reply, coach));
       expect(await s.whenDone().timeout(const Duration(seconds: 5)), isTrue, reason: 'the conversation goes on');
-      expect(s.kokoroFailures.value, 1);
-      expect(s.voiceUnavailable.value, isTrue);
-      expect(s.unavailableNoticesSpoken, 1);
-      final notice = BundledVoiceClips.unavailableNotice(voice.voice);
-      expect(notice, isNotEmpty);
-      expect(b.playedSources, List.filled(notice.length, 'bundled'));
-      expect(ttsCalls.where((c) => c == 'speak'), isEmpty, reason: 'no Apple voice in place of Kokoro');
+      expect(s.kokoroFailures.value, 0, reason: 'no banner when the device voice speaks');
+      expect(s.voiceUnavailable.value, isFalse);
+      expect(s.unavailableNoticesSpoken, 0);
+      expect(s.nativeFallbackSpeaks, greaterThanOrEqualTo(1));
+      expect(ttsCalls.where((c) => c == 'speak'), isNotEmpty, reason: 'the device voice speaks in place of Kokoro');
+      ttsCalls.clear();
 
       unawaited(s.speak(reply, coach));
       expect(await s.whenDone().timeout(const Duration(seconds: 5)), isTrue);
@@ -135,7 +141,7 @@ void main() {
       expect(bodies.last['lang'], coach.language == CoachLanguage.es ? 'es' : 'en-us');
       expect(b.playedSources.last, 'rendered');
       expect(s.voiceUnavailable.value, isFalse, reason: 'recovered');
-      expect(ttsCalls.where((c) => c == 'speak'), isEmpty);
+      expect(ttsCalls.where((c) => c == 'speak'), isEmpty, reason: 'Kokoro works again');
     });
   }
 }

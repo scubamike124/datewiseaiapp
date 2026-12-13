@@ -296,6 +296,7 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
       _audio != null &&
       (useAudioPath || _kokoro) &&
       !_audioFailed &&
+      !_kokoroLimited &&
       (!_kokoro ||
           // Without an Apple fallback, backing off only silences the next replies: build 55319 stayed silent for 30 s
           // after one slow render. Kokoro is retried on the next reply; the rest of a failed reply is not spoken.
@@ -370,6 +371,12 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
   }
 
   bool _trialLimitPending = false;
+
+  /// The server said the lifetime/daily allowance is used up: the device voice speaks for the rest of the session.
+  bool _kokoroLimited = false;
+
+  /// How many sentences the device voice spoke because Kokoro could not (tests).
+  int nativeFallbackSpeaks = 0;
 
   /// True when the latest [kokoroFailures] increase was the speech server's allowance answer (trial limit reached).
   bool lastFailureWasTrialLimit = false;
@@ -1005,17 +1012,34 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
     lipSync.begin(text, language, rate: profile.rate);
     Future<void> viaTts() async {
       if (gen != _generation) return;
-      if (_kokoro) {
-        await _kokoroUnavailable(gen, profile, language);
-        return;
+      try {
+        if (_kokoro) {
+          // Kokoro could not speak this sentence (limit, auth, timeout, error): the device's own voice says it instead,
+          // with this coach's voice for the sentence's language, pitch and rate. No banner when that works.
+          if (_trialLimitPending) _kokoroLimited = true; // lifetime cap: stop asking the server this session
+          _trialLimitPending = false;
+          lastFailureWasTrialLimit = false;
+          _backOffKokoro();
+          await _prepareAudioSession();
+          if (gen != _generation) return;
+          await _selectVoice(coach, language, gen);
+          await _tts.setPitch(profile.pitch);
+          await _tts.setSpeechRate(profile.rate);
+          if (gen != _generation) return;
+          nativeFallbackSpeaks++;
+        } else {
+          await _prepareAudioSession();
+          if (gen != _generation) return;
+        }
+        // Canceled neural audio may have already sent its loudness timeline.
+        // Apple speech needs a fresh plan tied to Apple's own word callbacks.
+        lipSync.begin(text, language, rate: profile.rate);
+        _ttsGeneration = gen;
+        await _tts.speak(text);
+      } catch (_) {
+        // The device voice failed too: only now the "audio unavailable" note.
+        if (_kokoro) await _kokoroUnavailable(gen, profile, language);
       }
-      await _prepareAudioSession();
-      if (gen != _generation) return;
-      // Canceled neural audio may have already sent its loudness timeline.
-      // Apple speech needs a fresh plan tied to Apple's own word callbacks.
-      lipSync.begin(text, language, rate: profile.rate);
-      _ttsGeneration = gen;
-      await _tts.speak(text);
     }
 
     if (_audioPathOn) {

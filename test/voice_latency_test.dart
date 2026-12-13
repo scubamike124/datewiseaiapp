@@ -184,14 +184,14 @@ void main() {
       await voice.stop();
     });
 
-    test('Kokoro is retried on the next reply, never replaced by Apple (build 55319 stayed silent for 30 s)', () async {
+    test('Kokoro failing: the device voice speaks that reply, and Kokoro is retried on the next reply', () async {
       final (voice, renderer, player, clock) = kokoro();
       renderer.status = 503;
       await voice.speak('First reply.', Coaches.ava);
       await _until(() => renderer.requests.length == 1);
       await Future<void>.delayed(const Duration(milliseconds: 150));
-      expect(renderer.requests, hasLength(1), reason: 'the "voice unavailable" notice is a bundled clip, not a render');
-      expect(ttsCalls.where((c) => c == 'speak'), isEmpty, reason: 'no Apple voice in place of Kokoro');
+      expect(renderer.requests, hasLength(1), reason: 'the device voice needs no render');
+      expect(ttsCalls.where((c) => c == 'speak'), isNotEmpty, reason: 'the device voice speaks in place of Kokoro');
       renderer.status = 200;
       await voice.speak('Second reply.', Coaches.ava);
       await _until(() => player.plays.isNotEmpty);
