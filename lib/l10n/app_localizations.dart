@@ -78,7 +78,8 @@ abstract class AppLocalizations {
   /// delegates.
   ///
   /// Returns a list of localizations delegates containing this delegate along with
-  /// GlobalMaterialLocalizations.delegates.
+  /// GlobalMaterialLocalizations.delegate, GlobalCupertinoLocalizations.delegate,
+  /// and GlobalWidgetsLocalizations.delegate.
   ///
   /// Additional delegates can be added by appending to this list in
   /// MaterialApp. This list does not have to be used at all if a custom list
@@ -86,7 +87,9 @@ abstract class AppLocalizations {
   static const List<LocalizationsDelegate<dynamic>> localizationsDelegates =
       <LocalizationsDelegate<dynamic>>[
         delegate,
-        ...GlobalMaterialLocalizations.delegates,
+        GlobalMaterialLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
       ];
 
   /// A list of this localizations delegate's supported locales.
@@ -2223,6 +2226,78 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Opening line'**
   String get coachClipOpening;
+
+  /// Settings row that opens the on-device neural voice download card.
+  ///
+  /// In en, this message translates to:
+  /// **'Natural coach voice (on your phone)'**
+  String get neuralVoiceRow;
+
+  /// Neural voice card: title.
+  ///
+  /// In en, this message translates to:
+  /// **'A more natural coach voice'**
+  String get neuralVoiceTitle;
+
+  /// Neural voice card: what it is, the size, and the fallback.
+  ///
+  /// In en, this message translates to:
+  /// **'This voice is made on your phone: it works offline and no voice audio is sent anywhere. Download it once (about 70 MB per coach voice; Wi-Fi recommended). Until a voice is ready, or if it ever fails, the coach uses your phone\'s standard voice, sentence by sentence. Sofía\'s voice also reads Spanish for Ava, and Diego\'s for Ethan.'**
+  String get neuralVoiceBody;
+
+  /// Neural voice card: start downloading one coach's voice.
+  ///
+  /// In en, this message translates to:
+  /// **'Download'**
+  String get neuralVoiceDownload;
+
+  /// Neural voice card: progress.
+  ///
+  /// In en, this message translates to:
+  /// **'Downloading {percent}%'**
+  String neuralVoiceDownloading(int percent);
+
+  /// Neural voice card: unpacking after the download.
+  ///
+  /// In en, this message translates to:
+  /// **'Setting up…'**
+  String get neuralVoiceInstalling;
+
+  /// Neural voice card: cancel a download.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel'**
+  String get neuralVoiceCancel;
+
+  /// Neural voice card: this voice is on the phone and in use.
+  ///
+  /// In en, this message translates to:
+  /// **'Ready'**
+  String get neuralVoiceReady;
+
+  /// Neural voice card: delete a downloaded voice.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove'**
+  String get neuralVoiceRemove;
+
+  /// Neural voice card: a download failed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not download: {reason}. Tap to try again.'**
+  String neuralVoiceFailed(String reason);
+
+  /// Neural voice card: one coach's voice and its size.
+  ///
+  /// In en, this message translates to:
+  /// **'{coach} · {language} · {size} MB'**
+  String neuralVoiceCoachRow(String coach, String language, int size);
+
+  /// Neural voice card: close button.
+  ///
+  /// In en, this message translates to:
+  /// **'Done'**
+  String get neuralVoiceDone;
 
   /// Voice tip: opens the list of installed voices.
   ///

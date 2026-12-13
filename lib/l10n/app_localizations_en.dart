@@ -1319,6 +1319,49 @@ class AppLocalizationsEn extends AppLocalizations {
   String get coachClipOpening => 'Opening line';
 
   @override
+  String get neuralVoiceRow => 'Natural coach voice (on your phone)';
+
+  @override
+  String get neuralVoiceTitle => 'A more natural coach voice';
+
+  @override
+  String get neuralVoiceBody =>
+      'This voice is made on your phone: it works offline and no voice audio is sent anywhere. Download it once (about 70 MB per coach voice; Wi-Fi recommended). Until a voice is ready, or if it ever fails, the coach uses your phone\'s standard voice, sentence by sentence. Sofía\'s voice also reads Spanish for Ava, and Diego\'s for Ethan.';
+
+  @override
+  String get neuralVoiceDownload => 'Download';
+
+  @override
+  String neuralVoiceDownloading(int percent) {
+    return 'Downloading $percent%';
+  }
+
+  @override
+  String get neuralVoiceInstalling => 'Setting up…';
+
+  @override
+  String get neuralVoiceCancel => 'Cancel';
+
+  @override
+  String get neuralVoiceReady => 'Ready';
+
+  @override
+  String get neuralVoiceRemove => 'Remove';
+
+  @override
+  String neuralVoiceFailed(String reason) {
+    return 'Could not download: $reason. Tap to try again.';
+  }
+
+  @override
+  String neuralVoiceCoachRow(String coach, String language, int size) {
+    return '$coach · $language · $size MB';
+  }
+
+  @override
+  String get neuralVoiceDone => 'Done';
+
+  @override
   String get voiceDetailsButton => 'Voice details';
 
   @override

@@ -354,7 +354,6 @@
   "coachClipUnavailable": "Este clip no se pudo reproducir en este dispositivo.",
   "coachClipReference": "Referencia",
   "coachClipOpening": "Frase de inicio",
-<<<<<<< HEAD
   "neuralVoiceRow": "Voz natural del coach (en tu teléfono)",
   "neuralVoiceTitle": "Una voz más natural para tu coach",
   "neuralVoiceBody": "Esta voz se genera en tu teléfono: funciona sin conexión y no se envía ningún audio de voz a ningún lado. Descárgala una vez (unos 70 MB por voz de coach; mejor con Wi-Fi). Mientras una voz no esté lista, o si alguna vez falla, el coach usa la voz estándar de tu teléfono, frase por frase. La voz de Sofía también lee en español para Ava, y la de Diego para Ethan.",
@@ -366,10 +365,8 @@
   "neuralVoiceRemove": "Quitar",
   "neuralVoiceFailed": "No se pudo descargar: {reason}. Toca para reintentar.",
   "neuralVoiceCoachRow": "{coach} · {language} · {size} MB",
-  "neuralVoiceDone": "Listo"
-=======
+  "neuralVoiceDone": "Listo",
   "voiceDetailsButton": "Detalles de voces",
   "voiceDetailsCopy": "Copiar",
   "voiceDetailsCopied": "Copiado"
->>>>>>> origin/main
 }

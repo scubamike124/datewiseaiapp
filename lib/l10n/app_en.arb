@@ -963,7 +963,6 @@
   "coachClipUnavailable": "This clip could not be played on this device.",
   "coachClipReference": "Reference",
   "coachClipOpening": "Opening line",
-<<<<<<< HEAD
   "neuralVoiceRow": "Natural coach voice (on your phone)",
   "@neuralVoiceRow": {"description": "Settings row that opens the on-device neural voice download card."},
   "neuralVoiceTitle": "A more natural coach voice",
@@ -987,13 +986,11 @@
   "neuralVoiceCoachRow": "{coach} · {language} · {size} MB",
   "@neuralVoiceCoachRow": {"description": "Neural voice card: one coach's voice and its size.", "placeholders": {"coach": {"type": "String"}, "language": {"type": "String"}, "size": {"type": "int"}}},
   "neuralVoiceDone": "Done",
-  "@neuralVoiceDone": {"description": "Neural voice card: close button."}
-=======
+  "@neuralVoiceDone": {"description": "Neural voice card: close button."},
   "voiceDetailsButton": "Voice details",
   "@voiceDetailsButton": {"description": "Voice tip: opens the list of installed voices."},
   "voiceDetailsCopy": "Copy",
   "@voiceDetailsCopy": {"description": "Voice details: copy the list."},
   "voiceDetailsCopied": "Copied",
   "@voiceDetailsCopied": {"description": "Voice details: copied confirmation."}
->>>>>>> origin/main
 }
