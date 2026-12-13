@@ -1,13 +1,12 @@
 # Live AI test plan (chat-v7, four coaches, English and Spanish)
 
-**Current staging window:** use the [bounded two-day check](#four-coach-check-within-normal-staging-quota). Keep the staging and Sandbox limits at 1,000 neurons and preserve Amber’s allocation. The older full-suite procedure requires separate approval.
+**Current staging window:** use the [bounded two-day check](#four-coach-check-within-normal-staging-quota). Keep the staging and Sandbox limits at 3,000 neurons (the Worker enforces that ceiling) and preserve Amber’s allocation. The older full-suite procedure requires separate approval.
 
-**Status: PAUSED (owner, 2026-11-29).** The Cloudflare account is on Workers Paid and its free 10,000 Workers AI
-neurons a day are one pool shared by every Worker and by Amber, so the owner split it: production 4,000, staging 1,000,
-Amber 4,000, 1,000 margin. The full plan below needs about 3,300 neurons in one UTC day, more than staging's normal
-1,000. Run it only on a day the owner approves a one-day swap: staging raised to `DAILY_NEURON_BUDGET` 3300 and
-`SANDBOX_NEURON_BUDGET` 3300 for that day, Amber's `AMBER_CF_DAILY_NEURONS` lowered by the same 2,300 (to 1,700), and
-both set back the next day, so the total stays at or under 9,000. The kit refuses live mode without
+**Status: needs the owner's approval for each live run.** The Cloudflare account is on Workers Paid and its free 10,000
+Workers AI neurons a day are one pool shared by every Worker and by Amber: Amber 2,000, production 4,000, staging 3,000
+(total 9,000, 1,000 margin). Staging's 3,000 is a hard ceiling in the Worker (`STAGING_NEURON_CEILING`), whatever its vars
+say. The full plan below needs about 2,400 neurons in one UTC day (about 3,100 with two in-flight reservations), so it fits
+only when the day's other staging use is small. Run it only on a day the owner approves; the kit refuses live mode without
 `--test-day-approved`. The test-day values in the table and sections below are that swap's values.
 
 Also **blocked until the staging Worker is deployed** (section 1, owner steps). The live run targets the
@@ -51,8 +50,8 @@ test-sized:
 | Variable | Production (`[vars]`, unchanged) | Staging (`[env.staging.vars]`) | Why |
 |---|---|---|---|
 | `SANDBOX_DAILY_LIMIT` | 20 | **40** | The full plan has 30 admitted requests per Sandbox subscriber (each counts, also the cancelled ones) |
-| `SANDBOX_NEURON_BUDGET` | 1000 | **3300** | Expected spend plus two in-flight reservations is about 3,142 neurons (section 3), leaving room for a slightly longer run |
-| `DAILY_NEURON_BUDGET` | 10000 | **4000** | The staging Worker's own breaker, well inside the account's free 10,000 a day |
+| `SANDBOX_NEURON_BUDGET` | 1000 | **3000** | Expected spend is about 2,372 neurons; the 3,000 ceiling stops an unexpectedly long run (section 3) |
+| `DAILY_NEURON_BUDGET` | 4000 | **3000** | The staging Worker's own breaker, well inside the account's free 10,000 a day |
 | `ANON_NEURON_BUDGET` | 2000 | 0 | No v1 traffic on staging |
 
 The per-subscriber and per-request caps the plan measures (`PER_MINUTE_LIMIT` 12, `MAX_CONCURRENT` 2, token caps) are
@@ -143,8 +142,8 @@ The kit refuses `https://datewise-photo-coach.…` (production) unless `--allow-
 The kit reads the token only from `DW_TEST_JWS` and refuses `--jws` on the command line. It prints and stores only
 `sha256:<12 hex>…`. Exit code 0 = no failing check, 1 = a failing check or an early stop, 2 = refused to start.
 
-**Expected cost of the full plan: 36 HTTP requests, 30 admitted, about 2,700 neurons** (worst case 6,456, but the staging
-Worker stops it at `SANDBOX_NEURON_BUDGET` 3,300). That is about 27% of the free 10,000-neuron daily allowance, so **$0**:
+**Expected cost of the full plan: 36 HTTP requests, 30 admitted, about 2,372 neurons** (worst case 6,456, but the staging
+Worker stops it at `SANDBOX_NEURON_BUDGET` 3,000). That is about 24% of the free 10,000-neuron daily allowance, so **$0**:
 on Workers Free, AI calls past the allowance fail rather than bill (about $0.02 at the paid rate, $0.011 per 1,000
 neurons, `docs/business/AI_COST_MODEL.md`). The allowance is per account, so staging and production share it on the test
 day: run on a quiet day, or after the account separation (`CLOUDFLARE_ACCOUNT_SEPARATION_PLAN.md`). The staging Worker
@@ -156,9 +155,9 @@ itself (Workers Free, SQLite Durable Object, rate-limit binding) costs nothing, 
 - Output: 300 tokens per full reply (18 replies, about 105 to 112 neurons each), 20 tokens per request the kit cancels
   after the first token or the headers (2 concurrency + 10 burst, about 44 each). Refused requests cost 0.
 - Worst case: every admitted request at the 800-token output cap. The guard reserves that much per request in flight
-  (about 211 neurons, at most 2 at once), so with the staging `SANDBOX_NEURON_BUDGET=3300` an unexpectedly long run is
-  stopped by `SERVICE_BUDGET_EXHAUSTED` before it can pass 3,300 neurons (and `DAILY_NEURON_BUDGET=4000` bounds the
-  staging Worker as a whole).
+  (about 211 neurons, at most 2 at once), so with the staging `SANDBOX_NEURON_BUDGET=3000` an unexpectedly long run is
+  stopped by `SERVICE_BUDGET_EXHAUSTED` before it can pass 3,000 neurons (and `DAILY_NEURON_BUDGET=3000`, the staging
+  ceiling, bounds the staging Worker as a whole).
 - Split runs: `--skip concurrency,burst` is 22 requests, 18 admitted, about 2,052 neurons; the limits part alone is
   15 requests, 12 admitted, about 648 neurons.
 
@@ -229,7 +228,7 @@ one opener per coach. The current plan reserves at most 455 neurons in total
 for Ava, Ethan, Sofía and Diego. This leaves Amber's allocation untouched.
 
 After confirming the deployed DateWise staging Worker enforces the normal
-1,000-neuron daily cap and checking remaining usage, provide an existing
+3,000-neuron daily cap and checking remaining usage, provide an existing
 StoreKit Sandbox entitlement through `DW_TEST_JWS` and run
 `node tool/live/live_chat_test.mjs --mode live --base-url https://datewise-coach-staging.scubamike124.workers.dev --openers-only --confirm-live`.
 The photo Worker reserves up to 58 neurons for one review. Verify sufficient
@@ -239,7 +238,7 @@ For a text-only personalization check, use `--staging-coach ava` in place of
 `--openers-only` (also accepts `ethan`, `sofia`, and `diego`). This runs one
 opener and one follow-up that includes the first response. The dry run bounds
 the follow-up using the staging input cap. The bounded preflight requires
-4,000 input tokens, 300 output tokens, and 1,000 daily neurons for staging and
+4,000 input tokens, 300 output tokens, and 3,000 daily neurons for staging and
 Sandbox. One coach pair reserves at most 285 neurons. After verifying available
 headroom, run three coach pairs within one allowance day (up to 846 neurons)
 and the last pair with one photo review on another day (up to 343 neurons).
@@ -262,7 +261,7 @@ reserved for the run and concurrent workloads cannot consume it. The staging
 counter alone cannot guarantee a zero-cost run on Workers Paid. Record the UTC date
 in `staging_verified_shared_utc_day`. Keep the input at zero
 if that headroom cannot be verified. The run reserves at most 870 staging neurons
-under the existing 1,000-neuron cap and checks the real staging counter before
+under the existing 3,000-neuron cap and checks the real staging counter before
 making any model calls. `GUARD_UNAVAILABLE` identifies an inaccessible counter.
 `SERVICE_BUDGET_EXHAUSTED` identifies a depleted staging budget.
 `INSUFFICIENT_TEST_HEADROOM` means some allowance remains but cannot cover

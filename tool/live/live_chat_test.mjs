@@ -26,14 +26,13 @@ export const STAGING_WORKER = 'datewise-coach-staging';
 export const CHAT_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
 export const GROUPS = ['errors', 'coaches', 'memory', 'safety', 'concurrency', 'burst'];
 // Live-test-day limits the SIMULATED run uses on top of backend/wrangler.toml [vars]. The
-// full plan needs about 3,300 neurons, more than the staging Worker's normal slice of the
-// account's shared free pool (owner split 2026-11-29: DAILY_NEURON_BUDGET 1000, the account
-// is on Workers Paid). So the LIVE test is paused: it runs only on a day the owner approves a
-// one-day swap (staging raised to these limits, Amber's Cloudflare cap lowered by the same
-// amount, the total staying at or under 9,000), confirmed with --test-day-approved.
-export const TEST_DAY_VARS = { SANDBOX_DAILY_LIMIT: '40', SANDBOX_NEURON_BUDGET: '3300' };
+// full plan needs about 2,400 neurons (about 3,100 with two in-flight reservations), which is within
+// the staging Worker's 3,000-neuron ceiling (STAGING_NEURON_CEILING in backend/cost_guard.js; Amber 2,000 +
+// production 4,000 + staging 3,000 = 9,000). The staging Worker enforces that ceiling whatever its vars say.
+// The LIVE test still runs only on a day the owner approves it, confirmed with --test-day-approved.
+export const TEST_DAY_VARS = { SANDBOX_DAILY_LIMIT: '40', SANDBOX_NEURON_BUDGET: '3000' };
 // The staging Worker's normal (non-test-day) daily budget in backend/wrangler.toml.
-export const STAGING_NORMAL_DAILY_NEURONS = 1000;
+export const STAGING_NORMAL_DAILY_NEURONS = 3000;
 export const STAGING_MAX_INPUT_TOKENS = 4000;
 export const STAGING_MAX_OUTPUT_TOKENS = 300;
 // Output tokens assumed per full reply for the estimate (AI_COST_MODEL.md uses 250 to 300).

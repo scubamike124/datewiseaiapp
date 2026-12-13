@@ -89,8 +89,27 @@ export function guardConfig(env = {}) {
   cfg.SALT_SET = Boolean(env.ID_HASH_SALT);
   cfg.ID_HASH_SALT = env.ID_HASH_SALT || 'datewise-cost-guard-v1';
   cfg.ASSN_ENABLED = String(env.ASSN_ENABLED ?? '0') === '1';
+  if (env.BOUNDED_STAGING_QA === '1') {
+    // Hard ceiling for the staging Worker, whatever its vars say: the account's
+    // free Workers AI allowance (10,000 neurons/day) is shared by Amber (2,000),
+    // DateWise production (4,000) and staging, kept within 9,500 in all.
+    cfg.DAILY_NEURON_BUDGET = Math.min(cfg.DAILY_NEURON_BUDGET, STAGING_NEURON_CEILING);
+    cfg.SANDBOX_NEURON_BUDGET = Math.min(cfg.SANDBOX_NEURON_BUDGET, cfg.DAILY_NEURON_BUDGET);
+  }
   return cfg;
 }
+
+/** Staging's daily neuron ceiling: 2,000 (Amber) + 4,000 (production) + 3,000 = 9,000 <= 9,500. */
+export const STAGING_NEURON_CEILING = 3000;
+
+/**
+ * A repeated request for the same turn (same subscriber, same client turn id,
+ * same text) is refused with DUPLICATE_REQUEST while the first is running and
+ * for this long after it finished, so a hands-free double-send or a client
+ * retry is never served or charged twice. A failed or abandoned first attempt
+ * frees the turn at once, so the app's retry then runs (and is charged once).
+ */
+export const DEDUPE_WINDOW_MS = 30_000;
 
 // --- error codes (stable; the app maps them to localized text) -------------
 export const CODES = {
@@ -105,6 +124,7 @@ export const CODES = {
   SUBSCRIPTION_EXPIRED: 403,
   SUBSCRIPTION_REVOKED: 403,
   APP_UPDATE_REQUIRED: 426,
+  DUPLICATE_REQUEST: 409,
 };
 
 export function guardError(code, cors, extra = {}) {
@@ -359,6 +379,10 @@ export class UsageGuard {
     if (s.day !== day) Object.assign(s, { day, dayCount: 0 });
     if (s.month !== month) Object.assign(s, { month, monthCount: 0 });
     s.inflight = Object.fromEntries(Object.entries(s.inflight || {}).filter(([, exp]) => exp > now));
+    // Turn dedupe: salted hashes of client turn ids only (no content), each
+    // kept for at most a lease or DEDUPE_WINDOW_MS.
+    s.dd = Object.fromEntries(Object.entries(s.dd || {}).filter(([, exp]) => exp > now));
+    s.ddl = Object.fromEntries(Object.entries(s.ddl || {}).filter(([lease]) => Object.hasOwn(s.inflight, lease)));
     s.rev = s.rev || {};
     dropStaleAssn(s, now);
     return s;
@@ -378,9 +402,17 @@ export class UsageGuard {
     }
   }
 
-  async reserve({ now, txHash: tx, limits }) {
+  async reserve({ now, txHash: tx, limits, dedupe = null }) {
     const s = await this.load(now);
     if (tx && s.rev[tx]?.revoked) return { ok: false, code: 'SUBSCRIPTION_REVOKED' };
+    if (dedupe && Object.hasOwn(s.dd, dedupe)) {
+      // A turn whose first attempt is still running is freed within moments if that attempt fails or its client has
+      // gone (the app's retry after a dropped connection), so the retry is told to come back soon, not after the whole
+      // lease. A turn already answered stays claimed for DEDUPE_WINDOW_MS (never answered or charged twice).
+      const running = Object.values(s.ddl).includes(dedupe);
+      const wait = (s.dd[dedupe] - now) / 1000;
+      return { ok: false, code: 'DUPLICATE_REQUEST', retryAfter: Math.max(1, running ? Math.min(wait, 3) : wait) };
+    }
     if (s.dayCount >= limits.daily) {
       return { ok: false, code: 'DAILY_LIMIT', resetAt: nextDay(now), retryAfter: (nextDay(now) - now) / 1000 };
     }
@@ -400,6 +432,10 @@ export class UsageGuard {
     s.minuteCount += 1;
     const leaseId = `${now}-${Math.random().toString(36).slice(2, 10)}`;
     s.inflight[leaseId] = now + limits.leaseMs;
+    if (dedupe) {
+      s.dd[dedupe] = now + limits.leaseMs;
+      s.ddl[leaseId] = dedupe;
+    }
     await this.storage.put('u', s);
     const soft = limits.softPercent / 100;
     let notice = null;
@@ -416,9 +452,19 @@ export class UsageGuard {
     };
   }
 
-  /** Ends a lease; `refund` gives the message back after a server-side failure. */
-  async settle({ now, leaseId, refund, day, month }) {
+  /**
+   * Ends a lease; `refund` gives the message back after a server-side failure.
+   * A deduped turn stays claimed for DEDUPE_WINDOW_MS after a reply, and is
+   * freed at once after a failure (`refund`) or an abandoned stream (`forget`).
+   */
+  async settle({ now, leaseId, refund, forget = false, day, month }) {
     const s = await this.load(now);
+    const turn = s.ddl[leaseId];
+    if (turn) {
+      delete s.ddl[leaseId];
+      if (refund || forget) delete s.dd[turn];
+      else s.dd[turn] = now + DEDUPE_WINDOW_MS;
+    }
     delete s.inflight[leaseId];
     if (refund) {
       if (s.day === day && s.dayCount > 0) s.dayCount -= 1;
@@ -645,7 +691,7 @@ export async function stagingGuardStatus(env, needed) {
   }
 }
 
-export async function admit(request, env, cors, { kind, model, inTokens, outTokens, neurons, requireToken = false, stagingProbe = false }) {
+export async function admit(request, env, cors, { kind, model, inTokens, outTokens, expectedOutTokens, neurons, dedupe = null, requireToken = false, stagingProbe = false }) {
   const cfg = guardConfig(env);
   // Staging diagnostics contain only categorical fields and aggregate budget
   // counts. The existing production log schema is maintained.
@@ -736,7 +782,11 @@ export async function admit(request, env, cors, { kind, model, inTokens, outToke
   const anon = !jws && !owner && !stagingProbe;
   const sandbox = stagingProbe || verified?.environment === 'Sandbox';
   const who = cfg.SALT_SET ? key.slice(0, key.indexOf(':') + 13) : undefined;
-  const reserveNeurons = neurons ?? neuronsFor(model, inTokens, outTokens);
+  // Reserved before the model runs, then settled to the measured cost. With
+  // expectedOutTokens the reservation is the typical reply, not the longest
+  // one allowed, so the end of the daily budget stays usable; the overage of a
+  // longer reply is charged at settlement (at most max_tokens - expected).
+  const reserveNeurons = neurons ?? neuronsFor(model, inTokens, Math.min(outTokens, expectedOutTokens ?? outTokens));
 
   const closed = (phase) => {
     usage({ kind, who, outcome: 'GUARD_UNAVAILABLE', phase });
@@ -773,7 +823,7 @@ export async function admit(request, env, cors, { kind, model, inTokens, outToke
 
   let sub;
   try {
-    sub = await callDo(env, key, 'reserve', { now, txHash: tx, limits });
+    sub = await callDo(env, key, 'reserve', { now, txHash: tx, limits, dedupe });
   } catch {
     return await unavailable('subscriber');
   }
@@ -781,8 +831,8 @@ export async function admit(request, env, cors, { kind, model, inTokens, outToke
     usage({ kind, who, outcome: sub.code });
     return { response: guardError(sub.code, cors, { resetAt: sub.resetAt, retryAfter: sub.retryAfter }) };
   }
-  const releaseSub = (refund) =>
-    callDo(env, key, 'settle', { now: Date.now(), leaseId: sub.leaseId, refund, day: dayKey(now), month: monthKey(now) }).catch(() => {});
+  const releaseSub = (refund, forget = false) =>
+    callDo(env, key, 'settle', { now: Date.now(), leaseId: sub.leaseId, refund, forget, day: dayKey(now), month: monthKey(now) }).catch(() => {});
 
   let budget;
   try {
@@ -817,12 +867,12 @@ export async function admit(request, env, cors, { kind, model, inTokens, outToke
   if (sub.notice) headers['X-DateWise-Usage-Notice'] = sub.notice;
 
   let finished = false;
-  const finish = async (actualNeurons, { refund = false } = {}) => {
+  const finish = async (actualNeurons, { refund = false, forget = false } = {}) => {
     if (finished) return;
     finished = true;
     const actual = Math.max(0, Math.ceil(actualNeurons));
     await Promise.all([
-      releaseSub(refund),
+      releaseSub(refund, forget),
       callDo(env, 'global', 'budget-settle', { day: budget.day, reserved: reserveNeurons, actual, anon, sandbox }).catch(() => {}),
     ]);
     usage({
