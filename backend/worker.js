@@ -729,7 +729,13 @@ async function handleChat(request, env, ctx, body, stagingProbe = false) {
     stream = await runChatStream(env, modelMessages, modelMaxOut);
   } catch (e) {
     logStagingProviderFailure(env);
-    ctx?.waitUntil?.(ticket.finish(env.BOUNDED_STAGING_QA === '1' ? ticket.reserveNeurons : 0, { refund: true }));
+    // The model call failed before any reply streamed, so nothing is charged,
+    // on staging as in production. Charging the worst-case reservation here
+    // (as staging did) turned each provider hiccup into about 110-170 lost
+    // neurons, twice over with the app's one automatic retry on 502, so a few
+    // "Coaching is busy" errors used up the 1,000-neuron tester allowance and
+    // the next turns got the daily-limit message instead.
+    ctx?.waitUntil?.(ticket.finish(0, { refund: true }));
     return json({ error: 'Workers AI error', detail: upstreamErrorDetail(e) }, 502);
   }
   const metered = meterStream(stream, (m) => {

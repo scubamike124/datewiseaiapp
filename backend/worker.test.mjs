@@ -182,6 +182,52 @@ test('bounded staging chat fails on a license error without calling AI again', a
   assert.equal(f.calls[0].input.stream, true);
 });
 
+test('bounded staging: a failed provider call gives its whole reservation back to the tester allowance', async () => {
+  let fail = true;
+  const sse = 'data: {"response":"Hi"}\n\ndata: [DONE]\n\n';
+  const f = fakeEnv(() => {
+    if (fail) throw new Error('AiError: 3040: Capacity temporarily exceeded');
+    return new Response(sse).body;
+  });
+  const body = { coachId: 'ava', messages: [{ role: 'user', content: 'Hello' }] };
+  // Room for exactly one worst-case reservation: if the failed call kept its
+  // reservation, the retry would be refused with SERVICE_BUDGET_EXHAUSTED.
+  const probe = fakeEnv(() => new Response(sse).body);
+  probe.env.BOUNDED_STAGING_QA = '1';
+  const logs = [];
+  const log = console.log;
+  console.log = (line) => logs.push(String(line));
+  try {
+    const settled = [];
+    const ok = await worker.fetch(post(body), probe.env, { waitUntil: (t) => settled.push(t) });
+    await ok.text();
+    await Promise.all(settled);
+  } finally {
+    console.log = log;
+  }
+  const reserve = logs.map((l) => { try { return JSON.parse(l); } catch { return null; } })
+    .find((e) => e?.event === 'usage' && e.reserve)?.reserve;
+  assert.ok(Number.isSafeInteger(reserve) && reserve > 0, 'reservation logged');
+  Object.assign(f.env, {
+    BOUNDED_STAGING_QA: '1',
+    DAILY_NEURON_BUDGET: String(reserve + Math.floor(reserve / 2)),
+    SANDBOX_NEURON_BUDGET: String(reserve + Math.floor(reserve / 2)),
+  });
+  for (let i = 0; i < 3; i++) {
+    const settled = [];
+    const failed = await worker.fetch(post(body), f.env, { waitUntil: (t) => settled.push(t) });
+    await Promise.all(settled);
+    assert.equal(failed.status, 502);
+  }
+  fail = false;
+  const settled = [];
+  const res = await worker.fetch(post(body), f.env, { waitUntil: (t) => settled.push(t) });
+  assert.equal(res.status, 200, 'the allowance survived three provider failures');
+  assert.match(await res.text(), /Hi/);
+  await Promise.all(settled);
+  assert.equal(f.calls.length, 4);
+});
+
 test('single photo: when JSON mode fails, the plain-text fallback on the same text model still parses', async () => {
   const f = fakeEnv((model, input) => {
     if (model === VISION_MODEL) return { response: 'A warm, friendly photo with soft light.' };
