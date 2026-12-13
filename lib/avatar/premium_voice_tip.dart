@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../l10n/l10n.dart';
@@ -36,7 +37,15 @@ Future<void> showPremiumVoiceTip(BuildContext context) {
                     key: const ValueKey('voice-quality-in-use'),
                     style: const TextStyle(fontSize: 13, height: 1.4, color: AppColors.textMuted)),
               ],
-              const SizedBox(height: 18),
+              if (_voiceReport(ctx) case final report?) ...[
+                const SizedBox(height: 6),
+                TextButton(
+                  key: const ValueKey('voice-details-button'),
+                  onPressed: () => _showVoiceDetails(ctx, report),
+                  child: Text(l.voiceDetailsButton),
+                ),
+              ],
+              const SizedBox(height: 12),
               DwButton(label: l.voiceQualityDone, expand: true, onPressed: () => Navigator.pop(ctx)),
             ],
           ),
@@ -62,4 +71,35 @@ String? _voiceInUse(BuildContext context) {
     _ => l.voiceQualityLabelBasic,
   };
   return l.voiceQualityInUse(coach.name, '${inUse.name} ($label)');
+}
+
+String? _voiceReport(BuildContext context) {
+  final voice = Provider.of<VoiceService?>(context, listen: false);
+  return voice is DeviceVoiceService ? voice.voiceReport() : null;
+}
+
+/// Every installed English and Spanish voice with its quality, and the voice each coach uses; can be copied.
+Future<void> _showVoiceDetails(BuildContext context, String report) {
+  return showDialog<void>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text(ctx.l10n.voiceDetailsButton),
+      content: SingleChildScrollView(
+        child: SelectableText(report, key: const ValueKey('voice-details-text'), style: const TextStyle(fontSize: 12.5, height: 1.4)),
+      ),
+      actions: [
+        TextButton(
+          key: const ValueKey('voice-details-copy'),
+          onPressed: () async {
+            await Clipboard.setData(ClipboardData(text: report));
+            if (ctx.mounted) {
+              ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(content: Text(ctx.l10n.voiceDetailsCopied)));
+            }
+          },
+          child: Text(ctx.l10n.voiceDetailsCopy),
+        ),
+        TextButton(onPressed: () => Navigator.pop(ctx), child: Text(ctx.l10n.voiceQualityDone)),
+      ],
+    ),
+  );
 }

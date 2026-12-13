@@ -1122,7 +1122,7 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get voiceQualityBody =>
-      'Para un sonido más natural, descarga una voz Premium o Mejorada de Apple (sin costo): Configuración › Accesibilidad › Contenido leído › Voces › Español (Inglés para Ava y Ethan), toca una voz como Paulina y descarga la versión Premium o Mejorada. DateWise la usa automáticamente.';
+      'Para un sonido más natural, descarga una voz Premium o Mejorada de Apple (sin costo): Configuración › Accesibilidad › Contenido leído › Voces › Español (Inglés para Ava y Ethan), toca una voz como Paulina o Mónica (Premium o Mejorada) y toca Descargar (Inglés: Ava o Zoe). Al terminar la descarga, vuelve a DateWise: usa la nueva voz automáticamente.';
 
   @override
   String get voiceQualityDone => 'Entendido';
@@ -1339,4 +1339,13 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get coachClipOpening => 'Frase de inicio';
+
+  @override
+  String get voiceDetailsButton => 'Detalles de voces';
+
+  @override
+  String get voiceDetailsCopy => 'Copiar';
+
+  @override
+  String get voiceDetailsCopied => 'Copiado';
 }
