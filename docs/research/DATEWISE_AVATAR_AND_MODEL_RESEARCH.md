@@ -262,6 +262,7 @@ Price per minute assumes about 900 characters per minute of speech (150 words/mi
    - **Data protection:** strongest of all options. No training, zero retention [F, C5].
    - **Keep as fallbacks:** `glm-4.7-flash` and `mistral-small-3.1-24b`.
    - **Use Groq's free tier only for developer testing.** Its 1K RPD / 200K TPD cap is too small for users [S].
+   - **Do not use Groq for DateWise (2026-12-13).** Groq's free limits are per organisation, so DateWise on Amber's Groq key would use up Amber's capacity. DateWise stays on Workers AI.
 2. **Paid upgrade candidate #1: Claude Haiku 5.5.** $0.10 / $0.50 per MTok, ≈ $18 / $180 a month at 1k / 10k MAU before caching [F]. It has a contractual no-training term [F] and 30-day API retention [S]. Its AUP explicitly covers consumer-chatbot disclosure (aligns with the coaching UX). Use Sonnet 5.5 ($360 / $3,600) only for premium "deep-dive" sessions.
 3. **Paid upgrade candidate #2: OpenAI GPT-6 Luna.** Same price as Haiku 5.5 [F]. No training by default, 30-day abuse logs [F]. A natural fit if you adopt OpenAI GPT-Live for voice.
 4. **Do not use** the Gemini free tier for real user conversations: unpaid content may be used for product improvement or human review [S]. The Mistral Experiment plan is the same unless you opt out [S]. Paid Gemini Flash-Lite ($49.50 / $495) is a reasonable third candidate if Spanish eval scores favour it.
