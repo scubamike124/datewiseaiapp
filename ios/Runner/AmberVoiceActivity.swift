@@ -69,13 +69,13 @@ struct AmberVoiceActivityDetector: Sendable {
         wasCompanionSpeaking = false
     }
 
-    /// Ends a voice run the energy rule never ended (steady noise above the threshold) and learns that level as
-    /// the room's noise, so the next real speech is measured against it.
-    mutating func forceEnd(noiseDB: Float) {
+    /// Ends a voice run the energy rule never ended. With `noiseDB` the level is learned as the room's noise (steady
+    /// noise); without it the pre-speech floor is kept and only the voice state is reset.
+    mutating func forceEnd(noiseDB: Float?) {
         isVoiceActive = false
         voiceSeconds = 0
         silenceSeconds = 0
-        noiseFloorDB = min(-30, max(-80, noiseDB.isFinite ? noiseDB : config.initialNoiseFloorDB))
+        if let noiseDB, noiseDB.isFinite { noiseFloorDB = min(-30, max(-80, noiseDB)) }
     }
 
     mutating func updateConfig(_ newConfig: AmberVoiceActivityConfig) {

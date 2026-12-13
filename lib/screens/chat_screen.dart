@@ -790,7 +790,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     }));
     // The temporary diagnostic log opens by itself after a failed hands-free start (not after a denied permission).
     final Object speech = _speech;
-    if (why != SpeechStart.denied && speech is DuplexSpeech && speech.duplexActive) {
+    if (kVoiceDiagnosticsEnabled && why != SpeechStart.denied && speech is DuplexSpeech && speech.duplexActive) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) unawaited(showVoiceDiagnostics(context));
       });
@@ -971,7 +971,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                   _openMicLanguage();
                 },
               ),
-            if (_speech is DuplexSpeech && (_speech as DuplexSpeech).duplexActive)
+            if (kVoiceDiagnosticsEnabled && _speech is DuplexSpeech && (_speech as DuplexSpeech).duplexActive)
               _SheetTile(
                 key: const ValueKey('menu-voice-diagnostics'),
                 icon: Icons.bug_report_outlined,

@@ -33,6 +33,8 @@ final class AmberDuplexTapState: @unchecked Sendable {
     private var lastBufferUptime: TimeInterval = 0
     private var bufferCount = 0
     private var lastDecibels: Float = -120
+    private var windowMin: Float = 0
+    private var windowMax: Float = -120
     private let onEvent: @Sendable (AmberVoiceActivityEvent) -> Void
 
     /// What the diagnostic log shows: buffers seen, the last level, the noise floor, whether voice is active.
@@ -42,20 +44,32 @@ final class AmberDuplexTapState: @unchecked Sendable {
         var decibels: Float
         var noiseFloorDB: Float
         var voiceActive: Bool
+        /// Highest minus lowest level (dB) since the transcript last changed: near 0 for steady noise, large for speech.
+        var levelSpreadDB: Float
+    }
+
+    /// Starts a new level window (the transcript just changed).
+    func resetLevelWindow() {
+        lock.lock()
+        windowMin = lastDecibels
+        windowMax = lastDecibels
+        lock.unlock()
     }
 
     func snapshot() -> Snapshot {
         lock.lock()
         defer { lock.unlock() }
         return Snapshot(buffers: bufferCount, lastBufferUptime: lastBufferUptime, decibels: lastDecibels,
-                        noiseFloorDB: detector.noiseFloorDB, voiceActive: detector.isVoiceActive)
+                        noiseFloorDB: detector.noiseFloorDB, voiceActive: detector.isVoiceActive,
+                        levelSpreadDB: max(0, windowMax - windowMin))
     }
 
-    /// The detector still reports voice but the transcript says the person stopped (or it never was speech):
-    /// forget the voice state and learn the current level as the room's noise.
-    func forceVoiceEnd() {
+    /// The detector still reports voice but the transcript says the person stopped, or it never was speech: forget the
+    /// voice state. The noise floor is kept (it is the pre-speech floor) unless `learnNoise`: voice with no words at
+    /// all is steady noise, and its level then becomes the room's floor.
+    func forceVoiceEnd(learnNoise: Bool) {
         lock.lock()
-        detector.forceEnd(noiseDB: lastDecibels - 3)
+        detector.forceEnd(noiseDB: learnNoise ? lastDecibels - 3 : nil)
         lock.unlock()
     }
 
@@ -92,6 +106,8 @@ final class AmberDuplexTapState: @unchecked Sendable {
         lastBufferUptime = ProcessInfo.processInfo.systemUptime
         bufferCount += 1
         lastDecibels = decibels
+        windowMin = min(windowMin, decibels)
+        windowMax = max(windowMax, decibels)
         var event: AmberVoiceActivityEvent?
         if frames > 0, rate > 0 {
             event = detector.process(
@@ -117,6 +133,61 @@ final class AmberDuplexTapState: @unchecked Sendable {
         for index in 0..<frames { target[0][index] = channels[0][index] }
         return mono
     }
+}
+
+/// When to end an utterance that the energy detector never ended. Pure, unit tested.
+enum AmberEndOfTurn {
+    /// The transcript has not changed this long (seconds) while the person is quiet or the audio is flat.
+    static let stagnantSeconds: Double = 3
+    /// Voice with no recognised words for this long (seconds) is steady noise.
+    static let stuckVoiceSeconds: Double = 8
+    /// A level this far above the pre-speech floor (dB) is clearly speech-like.
+    static let speechLikeMarginDB: Float = 6
+    /// Levels moving less than this (dB) across the window count as flat (steady noise, not speech).
+    static let flatSpreadDB: Float = 6
+
+    enum Decision: Equatable { case none, endTurn, endNoise }
+
+    static func decide(
+        voiceActive: Bool, finishing: Bool, companionSpeaking: Bool, hasText: Bool,
+        secondsSinceTranscriptChange: Double, secondsVoiceActive: Double,
+        levelDB: Float, noiseFloorDB: Float, levelSpreadDB: Float
+    ) -> Decision {
+        guard voiceActive, !finishing else { return .none }
+        if !hasText { return secondsVoiceActive > stuckVoiceSeconds ? .endNoise : .none }
+        // While the coach speaks, text is her own echo: never delivered as the person's turn this way.
+        if companionSpeaking { return .none }
+        guard secondsSinceTranscriptChange > stagnantSeconds else { return .none }
+        let speechLike = levelDB > noiseFloorDB + speechLikeMarginDB
+        let flat = levelSpreadDB < flatSpreadDB
+        return (!speechLike || flat) ? .endTurn : .none
+    }
+}
+
+/// How many times a dead capture is restarted. Pure, unit tested.
+struct AmberRecoveryPolicy: Equatable {
+    static let maxRecoveries = 6
+    /// Two requests within this many seconds (the configuration-change notification and the watchdog) are one restart.
+    static let coalesceSeconds: Double = 1
+
+    enum Decision: Equatable { case restart, coalesced, giveUp }
+
+    private(set) var count = 0
+    private(set) var lastRestartUptime: Double = -1000
+
+    mutating func request(now: Double) -> Decision {
+        if now - lastRestartUptime < Self.coalesceSeconds { return .coalesced }
+        lastRestartUptime = now
+        count += 1
+        return count > Self.maxRecoveries ? .giveUp : .restart
+    }
+
+    /// Audio is flowing again: a buffer arrived after the last restart.
+    mutating func audioArrived(lastBufferUptime: Double) {
+        if count > 0, lastBufferUptime > lastRestartUptime { count = 0 }
+    }
+
+    mutating func reset() { count = 0 }
 }
 
 /// Decides whether capture is still alive. Pure, so it is unit tested without a microphone.
@@ -172,7 +243,7 @@ final class AmberDuplexListener {
     /// Extra text for the periodic status line (the coordinator's phase).
     var diagContext: (() -> String)?
 
-    private let engine = AVAudioEngine()
+    private var engine = AVAudioEngine()
     private var tapState: AmberDuplexTapState?
     private var recognizer: SFSpeechRecognizer?
     private var request: SFSpeechAudioBufferRecognitionRequest?
@@ -190,8 +261,7 @@ final class AmberDuplexListener {
     private var hasTap = false
     private var hasAudioSession = false
     private var observers: [NSObjectProtocol] = []
-    private var recoveries = 0
-    private var lastRecoveryUptime: TimeInterval = 0
+    private var recovery = AmberRecoveryPolicy()
     private var captureStartedUptime: TimeInterval = 0
     private var lastPartialUptime: TimeInterval = 0
     private var voiceStartedUptime: TimeInterval = 0
@@ -202,12 +272,6 @@ final class AmberDuplexListener {
 
     private static let longestSegment: TimeInterval = 50
     private static let rapidFailureLimit = 5
-    /// Restarts of a dead capture without audio flowing in between before the conversation is ended and reported.
-    private static let maxRecoveries = 6
-    /// The detector says voice but the transcript has not changed this long (seconds): the person stopped.
-    private static let stagnantTranscript: TimeInterval = 2
-    /// The detector says voice for this long (seconds) and nothing was recognised: it is steady noise.
-    private static let stuckVoice: TimeInterval = 8
 
     private func diag(_ line: String) { onDiag?(line) }
 
@@ -255,7 +319,7 @@ final class AmberDuplexListener {
         do {
             try beginCapture(recognizer: recognizer, id: id)
         } catch {
-            diag("start failed: \(error) (\((error as NSError).domain) \((error as NSError).code))")
+            diag("start failed: \(error.localizedDescription) (\((error as NSError).domain) \((error as NSError).code))")
             teardown()
             failure = .interrupted
         }
@@ -319,7 +383,7 @@ final class AmberDuplexListener {
             try input.setVoiceProcessingEnabled(true)
             processed = input.isVoiceProcessingEnabled
         } catch {
-            diag("voice processing could not be enabled: \(error)")
+            diag("voice processing could not be enabled: \((error as NSError).code)")
             processed = false
         }
         if processed, #available(iOS 17.0, *) {
@@ -342,7 +406,7 @@ final class AmberDuplexListener {
         try startEngine(state: state)
         isListening = true
         isPreparing = false
-        recoveries = 0
+        recovery.reset()
         observeEngine()
         startWatchdog(id: id)
         diag(Self.sessionSummary())
@@ -364,7 +428,7 @@ final class AmberDuplexListener {
         observers.append(center.addObserver(
             forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: .main
         ) { [weak self] _ in
-            Task { @MainActor [weak self] in self?.recoverCapture(reason: "media services reset") }
+            Task { @MainActor [weak self] in self?.recoverCapture(reason: "media services reset", rebuild: true) }
         })
     }
 
@@ -375,20 +439,31 @@ final class AmberDuplexListener {
 
     /// Restarts capture in place: session, voice processing, tap and engine; the recognizer, the detector and the
     /// conversation are untouched.
-    private func recoverCapture(reason: String) {
+    private func recoverCapture(reason: String, rebuild: Bool = false) {
         guard activeID != nil, isListening, let state = tapState else { return }
-        recoveries += 1
-        lastRecoveryUptime = ProcessInfo.processInfo.systemUptime
-        diag("capture recovery #\(recoveries): \(reason); engineRunning=\(engine.isRunning)")
-        guard recoveries <= Self.maxRecoveries else {
+        switch recovery.request(now: ProcessInfo.processInfo.systemUptime) {
+        case .coalesced:
+            diag("capture recovery skipped (one restart already in progress): \(reason)")
+            return
+        case .giveUp:
             diag("capture could not be recovered: ending")
             teardown()
             failure = .interrupted
             onFailure?()
             return
+        case .restart:
+            break
         }
+        diag("capture recovery #\(recovery.count): \(reason); engineRunning=\(engine.isRunning)")
         do {
             if engine.isRunning { engine.stop() }
+            if rebuild {
+                // After a media services reset the old engine and its nodes are invalid: build new ones.
+                if hasTap { engine.inputNode.removeTap(onBus: 0) }
+                hasTap = false
+                engine = AVAudioEngine()
+                observeEngine()
+            }
             try configureSession()
             let input = engine.inputNode
             if echoCancellationActive, !input.isVoiceProcessingEnabled {
@@ -397,7 +472,7 @@ final class AmberDuplexListener {
             try startEngine(state: state)
             diag(Self.sessionSummary())
         } catch {
-            diag("capture recovery failed: \(error); the watchdog tries again")
+            diag("capture recovery failed: \(error.localizedDescription); the watchdog tries again")
         }
     }
 
@@ -429,18 +504,21 @@ final class AmberDuplexListener {
         if action == .restart {
             recoverCapture(reason: "watchdog: engineRunning=\(engine.isRunning) "
                 + "category=\(AVAudioSession.sharedInstance().category.rawValue) silentFor=\(String(format: "%.1f", now - lastAudio))s")
-        } else if recoveries > 0, now - lastRecoveryUptime > 5 {
-            recoveries = 0
         }
+        recovery.audioArrived(lastBufferUptime: snapshot?.lastBufferUptime ?? 0)
 
         // An utterance the energy detector never ended.
-        if voiceActive, !finishing {
-            let stagnant = !latestText.isEmpty && now - lastPartialUptime > Self.stagnantTranscript
-            let noise = latestText.isEmpty && now - voiceStartedUptime > Self.stuckVoice
-            if stagnant || noise {
-                diag("end of turn by transcript (\(stagnant ? "transcript unchanged" : "no words, steady noise")); "
-                    + "level=\(Int(snapshot?.decibels ?? -120)) dB")
-                tapState?.forceVoiceEnd()
+        if let snapshot {
+            let decision = AmberEndOfTurn.decide(
+                voiceActive: voiceActive, finishing: finishing, companionSpeaking: companionSpeaking,
+                hasText: !latestText.isEmpty, secondsSinceTranscriptChange: now - lastPartialUptime,
+                secondsVoiceActive: now - voiceStartedUptime, levelDB: snapshot.decibels,
+                noiseFloorDB: snapshot.noiseFloorDB, levelSpreadDB: snapshot.levelSpreadDB
+            )
+            if decision != .none {
+                diag("end of turn by rule: \(decision) level=\(Int(snapshot.decibels)) dB floor=\(Int(snapshot.noiseFloorDB)) dB "
+                    + "spread=\(Int(snapshot.levelSpreadDB)) dB")
+                tapState?.forceVoiceEnd(learnNoise: decision == .endNoise)
                 handleVoice(.voiceEnded)
             }
         }
@@ -506,6 +584,7 @@ final class AmberDuplexListener {
             let now = ProcessInfo.processInfo.systemUptime
             voiceStartedUptime = now
             lastPartialUptime = now
+            tapState?.resetLevelWindow()
             diag("speech start (companionSpeaking=\(companionSpeaking))")
             onVoiceEvent?(event)
         case .voiceEnded:
@@ -536,6 +615,7 @@ final class AmberDuplexListener {
         if let text, text != latestText {
             latestText = text
             lastPartialUptime = ProcessInfo.processInfo.systemUptime
+            tapState?.resetLevelWindow()
             partialTranscript = text
             // Only the person's words are shown: not what leaks in while the companion talks and nobody has
             // started speaking.

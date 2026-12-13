@@ -5,6 +5,10 @@ import 'package:flutter/services.dart';
 /// TEMPORARY on-device log of the hands-free voice conversation, for finding why it stops on a real iPhone. It is
 /// shown by a long press on the microphone button (and after a failed start), and can be copied. Nothing is sent
 /// anywhere: it lives in memory, holds no audio and no transcript text (only lengths), and is gone when the app closes.
+/// TEMPORARY. The single switch for the whole voice diagnostic feature (the log, the chat-menu entry and the
+/// automatic sheet after a failed start). Set to false, or delete this file and its uses, before any public build.
+const bool kVoiceDiagnosticsEnabled = true;
+
 class VoiceDiagnostics {
   VoiceDiagnostics._();
 
@@ -19,6 +23,7 @@ class VoiceDiagnostics {
   static DateTime Function() clock = DateTime.now;
 
   static void log(String line) {
+    if (!kVoiceDiagnosticsEnabled) return;
     final t = clock();
     String two(int v) => v.toString().padLeft(2, '0');
     final stamp = '${two(t.hour)}:${two(t.minute)}:${two(t.second)}.${t.millisecond.toString().padLeft(3, '0')}';
