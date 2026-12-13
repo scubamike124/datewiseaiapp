@@ -199,11 +199,10 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
   static const String kokoroTrialOrigin = 'https://datewise-kokoro-trial-staging.up.railway.app';
 
   /// Base URL of the server-rendered Kokoro speech service (lib/avatar/kokoro_audio_backend.dart). NOT USED by the app any
-  /// more: [create] speaks every coach with the native Apple voice (flutter_tts). Kept only for the Kokoro backend and its tests. A build can point it
-  /// elsewhere with --dart-define=DW_KOKORO_SPEECH_URL=https://..., or pass an empty value to use the device voice.
-  /// Unsigned and local builds (no define) carry the Sandbox-only trial origin; the signed production build never does
-  /// (.github/workflows/ios-build.yml fails without a non-trial DW_KOKORO_SPEECH_URL).
-  static const String kokoroSpeechUrl = String.fromEnvironment('DW_KOKORO_SPEECH_URL', defaultValue: kokoroTrialOrigin);
+  /// more: [create] speaks every coach with the native Apple voice (flutter_tts). Empty by default (no server is
+  /// contacted); kept only for the Kokoro backend and its tests, and a build could still pass
+  /// --dart-define=DW_KOKORO_SPEECH_URL=https://....
+  static const String kokoroSpeechUrl = String.fromEnvironment('DW_KOKORO_SPEECH_URL');
 
   /// How long to wait for the native path to start playing before giving
   /// up and speaking through flutter_tts instead.

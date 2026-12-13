@@ -115,6 +115,8 @@ jobs:
             -only-testing:RunnerTests/AmberTurnTakingTests \
             -only-testing:RunnerTests/AmberVoiceActivityTests \
             -only-testing:RunnerTests/AmberSpeechQueueTests \
+            -only-testing:RunnerTests/AmberHandsFreeConversationTests \
+            -only-testing:RunnerTests/AmberDuplexListenerTests \
             -parallel-testing-enabled NO \
             -resultBundlePath build/storekit-e2e.xcresult \
             CODE_SIGNING_ALLOWED=NO \

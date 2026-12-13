@@ -117,6 +117,9 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   int? _duplexTurn;
   bool _duplexStarted = false;
 
+  /// The last native turn number that was sent: the same turn delivered twice is sent once.
+  int _lastDuplexTurn = -1;
+
   /// The user began to speak ([interrupted]: over the coach). Barge-in stops the coach and the reply at once.
   void _onDuplexTurnStart(bool interrupted) {
     if (!mounted || !_listening || _duplex == null) return;
@@ -130,7 +133,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   Future<void> _onDuplexFinal(String text, int turn, bool interrupted) async {
     if (!mounted || !_listening || _duplex == null) return;
     final words = text.trim();
-    if (words.isEmpty) return;
+    if (words.isEmpty || turn == _lastDuplexTurn) return;
+    _lastDuplexTurn = turn;
     VoiceTiming.mark('end_of_turn');
     // The interrupted reply is stopped first, so its end is not taken for the end of this turn's reply.
     if (_state.isResponding) await _state.cancelReply();

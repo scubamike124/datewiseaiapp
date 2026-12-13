@@ -1,5 +1,6 @@
-// Ported unchanged (apart from the module import) from AI LIVE: scubamike124/amber-chat-ios @ b336472c34eeb1e2d9d8402cee561a3747180a27,
+// The first three classes are ported unchanged (apart from the module import) from AI LIVE: scubamike124/amber-chat-ios @ b336472c34eeb1e2d9d8402cee561a3747180a27,
 // Tests/AmberTurnTakingTests.swift, AmberVoiceActivityTests.swift, AmberSpeechQueueTests.swift. Pure logic, no audio.
+import AVFoundation
 import XCTest
 @testable import Runner
 
@@ -432,3 +433,262 @@ final class AmberSpeechQueueTests: XCTestCase {
     }
 }
 
+
+// MARK: - Hands-free coordinator and duplex listener
+
+// Adapted from AI LIVE: scubamike124/amber-chat-ios @ b336472c34eeb1e2d9d8402cee561a3747180a27,
+// Tests/AmberHandsFreeConversationTests.swift. The same cases that apply to the coordinator DateWise kept
+// (begin, listener failure, turn submission, barge-in, noise-only interruption, end). Left out, because the
+// code they covered is not in DateWise: the speaker/sentence-chunking cases, mute and interrupt(). The fake
+// listener implements AmberHandsFreeListening; the reply events come in as replyStarted/Finished/Failed calls.
+
+@MainActor
+private final class FakeListener: AmberHandsFreeListening {
+    var onVoiceEvent: ((AmberVoiceActivityEvent) -> Void)?
+    var onUtterance: ((String) -> Void)?
+    var onPartial: ((String) -> Void)?
+    var onEchoCancellationChange: ((Bool) -> Void)?
+    var onFailure: (() -> Void)?
+    var currentText = ""
+    var hasFailed = false
+    var failOnStart = false
+    private(set) var startCount = 0
+    private(set) var stopCount = 0
+    private(set) var companionSpeaking = false
+    private(set) var locales: [String] = []
+
+    func start(localeIdentifier: String) async {
+        startCount += 1
+        locales.append(localeIdentifier)
+        hasFailed = failOnStart
+    }
+
+    func stop() { stopCount += 1 }
+    func setCompanionSpeaking(_ speaking: Bool) { companionSpeaking = speaking }
+}
+
+@MainActor
+final class AmberHandsFreeConversationTests: XCTestCase {
+    private let listener = FakeListener()
+    private var turnStarts: [Bool] = []
+    private var finals: [(text: String, turn: Int, interrupted: Bool)] = []
+    private var partials: [String] = []
+    private var failures = 0
+
+    private func makeConversation() -> AmberHandsFreeConversation {
+        let conversation = AmberHandsFreeConversation(listener: listener)
+        conversation.onTurnStart = { [self] interrupted in turnStarts.append(interrupted) }
+        conversation.onFinal = { [self] text, turn, interrupted in finals.append((text, turn, interrupted)) }
+        conversation.onPartial = { [self] text in partials.append(text) }
+        conversation.onFailure = { [self] in failures += 1 }
+        return conversation
+    }
+
+    private func startedConversation() async -> AmberHandsFreeConversation {
+        let conversation = makeConversation()
+        let started = await conversation.begin(localeIdentifier: "en-US")
+        XCTAssertTrue(started)
+        return conversation
+    }
+
+    private func say(_ text: String) {
+        listener.onVoiceEvent?(.voiceStarted(duringCompanionSpeech: false))
+        listener.onUtterance?(text)
+    }
+
+    func testBeginStartsContinuousListeningWithNoButton() async {
+        let conversation = await startedConversation()
+        XCTAssertEqual(listener.startCount, 1)
+        XCTAssertEqual(listener.locales, ["en-US"])
+        XCTAssertTrue(conversation.isActive)
+        XCTAssertFalse(listener.companionSpeaking)
+    }
+
+    func testBeginWhileActiveIsRefused() async {
+        let conversation = await startedConversation()
+        let again = await conversation.begin(localeIdentifier: "en-US")
+        XCTAssertFalse(again)
+        XCTAssertEqual(listener.startCount, 1, "one microphone engine only")
+    }
+
+    func testAListenerThatCannotStartEndsTheConversationAndReportsFalse() async {
+        listener.failOnStart = true
+        let conversation = makeConversation()
+        let started = await conversation.begin(localeIdentifier: "es-MX")
+        XCTAssertFalse(started)
+        XCTAssertFalse(conversation.isActive)
+        XCTAssertGreaterThanOrEqual(listener.stopCount, 1, "capture is stopped, not left half open")
+    }
+
+    func testAFinishedUtteranceBecomesTheNextTurnAndTheCompanionIsMarkedSpeaking() async {
+        let conversation = await startedConversation()
+        say("Tell me a story")
+        XCTAssertEqual(turnStarts, [false], "plain voice start, not a barge-in")
+        XCTAssertEqual(finals.map(\.text), ["Tell me a story"])
+        XCTAssertEqual(finals.map(\.turn), [1])
+        XCTAssertEqual(finals.map(\.interrupted), [false])
+        XCTAssertTrue(listener.companionSpeaking, "the stricter barge-in rule applies while a reply is pending")
+        conversation.replyStarted(turn: 1)
+        XCTAssertTrue(listener.companionSpeaking)
+        conversation.replyFinished(turn: 1)
+        XCTAssertFalse(listener.companionSpeaking, "the reply is over: listening resumes at the normal threshold")
+        XCTAssertTrue(conversation.isActive)
+    }
+
+    func testAFailedReplyReturnsToListening() async {
+        let conversation = await startedConversation()
+        say("Hello")
+        XCTAssertTrue(listener.companionSpeaking)
+        conversation.replyFailed(turn: 1)
+        XCTAssertFalse(listener.companionSpeaking)
+        say("Hello again")
+        XCTAssertEqual(finals.map(\.turn), [1, 2])
+        XCTAssertEqual(finals.map(\.interrupted), [false, false])
+    }
+
+    func testBargeInCancelsTheReplyAtOnceAndTheNextTurnIsFlaggedInterrupted() async {
+        let conversation = await startedConversation()
+        say("Tell me a story")
+        conversation.replyStarted(turn: 1)
+        XCTAssertTrue(listener.companionSpeaking)
+
+        // The person talks over the companion.
+        listener.onVoiceEvent?(.voiceStarted(duringCompanionSpeech: true))
+        XCTAssertEqual(turnStarts, [false, true], "the second start cut the reply short")
+        XCTAssertFalse(listener.companionSpeaking, "the barge-in rule relaxes: the person is the one speaking")
+
+        // Late callbacks for the cancelled reply (turn 1) change nothing.
+        conversation.replyFinished(turn: 1)
+        conversation.replyFailed(turn: 1)
+        XCTAssertFalse(listener.companionSpeaking)
+
+        listener.onUtterance?("What was the fox called?")
+        XCTAssertEqual(finals.last?.text, "What was the fox called?")
+        XCTAssertEqual(finals.last?.turn, 3, "the cancellation bumped the turn number")
+        XCTAssertEqual(finals.last?.interrupted, true)
+        // And the next one is a normal turn again.
+        conversation.replyFinished(turn: 3)
+        say("Thanks")
+        XCTAssertEqual(finals.last?.interrupted, false)
+    }
+
+    func testANoiseOnlyInterruptionReturnsToListeningAndIsRemembered() async {
+        let conversation = await startedConversation()
+        say("Plan my day")
+        conversation.replyStarted(turn: 1)
+        listener.onVoiceEvent?(.voiceStarted(duringCompanionSpeech: true))
+        listener.onUtterance?("")
+        XCTAssertEqual(finals.count, 1, "an empty utterance is never submitted")
+        XCTAssertTrue(conversation.isActive)
+        XCTAssertFalse(listener.companionSpeaking)
+        listener.onUtterance?("  ")
+        XCTAssertEqual(finals.count, 1)
+        say("What about tomorrow?")
+        XCTAssertEqual(finals.last?.interrupted, true, "the cut-off reply is remembered for the next real utterance")
+    }
+
+    func testEndStopsTheListenerAndLateEventsAreIgnored() async {
+        let conversation = await startedConversation()
+        say("Plan my day")
+        let stops = listener.stopCount
+        conversation.end()
+        XCTAssertFalse(conversation.isActive)
+        XCTAssertEqual(listener.stopCount, stops + 1)
+        XCTAssertFalse(listener.companionSpeaking)
+        let submitted = finals.count
+        conversation.replyFinished(turn: 1)
+        listener.onVoiceEvent?(.voiceStarted(duringCompanionSpeech: false))
+        listener.onUtterance?("Anything")
+        XCTAssertEqual(finals.count, submitted, "nothing is submitted after the conversation ended")
+        XCTAssertFalse(conversation.isActive)
+    }
+
+    func testAListenerFailureMidConversationEndsItAndIsReported() async {
+        let conversation = await startedConversation()
+        listener.onFailure?()
+        XCTAssertFalse(conversation.isActive)
+        XCTAssertEqual(failures, 1)
+        let again = await conversation.begin(localeIdentifier: "en-US")
+        XCTAssertTrue(again, "the person can start again")
+        XCTAssertEqual(listener.startCount, 2)
+    }
+
+    func testPartialsAndEchoCancellationAreForwardedAndCurrentTextComesFromTheListener() async {
+        var echo: [Bool] = []
+        let conversation = await startedConversation()
+        conversation.onEchoCancellation = { echo.append($0) }
+        listener.onPartial?("How do I")
+        listener.onEchoCancellationChange?(true)
+        listener.currentText = "How do I open"
+        XCTAssertEqual(partials, ["How do I"])
+        XCTAssertEqual(echo, [true])
+        XCTAssertEqual(conversation.currentText, "How do I open")
+    }
+}
+
+/// Collects voice events from the tap state, which reports them from the audio thread.
+private final class TapEvents: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: [AmberVoiceActivityEvent] = []
+    func add(_ event: AmberVoiceActivityEvent) { lock.lock(); stored.append(event); lock.unlock() }
+    var all: [AmberVoiceActivityEvent] { lock.lock(); defer { lock.unlock() }; return stored }
+}
+
+/// The duplex listener's pure parts (no microphone is touched): initial state, stop without start, and the
+/// audio-thread tap state that turns buffers into voice events (barge-in rule included).
+@MainActor
+final class AmberDuplexListenerTests: XCTestCase {
+    func testAFreshListenerIsIdle() {
+        let listener = AmberDuplexListener()
+        XCTAssertFalse(listener.hasFailed)
+        XCTAssertFalse(listener.isListening)
+        XCTAssertEqual(listener.currentText, "")
+        listener.stop() // nothing started: a no-op
+        listener.setCompanionSpeaking(true)
+        listener.setCompanionSpeaking(false)
+        var failed = false
+        listener.onFailure = { failed = true }
+        listener.interruptCapture() // not capturing: nothing to interrupt
+        XCTAssertFalse(failed)
+        XCTAssertFalse(listener.hasFailed)
+    }
+
+    private func buffer(amplitude: Float, seconds: Double = 0.1) -> AVAudioPCMBuffer {
+        let rate = 44_100.0
+        let frames = AVAudioFrameCount(rate * seconds)
+        let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: rate, channels: 1, interleaved: false)!
+        let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames)!
+        buffer.frameLength = frames
+        let samples = buffer.floatChannelData![0]
+        for index in 0..<Int(frames) { samples[index] = index % 2 == 0 ? amplitude : -amplitude }
+        return buffer
+    }
+
+    func testSpeechStartsAndEndsOnSilenceWithoutAnyRecording() {
+        let events = TapEvents()
+        let state = AmberDuplexTapState(config: .echoCancelled, onEvent: { events.add($0) })
+        for _ in 0..<5 { state.process(buffer(amplitude: 0.0)) }
+        XCTAssertEqual(events.all, [], "silence is not speech")
+        for _ in 0..<4 { state.process(buffer(amplitude: 0.5)) }
+        XCTAssertEqual(events.all, [.voiceStarted(duringCompanionSpeech: false)])
+        for _ in 0..<12 { state.process(buffer(amplitude: 0.0)) }
+        XCTAssertEqual(events.all, [.voiceStarted(duringCompanionSpeech: false), .voiceEnded],
+                       "the utterance ends after the pause, reported by the listener, not by a Dart timer")
+    }
+
+    func testVoiceOverTheCompanionIsAReportedAsABargeIn() {
+        let events = TapEvents()
+        let state = AmberDuplexTapState(config: .echoCancelled, onEvent: { events.add($0) })
+        state.setCompanionSpeaking(true)
+        for _ in 0..<8 { state.process(buffer(amplitude: 0.5)) }
+        XCTAssertEqual(events.all, [.voiceStarted(duringCompanionSpeech: true)])
+    }
+
+    func testTheRequestIsClearedWithoutBuffersBeingKept() {
+        let events = TapEvents()
+        let state = AmberDuplexTapState(config: .unprocessed, onEvent: { events.add($0) })
+        state.setRequest(nil) // no recognizer attached: buffers are only measured, then dropped
+        state.process(buffer(amplitude: 0.5))
+        XCTAssertEqual(events.all, [], "a single short buffer is below the minimum voice duration")
+    }
+}

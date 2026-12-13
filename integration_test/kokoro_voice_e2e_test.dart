@@ -101,8 +101,8 @@ void main() {
     final health = await http.get(Uri.parse('$_kokoroUrl/health')).timeout(const Duration(seconds: 10));
     r['health'] = health.body;
     expect(health.statusCode, 200);
-    expect(DeviceVoiceService.kokoroSpeechUrl, DeviceVoiceService.kokoroTrialOrigin,
-        reason: 'Kokoro is the default voice path of a build with no defines');
+    expect(DeviceVoiceService.kokoroSpeechUrl, isEmpty,
+        reason: 'no Kokoro server is contacted by a build with no defines (Apple voices only)');
   });
 
   _scenario('Ava, hands-free: a streamed reply is spoken by Kokoro af_heart at speed 1.0; Apple TTS never speaks',
