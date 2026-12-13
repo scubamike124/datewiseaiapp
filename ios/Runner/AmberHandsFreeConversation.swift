@@ -9,7 +9,7 @@
 import Foundation
 
 @MainActor
-    /// The listener, as a protocol so the coordination can be unit tested with a fake.
+final class AmberHandsFreeConversation {
     /// The person's voice started. `interruptedReply` is true when it cut the coach's reply short (barge-in).
     var onTurnStart: ((_ interruptedReply: Bool) -> Void)?
     /// A finished utterance with text: the next turn. `interruptedReply` is true when it cut the previous reply short.
