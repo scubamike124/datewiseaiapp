@@ -120,7 +120,7 @@ void main() {
     DeviceVoiceService.useAudioPath = false;
     DeviceVoiceService.pauseFor = (d) => Future<void>.delayed(d);
     DeviceVoiceService.requireKokoro = false;
-    DeviceVoiceService.kokoroStartTimeout = const Duration(seconds: 5);
+    DeviceVoiceService.kokoroStartTimeout = const Duration(seconds: 10);
     DeviceVoiceService.kokoroRetryDelay = const Duration(seconds: 30);
     EntitlementToken.update(null);
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, null);
@@ -184,15 +184,14 @@ void main() {
       await voice.stop();
     });
 
-    test('a required Kokoro is retried on the next reply (build 55319 stayed silent for 30 s)', () async {
-      DeviceVoiceService.requireKokoro = true;
+    test('Kokoro is retried on the next reply, never replaced by Apple (build 55319 stayed silent for 30 s)', () async {
       final (voice, renderer, player, clock) = kokoro();
       renderer.status = 503;
       await voice.speak('First reply.', Coaches.ava);
       await _until(() => renderer.requests.length == 1);
       await Future<void>.delayed(const Duration(milliseconds: 150));
-      expect(player.plays, isEmpty);
-      expect(ttsCalls.where((c) => c == 'speak'), isEmpty, reason: 'no Apple voice in a required-Kokoro build');
+      expect(renderer.requests, hasLength(1), reason: 'the "voice unavailable" notice is a bundled clip, not a render');
+      expect(ttsCalls.where((c) => c == 'speak'), isEmpty, reason: 'no Apple voice in place of Kokoro');
       renderer.status = 200;
       await voice.speak('Second reply.', Coaches.ava);
       await _until(() => player.plays.isNotEmpty);
@@ -200,10 +199,10 @@ void main() {
       await voice.stop();
     });
 
-    test('a required-Kokoro build waits longer for a cold renderer before giving up', () {
-      expect(DeviceVoiceService.kokoroStartTimeout, const Duration(seconds: 5));
+    test('Kokoro (no Apple fallback) waits long enough for a cold renderer before giving up', () {
+      expect(DeviceVoiceService.kokoroStartTimeout, const Duration(seconds: 10));
       final source = File('lib/services/voice_service.dart').readAsStringSync();
-      expect(source, contains('Duration(seconds: requireKokoro ? 10 : 5)'));
+      expect(source, contains('static Duration kokoroStartTimeout = const Duration(seconds: 10);'));
     });
 
     test('the long first sentence of a reply is cut at a comma so its first audio renders fast', () async {
@@ -443,7 +442,7 @@ void main() {
   group('coach voices (four coaches, both languages)', () {
     test('each coach has its own Kokoro preset, native to the coach language, at a natural speed', () {
       final expected = {
-        Coaches.ava: ('af_bella', CoachLanguage.en),
+        Coaches.ava: ('af_heart', CoachLanguage.en),
         Coaches.ethan: ('am_michael', CoachLanguage.en),
         Coaches.sofia: ('ef_dora', CoachLanguage.es),
         Coaches.diego: ('em_alex', CoachLanguage.es),
@@ -455,7 +454,7 @@ void main() {
         // Kokoro: a = American English, e = Spanish; f / m = the coach's gender.
         expect(preset[0], language == CoachLanguage.es ? 'e' : 'a', reason: coach.name);
         expect(preset[1], coach.gender == CoachGender.female ? 'f' : 'm', reason: coach.name);
-        final speed = KokoroSpeechAudioBackend.speedFor(profile.rate);
+        final speed = KokoroSpeechAudioBackend.speedOf(preset, profile.rate);
         expect(speed, inInclusiveRange(0.8, 1.0), reason: '${coach.name} speed $speed');
       }
       expect({for (final c in Coaches.all) CoachVoiceProfile.of(c).kokoroVoice}.length, 4);

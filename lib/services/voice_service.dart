@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
+import '../avatar/bundled_voice_clips.dart';
 import '../avatar/kokoro_audio_backend.dart';
 import '../avatar/kokoro_video_clip.dart';
 import 'package:flutter_tts/flutter_tts.dart';
@@ -10,6 +11,7 @@ import 'package:flutter_tts/flutter_tts.dart';
 import '../avatar/lip_sync.dart';
 import '../avatar/speech_audio.dart';
 import '../models/coach.dart';
+import 'coach_kokoro_voices.dart';
 import 'reply_language.dart';
 import 'speech_text.dart';
 import 'voice_timing.dart';
@@ -86,9 +88,10 @@ class CoachVoiceProfile {
   final double pitch;
   final double rate;
 
-  /// The server-rendered Kokoro voice of this coach (the Kokoro path sends
-  /// this name, never an Apple voice identifier). The preset stays the same
-  /// in both languages. The renderer selects the phonemizer.
+  /// The Kokoro voice of this coach, from the per-coach voice map
+  /// ([CoachKokoroVoices]); the Kokoro path sends this name, never an Apple
+  /// voice identifier. The preset stays the same in both languages. The
+  /// renderer selects the phonemizer.
   final String kokoroVoice;
 
   static const _enFemale = ['Ava', 'Samantha', 'Allison', 'Susan', 'Zoe', 'Nicky', 'Joelle', 'Noelle'];
@@ -122,28 +125,28 @@ class CoachVoiceProfile {
       otherGenderNames: _enMale,
       pitch: 1.0,
       rate: 0.45,
-      kokoroVoice: 'af_bella');
+      kokoroVoice: CoachKokoroVoices.avaVoice);
   static const ethan = CoachVoiceProfile(
       locales: _enLocales,
       preferredNames: _enMale,
       otherGenderNames: _enFemale,
       pitch: 0.97,
       rate: 0.44,
-      kokoroVoice: 'am_michael');
+      kokoroVoice: CoachKokoroVoices.ethanVoice);
   static const sofia = CoachVoiceProfile(
       locales: _esLocales,
       preferredNames: _esFemale,
       otherGenderNames: _esMale,
       pitch: 1.05,
       rate: 0.455,
-      kokoroVoice: 'ef_dora');
+      kokoroVoice: CoachKokoroVoices.sofiaVoice);
   static const diego = CoachVoiceProfile(
       locales: _esLocales,
       preferredNames: _esMale,
       otherGenderNames: _esFemale,
       pitch: 0.92,
       rate: 0.445,
-      kokoroVoice: 'em_alex');
+      kokoroVoice: CoachKokoroVoices.diegoVoice);
 
   /// The voice (locales and names) for [coach] speaking [language]: their
   /// own profile, or for the other language the profile of the same-gender
@@ -188,18 +191,23 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
   /// flutter_tts path; TestFlight builds turn it on to test it
   /// (docs/avatar/TALKING_AVATARS.md).
   static bool useAudioPath = const bool.fromEnvironment('DW_AVATAR_AUDIO_PATH');
-  /// Base URL of the server-rendered Kokoro speech service (lib/avatar/kokoro_audio_backend.dart). Empty (the default): the
-  /// native audio path or the device voice is used. Set with --dart-define=DW_KOKORO_SPEECH_URL=https://... on iOS only.
-  static const String kokoroSpeechUrl = String.fromEnvironment('DW_KOKORO_SPEECH_URL');
+  /// The existing Kokoro speech service (backend/kokoro, Railway trial; Sandbox subscribers only, daily and trial
+  /// character caps). Not a secret.
+  static const String kokoroTrialOrigin = 'https://datewise-kokoro-trial-staging.up.railway.app';
+
+  /// Base URL of the server-rendered Kokoro speech service (lib/avatar/kokoro_audio_backend.dart). Kokoro is the coaches'
+  /// voice on iOS by default (this service, with no setup); it does not need DW_AVATAR_AUDIO_PATH. A build can point it
+  /// elsewhere with --dart-define=DW_KOKORO_SPEECH_URL=https://..., or pass an empty value to use the device voice.
+  static const String kokoroSpeechUrl = String.fromEnvironment('DW_KOKORO_SPEECH_URL', defaultValue: kokoroTrialOrigin);
 
   /// How long to wait for the native path to start playing before giving
   /// up and speaking through flutter_tts instead.
   static Duration audioStartTimeout = const Duration(seconds: 3);
 
   /// Kokoro renders each chunk before playback. Bound server and startup latency
-  /// so a stalled service does not make the conversation wait indefinitely. A build that requires Kokoro has no
-  /// Apple voice to fall back on (giving up means silence), so it waits longer for a cold renderer.
-  static Duration kokoroStartTimeout = Duration(seconds: requireKokoro ? 10 : 5);
+  /// so a stalled service does not make the conversation wait indefinitely. There is no Apple voice to fall back on
+  /// (giving up means the "audio unavailable" notice), so it waits long enough for a cold renderer.
+  static Duration kokoroStartTimeout = const Duration(seconds: 10);
   @visibleForTesting
   static Duration kokoroRetryDelay = const Duration(seconds: 30);
   final Stopwatch _kokoroBackoff = Stopwatch();
@@ -231,8 +239,8 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
 
   final SpeechAudioBackend? _audio;
   final kokoroFailures = ValueNotifier<int>(0);
-  /// An internal Kokoro verification build (DW_REQUIRE_KOKORO): no Apple voice fallback, so a Kokoro failure is
-  /// silent and reported. Settable for tests only.
+  /// DW_REQUIRE_KOKORO (internal verification builds). Kokoro never falls back to the Apple voice in any build now,
+  /// so this only remains for the build workflow's preflight. Settable for tests only.
   @visibleForTesting
   static bool requireKokoro = const bool.fromEnvironment('DW_REQUIRE_KOKORO');
 
@@ -276,15 +284,18 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
   Future<void> Function()? _fallback;
   int _audioGeneration = -1;
 
+  /// Kokoro is the voice: it never hands a reply to the Apple voice (the owner's rule). When it cannot speak, the reply
+  /// stays on screen with the "audio unavailable" notice (see [_kokoroUnavailable]).
+  bool get _kokoro => _audio is KokoroSpeechAudioBackend;
+
   bool get _audioPathOn =>
-      useAudioPath &&
       _audio != null &&
+      (useAudioPath || _kokoro) &&
       !_audioFailed &&
-      (_audio is! KokoroSpeechAudioBackend ||
-          (_kokoroFallbackGeneration != _generation &&
-              // Without an Apple fallback, backing off only silences the next replies: build 55319 stayed silent
-              // for 30 s after one slow render. A required Kokoro is retried on the next reply.
-              (requireKokoro || !_kokoroBackoff.isRunning || _kokoroBackoff.elapsed >= kokoroRetryDelay)));
+      (!_kokoro ||
+          // Without an Apple fallback, backing off only silences the next replies: build 55319 stayed silent for 30 s
+          // after one slow render. Kokoro is retried on the next reply; the rest of a failed reply is not spoken.
+          _kokoroFallbackGeneration != _generation);
 
   void _backOffKokoro() {
     _kokoroFallbackGeneration = _generation;
@@ -292,6 +303,59 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
       ..reset()
       ..start();
   }
+
+  /// True after Kokoro could not speak a reply (until it speaks again): the chat shows the reply as text with the
+  /// "audio unavailable" notice ([kokoroFailures] also counts each failure for that notice).
+  final voiceUnavailable = ValueNotifier<bool>(false);
+
+  /// The "voice unavailable" notice is said (from a bundled clip in the coach's own Kokoro voice) at most this often;
+  /// otherwise only shown.
+  static Duration unavailableNoticeInterval = const Duration(minutes: 2);
+  final Stopwatch _sinceUnavailableNotice = Stopwatch();
+  @visibleForTesting
+  static Duration unavailableNoticeTimeout = const Duration(seconds: 12);
+
+  /// Kokoro could not speak this sentence. No Apple voice is used instead: the rest of the reply is shown, not spoken,
+  /// the chat shows the "audio unavailable" notice, and the coach says so from a bundled clip (once per
+  /// [unavailableNoticeInterval]; no request, no cost). The reply then ends normally, so a hands-free conversation goes on.
+  Future<void> _kokoroUnavailable(int gen, CoachVoiceProfile profile, CoachLanguage language) async {
+    VoiceTiming.mark('kokoro_unavailable');
+    _backOffKokoro();
+    kokoroFailures.value++;
+    voiceUnavailable.value = true;
+    final audio = _audio;
+    final notice = BundledVoiceClips.unavailableNotice(profile.kokoroVoice);
+    final due = !_sinceUnavailableNotice.isRunning || _sinceUnavailableNotice.elapsed >= unavailableNoticeInterval;
+    if (audio is KokoroSpeechAudioBackend && notice.isNotEmpty && due) {
+      _sinceUnavailableNotice
+        ..reset()
+        ..start();
+      unavailableNoticesSpoken++;
+      _audioGeneration = -1; // the notice's events are not a reply's
+      try {
+        await audio.stop().timeout(engineStopWait, onTimeout: () {});
+      } catch (_) {}
+      for (final sentence in notice) {
+        if (gen != _generation) break;
+        var started = false;
+        final ended = audio.events.firstWhere((e) {
+          if (e is SpeechAudioStarted) started = true;
+          return e is SpeechAudioError || (e is SpeechAudioDone && started);
+        }).timeout(unavailableNoticeTimeout, onTimeout: () => const SpeechAudioDone(interrupted: true));
+        _speaking.value = true;
+        await audio.speak(text: sentence, voice: profile.kokoroVoice, language: language.locale, rate: profile.rate, pitch: profile.pitch);
+        final end = await ended;
+        if (end is! SpeechAudioDone || end.interrupted) break;
+        if (gen == _generation) await pauseFor(SpeechText.sentencePause);
+      }
+    }
+    if (gen != _generation) return;
+    _speaking.value = false;
+    _chunkEnded(ok: false);
+  }
+
+  /// How many times the "voice unavailable" notice was said (tests and the simulator E2E).
+  int unavailableNoticesSpoken = 0;
 
   /// Stops listening to the native audio path (tests; the app keeps one
   /// service while it runs).
@@ -361,6 +425,7 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
     if (_audioGeneration != _generation) return; // a stopped or replaced utterance
     switch (e) {
       case SpeechAudioStarted(:final latency):
+        if (_kokoro) voiceUnavailable.value = false;
         _audioWatchdog?.cancel();
         _startTimeouts = 0;
         _audioEverStarted = true;
@@ -459,9 +524,15 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
           for (final v in raw)
             if (v is Map) {for (final e in v.entries) '${e.key}': '${e.value}'},
       ];
-      final SpeechAudioBackend? audio = defaultTargetPlatform == TargetPlatform.iOS && DeviceVoiceService.useAudioPath
-          ? audioBackendFor(DeviceVoiceService.kokoroSpeechUrl)
-          : null;
+      final ios = defaultTargetPlatform == TargetPlatform.iOS;
+      final SpeechAudioBackend? audio = !ios
+          ? null
+          : kokoroBaseUrl(kokoroSpeechUrl) != null
+              ? audioBackendFor(kokoroSpeechUrl)
+              : DeviceVoiceService.useAudioPath
+                  ? audioBackendFor('')
+                  : null;
+      if (ios) debugPrint('DateWise voice path: ${audio is KokoroSpeechAudioBackend ? 'Kokoro $kokoroSpeechUrl' : audio != null ? 'native audio path' : 'device voice'}');
       final service = DeviceVoiceService._(tts, voices, audio);
       return service;
     } catch (_) {
@@ -711,7 +782,18 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
   }
 
   /// [text] (one piece of a reply) as spoken chunks. [replyLanguage] is the language of the reply so far.
-  List<SpeechChunk> _chunksOf(String text, CoachLanguage replyLanguage) {
+  List<SpeechChunk> _chunksOf(String text, CoachLanguage replyLanguage) => _chunksOfText(text, replyLanguage);
+
+  /// The sentences the Kokoro path requests for [text] said on its own by a coach of [coachLanguage] (as [speak] cuts
+  /// it). The bundled clips (tool/tts/render_bundled_clips.py) are rendered for exactly these.
+  @visibleForTesting
+  static List<String> kokoroSentences(String text, CoachLanguage coachLanguage) {
+    final ready = SpeechText.speakable(text);
+    final replyLanguage = ReplyLanguage.detect(SpeechText.stripMarkup(ready), fallback: coachLanguage);
+    return [for (final c in SpeechText.quickStart(_chunksOfText(ready, replyLanguage))) c.text];
+  }
+
+  static List<SpeechChunk> _chunksOfText(String text, CoachLanguage replyLanguage) {
     final stripped = SpeechText.stripMarkup(text);
     final clean = stripped.split(RegExp(r'\n\s*\n')).map((paragraph) {
       final language = ReplyLanguage.detect(paragraph, fallback: replyLanguage);
@@ -894,17 +976,9 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
     lipSync.begin(text, language, rate: profile.rate);
     Future<void> viaTts() async {
       if (gen != _generation) return;
-      if (requireKokoro && _audio is KokoroSpeechAudioBackend) {
-        VoiceTiming.mark('kokoro_unavailable');
-        kokoroFailures.value++;
-        _chunkEnded(ok: false);
+      if (_kokoro) {
+        await _kokoroUnavailable(gen, profile, language);
         return;
-      }
-      if (_audio is KokoroSpeechAudioBackend) {
-        VoiceTiming.mark('system_voice_fallback');
-        await _selectVoice(coach, language, gen);
-        await _tts.setPitch(profile.pitch);
-        await _tts.setSpeechRate(profile.rate);
       }
       await _prepareAudioSession();
       if (gen != _generation) return;

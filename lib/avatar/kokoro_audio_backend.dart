@@ -4,8 +4,10 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
+import '../services/coach_kokoro_voices.dart';
 import '../services/coach_usage.dart';
 import '../services/voice_timing.dart';
+import 'bundled_voice_clips.dart';
 import 'kokoro_speech.dart';
 import 'speech_audio.dart';
 
@@ -67,7 +69,9 @@ class KokoroSpeechAudioBackend implements SpeechAudioBackend {
   void prefetch(String text, String voice, String language, double rate) {
     final token = EntitlementToken.current;
     if (token == null || _prefetched.length >= maxPrefetched) return;
-    final request = (text: text, voice: voice, lang: _langOf(language), speed: speedFor(rate), token: token);
+    // A sentence with a bundled clip plays from the app itself: nothing to render.
+    if (BundledVoiceClips.lookup(voice, text) != null) return;
+    final request = (text: text, voice: voice, lang: _langOf(language), speed: speedOf(voice, rate), token: token);
     // This future can finish before playback attaches. Keep failed requests
     // handled and let normal playback report the error.
     _prefetched.putIfAbsent(
@@ -108,11 +112,23 @@ class KokoroSpeechAudioBackend implements SpeechAudioBackend {
   /// Renders [text] and plays it. A later [speak] or [stop] ends this one (its events are not sent).
   @override
   Future<void> speak({required String text, String? voice, required String language, required double rate, required double pitch}) async {
+    _superseded();
     final gen = ++_generation;
+    final superseded = _supersede = Completer<void>();
     _busy = true;
     final String lang = _langOf(language);
     final token = EntitlementToken.current;
-    final speed = speedFor(rate);
+    final speed = speedOf(voice, rate);
+    final bundled = BundledVoiceClips.lookup(voice, text);
+    if (bundled != null) {
+      // Pre-rendered with the identical engine and voice (assets/voice_clips): no request, no cost, works offline.
+      await _playingSub?.cancel();
+      _playingSub = null;
+      await _playLoaded(gen, Uri(scheme: 'asset', path: bundled.asset),
+          [KokoroSentence(text: text, start: 0, duration: bundled.duration, mouth: bundled.mouth)],
+          fps: BundledVoiceClips.fps, source: 'bundled');
+      return;
+    }
     // The request goes out before anything is awaited, so a sentence asked for ahead of time right after this call is
     // rendered after this one (the renderer works in arrival order).
     final key = (text: text, voice: voice, lang: lang, speed: speed, token: token);
@@ -126,9 +142,11 @@ class KokoroSpeechAudioBackend implements SpeechAudioBackend {
     await _playingSub?.cancel();
     _playingSub = null;
     try {
-      final response = await pending;
-      if (response == null) throw StateError('Kokoro request failed');
+      // A stop or a newer speak ends this one at once, even while its render is still pending (a dead host can take a
+      // minute to time out), so the caller is never left waiting on it.
+      final response = await Future.any([pending, superseded.future.then<http.Response?>((_) => null)]);
       if (gen != _generation) return;
+      if (response == null) throw StateError('Kokoro request failed');
       if (response.statusCode != 200) {
         _busy = false;
         _events.add(SpeechAudioError('speech service answered ${response.statusCode}'));
@@ -141,11 +159,6 @@ class KokoroSpeechAudioBackend implements SpeechAudioBackend {
         return;
       }
       final timeline = KokoroTimeline.fromJson(body['timeline'] as Map<String, dynamic>);
-      final hop = 1 / timeline.fps;
-      for (final s in timeline.sentences) {
-        if (s.mouth.isNotEmpty) _events.add(SpeechAudioLevels(s.start, hop, s.mouth));
-      }
-      _events.add(const SpeechAudioSynthesized());
       // The audio must come from the same origin as the speech service, over the same scheme. A reply that points
       // elsewhere is refused, so the app never loads media from a host the server did not name.
       final audio = baseUrl.resolve(body['audio_url'] as String);
@@ -154,6 +167,40 @@ class KokoroSpeechAudioBackend implements SpeechAudioBackend {
         _events.add(const SpeechAudioError('speech service audio must come from the speech service itself'));
         return;
       }
+      await _playLoaded(gen, audio, timeline.sentences, fps: timeline.fps, source: 'rendered');
+    } on FormatException catch (e) {
+      if (gen == _generation) {
+        _busy = false;
+        _events.add(SpeechAudioError('speech service reply was not valid: ${e.message}'));
+      }
+    } catch (e) {
+      if (gen == _generation) {
+        _busy = false;
+        _events.add(SpeechAudioError('speech could not be played (${e.runtimeType})'));
+      }
+    }
+  }
+
+  Completer<void>? _supersede;
+  void _superseded() {
+    final c = _supersede;
+    _supersede = null;
+    if (c != null && !c.isCompleted) c.complete();
+  }
+
+  /// Where the clips this backend played came from, in order ('rendered' by the speech service, or 'bundled' with the
+  /// app). Read by tests and the simulator E2E; never contains text.
+  final List<String> playedSources = [];
+
+  /// Sends the measured loudness, then loads and plays [audio], reporting started and done at the audio's own times.
+  Future<void> _playLoaded(int gen, Uri audio, List<KokoroSentence> sentences, {required num fps, required String source}) async {
+    if (gen != _generation) return;
+    try {
+      final hop = 1 / fps;
+      for (final s in sentences) {
+        if (s.mouth.isNotEmpty) _events.add(SpeechAudioLevels(s.start, hop, s.mouth));
+      }
+      _events.add(const SpeechAudioSynthesized());
       await _player.load(audio);
       if (gen != _generation) return;
       VoiceTiming.mark('kokoro_clip_loaded');
@@ -162,6 +209,7 @@ class KokoroSpeechAudioBackend implements SpeechAudioBackend {
         if (gen != _generation) return;
         if (isPlaying && !started) {
           started = true;
+          playedSources.add(source);
           VoiceTiming.mark('kokoro_playback_started');
           _events.add(const SpeechAudioStarted());
         } else if (!isPlaying && started) {
@@ -176,11 +224,6 @@ class KokoroSpeechAudioBackend implements SpeechAudioBackend {
         _events.add(SpeechAudioError('Kokoro clip playback failed', started: started));
       });
       await _player.play();
-    } on FormatException catch (e) {
-      if (gen == _generation) {
-        _busy = false;
-        _events.add(SpeechAudioError('speech service reply was not valid: ${e.message}'));
-      }
     } catch (e) {
       if (gen == _generation) {
         _busy = false;
@@ -192,6 +235,7 @@ class KokoroSpeechAudioBackend implements SpeechAudioBackend {
   /// Stops the current reply. Listeners get a [SpeechAudioDone] marked interrupted.
   @override
   Future<void> stop() async {
+    _superseded();
     final wasSpeaking = _busy;
     _busy = false;
     _generation++;
@@ -207,6 +251,10 @@ class KokoroSpeechAudioBackend implements SpeechAudioBackend {
   /// (CoachVoiceProfile) therefore give speeds of about 0.84-0.87. The clamp is a safety bound for a bad rate only.
   @visibleForTesting
   static double speedFor(double rate) => (0.95 * (rate / 0.5)).clamp(0.6, 1.3).toDouble();
+
+  /// The Kokoro speed sent for [voice]: the approved coach's fixed speed from the voice map (Ava: 1.0, as in the sample
+  /// the owner approved), else the rate-derived [speedFor].
+  static double speedOf(String? voice, double rate) => CoachKokoroVoices.speedOfVoice(voice) ?? speedFor(rate);
 
   Future<void> dispose() async {
     _generation++;

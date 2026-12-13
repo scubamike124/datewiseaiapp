@@ -543,9 +543,10 @@ jobs:
         env:
           REQUIRE_KOKORO: ${{ inputs.require_kokoro }}
           AVATAR_AUDIO_PATH: ${{ inputs.avatar_audio_path && 'true' || 'false' }}
-          # Server-rendered Kokoro speech (https only, checked in the app). Empty unless the audio-path test build is
-          # ticked and the repository variable is set; empty means the app uses the native path or the device voice.
-          KOKORO_SPEECH_URL: ${{ inputs.avatar_audio_path && (inputs.require_kokoro && env.KOKORO_TRIAL_ORIGIN || vars.DW_KOKORO_SPEECH_URL) || '' }}
+          # Server-rendered Kokoro speech (https only, checked in the app): the coaches' voice by default (Ava af_heart,
+          # lib/services/coach_kokoro_voices.dart), with no Apple-voice fallback. The existing trial service unless the
+          # repository variable names another; it does not depend on the avatar audio-path test.
+          KOKORO_SPEECH_URL: ${{ inputs.require_kokoro && env.KOKORO_TRIAL_ORIGIN || vars.DW_KOKORO_SPEECH_URL || env.KOKORO_TRIAL_ORIGIN }}
           COACH_BACKEND: ${{ inputs.coach_backend }}
           OWNER_ACCESS: ${{ inputs.owner_access && 'true' || 'false' }}
           SIGNING: ${{ inputs.signing }}

@@ -3,6 +3,8 @@
 // Shared by the standalone renderer. Without an injected renderer it fails closed.
 
 export const KOKORO_VOICES = Object.freeze({
+  // Ava (owner-approved, lib/services/coach_kokoro_voices.dart). af_bella stays for builds already in testers' hands.
+  af_heart: 'en-us',
   af_bella: 'en-us',
   am_michael: 'en-us',
   ef_dora: 'es',
