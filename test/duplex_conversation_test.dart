@@ -1,6 +1,6 @@
 // Hands-free conversation on a duplex microphone (AI LIVE's listener on the iPhone): the microphone stays open
 // while the coach speaks, the turn ends on silence (reported by the listener, no Dart timers), speaking over the
-// coach stops her at once, and the listener is told when the coach starts and stops talking. The recogniser is a
+// coach stops her at once, and the listener is told when the coach starts and stops talking. The recognizer is a
 // fake that plays the native side of datewise/continuous_dictation.
 
 import 'dart:async';

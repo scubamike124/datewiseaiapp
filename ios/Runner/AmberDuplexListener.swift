@@ -70,7 +70,7 @@ final class AmberDuplexTapState: @unchecked Sendable {
 /// voice-processing I/O unit cancels the companion's own voice from the input so the person can interrupt it.
 /// Speech is recognised one utterance at a time; an utterance ends after a pause. Nothing is recorded or stored.
 ///
-/// Static review only (as in AI LIVE): echo cancellation quality, route changes and recognizer behaviour need a
+/// Static review only (as in AI LIVE): echo cancellation quality, route changes and recognizer behavior need a
 /// device run.
 @MainActor
 final class AmberDuplexListener {
