@@ -3,8 +3,6 @@
 // coach stops her at once, and the listener is told when the coach starts and stops talking. The recognizer is a
 // fake that plays the native side of datewise/continuous_dictation.
 
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -258,7 +256,7 @@ void main() {
 
     speech.turnStart(interrupted: true);
     await t.pump(const Duration(milliseconds: 50));
-    expect(app.state.isResponding, isFalse, reason: 'the in-flight request was cancelled');
+    expect(app.state.isResponding, isFalse, reason: 'the in-flight request was canceled');
     expect(app.state.activeThread!.messages.where((m) => !m.isUser && m.status == MessageStatus.stopped), hasLength(1));
 
     speech.say('Never mind, how do I open the chat?', 2, interrupted: true);
@@ -268,7 +266,7 @@ void main() {
         ['Tell me about first dates', 'Never mind, how do I open the chat?']);
     expect(messages.last.isUser, isFalse);
     expect(messages.last.status, MessageStatus.ok, reason: 'the new turn got a complete reply');
-    expect(voice.spoken.length, 1, reason: 'only the new reply is spoken; the cancelled one never is');
+    expect(voice.spoken.length, 1, reason: 'only the new reply is spoken; the canceled one never is');
     expect(speech.starts, 1);
     voice.finish();
     await t.pump(const Duration(milliseconds: 50));
