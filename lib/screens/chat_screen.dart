@@ -104,6 +104,58 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   Timer? _endOfTurnTimer;
   Timer? _idleTimer;
 
+  /// The duplex listener (iPhone, AI LIVE): the microphone stays open while the coach speaks, the turn ends on silence
+  /// (native voice activity) and speaking interrupts the coach. Null on Android/web/tests with a plain recognizer, and
+  /// outside the hands-free conversation; the one-turn flow below then works as before.
+  DuplexSpeech? get _duplex {
+    final speech = _speech;
+    return speech is DuplexSpeech && speech.duplexActive && _handsFree ? speech : null;
+  }
+
+  /// The native turn number of the reply being fetched or spoken (null when none): it goes back to the listener with
+  /// [DuplexSpeech.replyStarted] / [DuplexSpeech.replyFinished] so it knows when the coach talks.
+  int? _duplexTurn;
+  bool _duplexStarted = false;
+
+  /// The user began to speak ([interrupted]: over the coach). Barge-in stops the coach and the reply at once.
+  void _onDuplexTurnStart(bool interrupted) {
+    if (!mounted || !_listening || _duplex == null) return;
+    if (!interrupted) return;
+    VoiceTiming.mark('barge_in');
+    unawaited(_stopVoice());
+    unawaited(_state.cancelReply());
+  }
+
+  /// The user's turn ended on silence with [text]. The microphone stays open; the reply is spoken as usual.
+  Future<void> _onDuplexFinal(String text, int turn, bool interrupted) async {
+    if (!mounted || !_listening || _duplex == null) return;
+    final words = text.trim();
+    if (words.isEmpty) return;
+    VoiceTiming.mark('end_of_turn');
+    // The interrupted reply is stopped first, so its end is not taken for the end of this turn's reply.
+    if (_state.isResponding) await _state.cancelReply();
+    if (!mounted || !_listening) return;
+    _duplexTurn = turn;
+    _duplexStarted = false;
+    setState(() => _partial = '');
+    await _send(words, fromVoice: true);
+    // Not accepted (paywall, consent declined, still replying): no reply will come, so the listener must not wait.
+    if (mounted && _duplexTurn == turn && !_state.isResponding) _duplexReplyEnded();
+  }
+
+  /// The reply to the current turn is over (or never started): tells the listener once the coach has stopped speaking.
+  void _duplexReplyEnded({Future<bool>? spoken}) {
+    final turn = _duplexTurn;
+    final duplex = _duplex ?? (_speech is DuplexSpeech ? _speech as DuplexSpeech : null);
+    if (turn == null || duplex == null) return;
+    _duplexTurn = null;
+    final gen = _listenGen;
+    unawaited((spoken ?? Future<bool>.value(true)).whenComplete(() {
+      unawaited(duplex.replyFinished(turn));
+      if (mounted && gen == _listenGen && _listening) _armIdle(gen);
+    }));
+  }
+
   /// The app is inactive or in the background: nothing listens or speaks until the user returns and resumes.
   bool _suspended = false;
 
@@ -237,6 +289,11 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         // Sentence by sentence as the reply arrives: the coach starts talking after its first sentence instead of
         // after the whole reply (build 55319 waited for the whole reply before the first sound).
         _voice.speakStreaming(last.text, _state.selectedCoach, done: false, key: last.id);
+        final turn = _duplexTurn;
+        if (turn != null && !_duplexStarted && _duplex != null) {
+          _duplexStarted = true;
+          unawaited(_duplex!.replyStarted(turn));
+        }
       }
     }
     final duplicates = _state.duplicateTurnsDropped.value;
@@ -264,6 +321,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         _voice.stop();
       }
     }
+    if (_wasResponding && !responding && _duplexTurn != null) _duplexReplyEnded(spoken: _voice.whenDone());
     _wasResponding = responding;
   }
 
@@ -301,7 +359,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   /// Hands-free: the user's turn ends after a natural pause in what they say (longer when the words so far stop
   /// mid-sentence). Restarted by every new partial result.
   void _armEndOfTurn(int gen) {
-    if (!_handsFree) return;
+    if (!_handsFree || _duplex != null) return; // duplex: the native voice activity detector ends the turn
     final words = _recordedText(_partial);
     if (words.isEmpty) return;
     _idleTimer?.cancel();
@@ -323,7 +381,13 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     _idleTimer?.cancel();
     _idleTimer = Timer(VoiceTurns.idleTimeout, () async {
       _idleTimer = null;
-      if (!mounted || gen != _listenGen || !_listening || _recordedText(_partial).isNotEmpty) return;
+      if (!mounted || gen != _listenGen || !_listening) return;
+      if (_duplex != null && (_duplexTurn != null || _state.isResponding || _voice.speaking.value || _recordedText(_partial).isNotEmpty)) {
+        // The microphone stays open through a reply: only a quiet conversation ends.
+        _armIdle(gen);
+        return;
+      }
+      if (_recordedText(_partial).isNotEmpty) return;
       _listenGen++;
       _keepListening = false;
       _recordedSegments.clear();
@@ -614,6 +678,9 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     final micLanguage = _micLanguage ?? ReplyLanguage.forMic(_state.selectedCoach, _state.activeThread?.messages ?? const []);
     final locales = SpeechService.localesFor(micLanguage);
     final ended = Completer<String>();
+    _duplexTurn = null;
+    _duplexStarted = false;
+    _duplex?.listenDuplex(onTurnStart: _onDuplexTurnStart, onFinal: (t, n, i) => unawaited(_onDuplexFinal(t, n, i)));
     final result = await _speech.start(
       localeId: locales.first,
       fallbackLocales: locales.sublist(1),
@@ -764,6 +831,12 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       _say(_speechNotice.voiceRecordingIncomplete);
     } else if (text.isNotEmpty) {
       await _send(text, fromVoice: true);
+    } else if (_duplex != null) {
+      // Tapped to stop with nothing said: the conversation pauses (no "I didn't catch that"); the coach stops too.
+      _handsFree = false;
+      _duplexTurn = null;
+      unawaited(_state.cancelReply());
+      unawaited(_stopVoice());
     } else {
       _showNoSpeech();
     }
@@ -1097,7 +1170,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                 key: _dockKey,
                 child: _voiceMode
                     ? _VoiceDock(
-                        listening: _listening,
+                        // With the duplex microphone open through the reply, the dock shows whose turn it is.
+                        listening: _listening && !(_duplex != null && (speaking || state.isResponding)),
                         speaking: speaking,
                         endsConversation: _canHandsFree,
                         partial: _recordedText(_partial),

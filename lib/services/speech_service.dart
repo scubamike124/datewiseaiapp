@@ -89,6 +89,34 @@ abstract class SpeechService {
   Future<void> cancel();
 }
 
+/// Hands-free conversation with a microphone that stays open while the coach speaks (iPhone: AI LIVE's duplex
+/// listener, ios/Runner/AmberDuplexListener.swift): the end of the user's turn comes from silence (the native voice
+/// activity detector), the user can interrupt the coach by speaking (barge-in) and the coach's own voice is removed
+/// from the microphone (voice-processing I/O). Implemented only where [duplexActive]; elsewhere the one-turn
+/// start/stop flow of [SpeechService] is used as before.
+abstract interface class DuplexSpeech {
+  /// True when this service listens through the native duplex listener.
+  bool get duplexActive;
+
+  /// Set before [SpeechService.start]. [onTurnStart]: the user's voice began; [interruptedReply] is true when it
+  /// cut the coach short (stop the coach and the reply now). [onFinal]: the user's turn ended with [text] (never
+  /// empty); [turn] is the number to hand back with [replyStarted] / [replyFinished] / [replyFailed].
+  void listenDuplex({
+    required void Function(bool interruptedReply) onTurnStart,
+    required void Function(String text, int turn, bool interruptedReply) onFinal,
+    void Function(bool active)? onEchoCancellation,
+  });
+
+  /// The coach began speaking the reply to [turn].
+  Future<void> replyStarted(int turn);
+
+  /// The reply to [turn] was spoken to the end, or stopped.
+  Future<void> replyFinished(int turn);
+
+  /// The reply to [turn] failed or produced nothing to say.
+  Future<void> replyFailed(int turn);
+}
+
 class NoSpeechService implements SpeechService {
   @override
   bool get available => false;
@@ -117,7 +145,7 @@ class NoSpeechService implements SpeechService {
   Future<void> cancel() async {}
 }
 
-class DeviceSpeechService implements SpeechService {
+class DeviceSpeechService implements SpeechService, DuplexSpeech {
   DeviceSpeechService._()
       : _stt = SpeechToText(),
         _continuousIos = defaultTargetPlatform == TargetPlatform.iOS;
@@ -138,6 +166,46 @@ class DeviceSpeechService implements SpeechService {
   /// call or Siri), not because the language is unsupported. Reset by every [start].
   bool get interrupted => _interrupted;
   bool _interrupted = false;
+
+  /// True while the native duplex listener owns the audio session (microphone open, voice-processing I/O). The coach's
+  /// voice (flutter_tts) must then share that session instead of reconfiguring or deactivating it.
+  static bool audioSessionShared = false;
+
+  @override
+  bool get duplexActive => _continuousIos;
+
+  void Function(bool)? _onTurnStart;
+  void Function(String, int, bool)? _onFinal;
+  void Function(bool)? _onEcho;
+
+  @override
+  void listenDuplex({
+    required void Function(bool interruptedReply) onTurnStart,
+    required void Function(String text, int turn, bool interruptedReply) onFinal,
+    void Function(bool active)? onEchoCancellation,
+  }) {
+    _onTurnStart = onTurnStart;
+    _onFinal = onFinal;
+    _onEcho = onEchoCancellation;
+  }
+
+  Future<void> _reply(String method, int turn) async {
+    if (!_continuousIos) return;
+    try {
+      await _dictation.invokeMethod<void>(method, turn);
+    } on PlatformException {
+      // The listener ended meanwhile.
+    } on MissingPluginException {
+      // No native engine.
+    }
+  }
+
+  @override
+  Future<void> replyStarted(int turn) => _reply('replyStarted', turn);
+  @override
+  Future<void> replyFinished(int turn) => _reply('replyFinished', turn);
+  @override
+  Future<void> replyFailed(int turn) => _reply('replyFailed', turn);
 
   final SpeechToText _stt;
   final bool _continuousIos;
@@ -279,11 +347,20 @@ class DeviceSpeechService implements SpeechService {
       _dictation.setMethodCallHandler((call) async {
         if (call.method == 'words') onWords(call.arguments as String);
         if (call.method == 'interrupted') {
+          audioSessionShared = false;
           _interrupted = true;
           onUnsupported?.call();
         }
+        if (call.method == 'turnStart') _onTurnStart?.call(call.arguments == true);
+        if (call.method == 'echoCancellationActive') _onEcho?.call(call.arguments == true);
+        if (call.method == 'final') {
+          final a = call.arguments;
+          if (a is Map) _onFinal?.call('${a['text'] ?? ''}', (a['turn'] as num?)?.toInt() ?? 0, a['interruptedReply'] == true);
+        }
       });
       try {
+        // The native listener owns the audio session before the first sound, so the coach shares it from here.
+        audioSessionShared = true;
         if (await _dictation.invokeMethod<bool>('start', locale.replaceAll('_', '-')) == true) {
           return SpeechStart.started;
         }
@@ -292,6 +369,7 @@ class DeviceSpeechService implements SpeechService {
       } on MissingPluginException {
         // An unavailable native channel must leave the composer usable.
       }
+      audioSessionShared = false;
       _dictation.setMethodCallHandler(null);
       return SpeechStart.unsupported;
     }
@@ -356,6 +434,7 @@ class DeviceSpeechService implements SpeechService {
       try {
         return (await _dictation.invokeMethod<String>('stop')) ?? '';
       } finally {
+        audioSessionShared = false;
         _dictation.setMethodCallHandler(null);
       }
     }
@@ -375,6 +454,7 @@ class DeviceSpeechService implements SpeechService {
   @override
   Future<void> cancel() async {
     if (_continuousIos) {
+      audioSessionShared = false;
       _dictation.setMethodCallHandler(null);
       try {
         await _dictation.invokeMethod<void>('cancel');
