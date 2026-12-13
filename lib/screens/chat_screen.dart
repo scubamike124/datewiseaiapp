@@ -108,7 +108,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   /// (native voice activity) and speaking interrupts the coach. Null on Android/web/tests with a plain recognizer, and
   /// outside the hands-free conversation; the one-turn flow below then works as before.
   DuplexSpeech? get _duplex {
-    final speech = _speech;
+    final Object speech = _speech; // Object: SpeechService and DuplexSpeech are unrelated, so only Object promotes
     return speech is DuplexSpeech && speech.duplexActive && _handsFree ? speech : null;
   }
 
