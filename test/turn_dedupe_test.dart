@@ -233,6 +233,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('reply-failed-notice')), findsOneWidget);
     expect(find.byKey(const ValueKey('retry')), findsOneWidget);
-    expect(find.textContaining('Try again in a few seconds'), findsOneWidget);
+    expect(find.textContaining('Try again in a moment'), findsOneWidget);
   });
 }

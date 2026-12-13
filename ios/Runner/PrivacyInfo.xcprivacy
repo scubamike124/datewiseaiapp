@@ -24,7 +24,7 @@
     for tracking.
   Not collected: contact info, identifiers, location, health, diagnostics,
   other usage data, audio (Apple's speech recognition may process audio; DateWise never
-  receives or stores it, and only text leaves the app). A one-way hash of the IP address (or IPv6
+  receives or stores it; only text, and Apple's signed subscription proof, leave the app). A one-way hash of the IP address (or IPv6
   network block) is used only for short-lived rate limiting (about a
   minute) and is disclosed in the privacy policy.
 

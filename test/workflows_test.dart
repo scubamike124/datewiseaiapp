@@ -226,6 +226,7 @@ void main() {
       expect(step, contains("if: inputs.coach_backend != 'staging'"));
       expect(step, contains('SPEECH_URL: \${{ vars.DW_KOKORO_SPEECH_URL }}'));
       expect(step, contains('exit 1'));
+      expect(step, contains(r'! "$SPEECH_URL" =~ ^https://[.-]*[a-zA-Z0-9]'), reason: 'https://. has no host');
       expect(step, contains('names the Sandbox-only trial server'));
       expect(step, contains("tr 'A-Z' 'a-z'"), reason: 'macOS bash 3.2 has no lower-casing expansion');
       // No trial fallback left in the build step: production gets the repository variable or the guard stops the run.

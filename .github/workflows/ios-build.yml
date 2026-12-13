@@ -308,8 +308,8 @@ jobs:
             echo "::error::coach_backend=production needs the repository variable DW_KOKORO_SPEECH_URL (the production speech server origin). It is unset, and the Sandbox-only trial origin is never used for an App Store build (real customers would get 'audio unavailable'). Set it, or build with coach_backend=staging for TestFlight. See docs/launch/WORKER_DEPLOY_RUNBOOK.md."
             exit 1
           fi
-          if [[ ! "$SPEECH_URL" =~ ^https://[a-zA-Z0-9.-]+/?$ ]]; then
-            echo "::error::DW_KOKORO_SPEECH_URL must be an https origin with no path."
+          if [[ ! "$SPEECH_URL" =~ ^https://[a-zA-Z0-9.-]+/?$ || ! "$SPEECH_URL" =~ ^https://[.-]*[a-zA-Z0-9] ]]; then
+            echo "::error::DW_KOKORO_SPEECH_URL must be an https origin with a host name and no path."
             exit 1
           fi
           if [[ "$(norm "$SPEECH_URL")" == "$(norm "$TRIAL_URL")" || "$(norm "$SPEECH_URL")" == *trial* ]]; then

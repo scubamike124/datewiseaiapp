@@ -896,7 +896,7 @@ abstract class AppLocalizations {
   /// No description provided for @benefitVoice.
   ///
   /// In en, this message translates to:
-  /// **'Voice practice: speak and hear replies on your device'**
+  /// **'Voice practice: speak with your coach and hear its replies'**
   String get benefitVoice;
 
   /// No description provided for @benefitPlan.
@@ -1051,7 +1051,7 @@ abstract class AppLocalizations {
   /// No description provided for @coachDuplicateRetry.
   ///
   /// In en, this message translates to:
-  /// **'That reply didn’t come through. Tap Try again in a few seconds.'**
+  /// **'That reply didn’t come through yet. Tap Try again in a moment.'**
   String get coachDuplicateRetry;
 
   /// No description provided for @coachVoiceTrialLimit.

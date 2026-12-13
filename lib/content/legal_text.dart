@@ -78,7 +78,7 @@ DateWise AI ("DateWise AI", "we", "us") provides an AI dating-coaching app with 
 # Service providers
 - Cloudflare (Workers AI, running Meta's Llama model) generates the AI coaching replies, only after you agree; inputs are processed to return a reply and are not used to train models.
 - Apple processes subscriptions and provides speech recognition. On iPhone, Apple may process voice audio when needed for your language.
-- Railway hosts DateWise’s speech service. To speak a coach’s reply, the reply text is sent to it so it can render the audio; it receives no audio from you and no account or identity details.
+- Railway hosts DateWise’s speech service. To speak a coach’s reply, the reply text is sent to it so it can render the audio; it receives the reply text and Apple’s signed subscription proof (which it checks and does not store), but no audio from you and no account or identity details.
 - Find a table (on first-date plans, iPhone and iPad) opens Apple Maps only when you tap it, with a general search for restaurants. DateWise sends no conversation content and no location; Apple Maps uses your device's own location settings. There is no booking inside the app. Apple Maps' own privacy policy applies to your search.
 - These providers process data only to provide their service to us.
 
@@ -186,7 +186,7 @@ DateWise AI ("DateWise AI", "nosotros") ofrece una app de coaching de citas con 
 # Proveedores de servicios
 - Cloudflare (Workers AI, que ejecuta el modelo Llama de Meta) genera las respuestas de coaching con IA, solo después de que aceptes; los datos se procesan para devolver una respuesta y no se usan para entrenar modelos.
 - Apple procesa las suscripciones y ofrece el reconocimiento de voz. En el iPhone, Apple puede procesar el audio cuando tu idioma lo necesita.
-- Railway aloja el servicio de voz de DateWise. Para decir en voz alta la respuesta de un coach, el texto de la respuesta se envía a ese servicio para generar el audio; no recibe tu audio ni datos de tu cuenta o identidad.
+- Railway aloja el servicio de voz de DateWise. Para decir en voz alta la respuesta de un coach, el texto de la respuesta se envía a ese servicio para generar el audio; recibe el texto de la respuesta y la prueba de suscripción firmada por Apple (que verifica y no guarda), pero no tu audio ni datos de tu cuenta o identidad.
 - Buscar mesa (en los planes de primera cita, iPhone y iPad) abre Apple Maps solo cuando lo tocas, con una búsqueda general de restaurantes. DateWise no envía contenido de tus conversaciones ni tu ubicación; Apple Maps usa la configuración de ubicación de tu dispositivo. No hay reservas dentro de la app. La política de privacidad de Apple Maps se aplica a tu búsqueda.
 - Estos proveedores procesan datos solo para prestarnos su servicio.
 

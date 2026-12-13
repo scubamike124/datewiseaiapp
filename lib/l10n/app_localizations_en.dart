@@ -481,7 +481,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get benefitVoice =>
-      'Voice practice: speak and hear replies on your device';
+      'Voice practice: speak with your coach and hear its replies';
 
   @override
   String get benefitPlan =>
@@ -579,7 +579,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get coachDuplicateRetry =>
-      'That reply didn’t come through. Tap Try again in a few seconds.';
+      'That reply didn’t come through yet. Tap Try again in a moment.';
 
   @override
   String get coachVoiceTrialLimit =>

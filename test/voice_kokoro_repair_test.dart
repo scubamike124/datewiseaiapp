@@ -204,6 +204,31 @@ void main() {
     expect(service.lastFailureWasTrialLimit, isFalse);
   });
 
+  test('the trial-limit flag is cleared by stop() and once Kokoro speaks again', () async {
+    DeviceVoiceService.unavailableNoticeTimeout = const Duration(milliseconds: 50);
+    var limited = true;
+    final player = _FakePlayer();
+    final backend = KokoroSpeechAudioBackend(
+      baseUrl: _base,
+      player: player,
+      client: MockClient((_) async => limited
+          ? http.Response('{"error":"speech_limit"}', 429)
+          : http.Response(jsonEncode({'timeline': _timeline, 'audio_url': '/clips/a.wav'}), 200)),
+    );
+    final service = DeviceVoiceService.forTesting(FlutterTts(), deviceVoices, audio: backend);
+    addTearDown(service.dispose);
+    await service.speak('Hi, I am glad you asked.', Coaches.ava);
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    expect(service.lastFailureWasTrialLimit, isTrue);
+    await service.stop();
+    limited = false;
+    await service.speak('Here is one thing you can try.', Coaches.ava);
+    player.emit(true);
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(service.lastFailureWasTrialLimit, isFalse, reason: 'Kokoro spoke again');
+    await service.stop();
+  });
+
   test('dispose stops the Kokoro backend: the player stops and its event stream closes', () async {
     final player = _FakePlayer();
     final backend = KokoroSpeechAudioBackend(baseUrl: _base, player: player, client: _renderer([]));

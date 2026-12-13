@@ -599,7 +599,9 @@ class AppState extends ChangeNotifier {
     if (!saved) return;
 
     // "Try again" after a 409 (the server still holds, or has just answered, this turn): wait out its Retry-After
-    // first (Stop ends the wait), so the retry is not refused again at once.
+    // first (Stop ends the wait), so the retry is not refused again at once. Never longer than the server's 30 s window.
+    final latest = DateTime.now().add(const Duration(seconds: 35));
+    if (notBefore != null && notBefore.isAfter(latest)) notBefore = latest;
     while (notBefore != null && coachMsg.status == MessageStatus.ok) {
       final wait = notBefore.difference(DateTime.now());
       if (wait <= Duration.zero) break;
@@ -686,7 +688,7 @@ class AppState extends ChangeNotifier {
           ..text = ''
           ..failedStatus = 409
           ..failedCode = CoachLimitCode.duplicateRequest
-          ..failedRetryAt = DateTime.now().add(Duration(seconds: (duplicateRetryAfter ?? 0) > 0 ? duplicateRetryAfter! : 5))
+          ..failedRetryAt = DateTime.now().add(Duration(seconds: ((duplicateRetryAfter ?? 0) > 0 ? duplicateRetryAfter! : 5).clamp(1, 35)))
           ..failure = null;
         duplicate = false;
       }

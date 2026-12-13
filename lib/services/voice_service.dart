@@ -200,6 +200,8 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
   /// Base URL of the server-rendered Kokoro speech service (lib/avatar/kokoro_audio_backend.dart). Kokoro is the coaches'
   /// voice on iOS by default (this service, with no setup); it does not need DW_AVATAR_AUDIO_PATH. A build can point it
   /// elsewhere with --dart-define=DW_KOKORO_SPEECH_URL=https://..., or pass an empty value to use the device voice.
+  /// Unsigned and local builds (no define) carry the Sandbox-only trial origin; the signed production build never does
+  /// (.github/workflows/ios-build.yml fails without a non-trial DW_KOKORO_SPEECH_URL).
   static const String kokoroSpeechUrl = String.fromEnvironment('DW_KOKORO_SPEECH_URL', defaultValue: kokoroTrialOrigin);
 
   /// How long to wait for the native path to start playing before giving
@@ -443,7 +445,10 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
     if (_audioGeneration != _generation) return; // a stopped or replaced utterance
     switch (e) {
       case SpeechAudioStarted(:final latency):
-        if (_kokoro) voiceUnavailable.value = false;
+        if (_kokoro) {
+          voiceUnavailable.value = false;
+          lastFailureWasTrialLimit = false;
+        }
         _audioWatchdog?.cancel();
         _startTimeouts = 0;
         _audioEverStarted = true;
@@ -478,6 +483,11 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
         _chunkEnded(ok: !interrupted);
       case SpeechAudioError(:final started, :final trialLimit):
         if (trialLimit) _trialLimitPending = true;
+        if (started) {
+          // A failure in mid-playback is never the allowance answer.
+          _trialLimitPending = false;
+          lastFailureWasTrialLimit = false;
+        }
         if (_audio is KokoroSpeechAudioBackend && started) {
           VoiceTiming.mark('kokoro_playback_error');
           kokoroFailures.value++;
@@ -1129,6 +1139,7 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
   @override
   Future<void> stop() async {
     _generation++;
+    _trialLimitPending = false;
     _reply?.cancel(); // wakes a sequencer waiting for more of a streamed reply
     resetKokoroPrefetch();
     _releaseChunk();
