@@ -6,6 +6,7 @@ import 'package:speech_to_text/speech_to_text.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../models/coach.dart';
+import 'voice_diagnostics.dart';
 
 /// How a recording start ended.
 enum SpeechStart {
@@ -191,9 +192,11 @@ class DeviceSpeechService implements SpeechService, DuplexSpeech {
 
   Future<void> _reply(String method, int turn) async {
     if (!_continuousIos) return;
+    VoiceDiagnostics.log('dart -> native $method($turn)');
     try {
       await _dictation.invokeMethod<void>(method, turn);
-    } on PlatformException {
+    } on PlatformException catch (e) {
+      VoiceDiagnostics.log('$method failed: ${e.code} ${e.message}');
       // The listener ended meanwhile.
     } on MissingPluginException {
       // No native engine.
@@ -330,7 +333,10 @@ class DeviceSpeechService implements SpeechService, DuplexSpeech {
     void Function()? onUnsupported,
     void Function(String words)? onEnded,
   }) async {
-    if (!await ensureReady()) return _denied ? SpeechStart.denied : SpeechStart.unsupported;
+    if (!await ensureReady()) {
+      VoiceDiagnostics.log('speech start: recognizer not ready (denied=$_denied)');
+      return _denied ? SpeechStart.denied : SpeechStart.unsupported;
+    }
     _words = '';
     _interrupted = false;
     _finalResult = Completer<void>();
@@ -343,10 +349,13 @@ class DeviceSpeechService implements SpeechService, DuplexSpeech {
       _locales = const [];
     }
     final locale = SpeechService.pickLocale(_locales!, [localeId, ...fallbackLocales]);
+    VoiceDiagnostics.log('speech start: duplex=$_continuousIos locale=$locale (wanted $localeId, ${_locales!.length} recognizer locales)');
     if (_continuousIos) {
       _dictation.setMethodCallHandler((call) async {
+        if (call.method == 'diag') VoiceDiagnostics.log('native: ${call.arguments}');
         if (call.method == 'words') onWords(call.arguments as String);
         if (call.method == 'interrupted') {
+          VoiceDiagnostics.log('native: capture lost (interrupted)');
           audioSessionShared = false;
           _interrupted = true;
           onUnsupported?.call();
@@ -362,11 +371,15 @@ class DeviceSpeechService implements SpeechService, DuplexSpeech {
         // The native listener owns the audio session before the first sound, so the coach shares it from here.
         audioSessionShared = true;
         if (await _dictation.invokeMethod<bool>('start', locale.replaceAll('_', '-')) == true) {
+          VoiceDiagnostics.log('native start: ok');
           return SpeechStart.started;
         }
-      } on PlatformException {
+        VoiceDiagnostics.log('native start: returned false');
+      } on PlatformException catch (e) {
+        VoiceDiagnostics.log('native start: PlatformException ${e.code} ${e.message}');
         // The input route disappeared or Apple speech could not start.
       } on MissingPluginException {
+        VoiceDiagnostics.log('native start: no native channel');
         // An unavailable native channel must leave the composer usable.
       }
       audioSessionShared = false;

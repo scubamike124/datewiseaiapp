@@ -546,6 +546,24 @@ final class AmberHandsFreeConversationTests: XCTestCase {
         XCTAssertEqual(finals.map(\.interrupted), [false, false])
     }
 
+    /// The owner's device run: one start, then several spoken turns with no further start (no tap) between them.
+    func testSeveralTurnsRunOnOneStartWithoutAnyFurtherStart() async {
+        let conversation = await startedConversation()
+        for turn in 1...4 {
+            say("Question \(turn)")
+            XCTAssertEqual(finals.last?.text, "Question \(turn)")
+            conversation.replyStarted(turn: finals.last!.turn)
+            XCTAssertTrue(listener.companionSpeaking)
+            conversation.replyFinished(turn: finals.last!.turn)
+            XCTAssertFalse(listener.companionSpeaking, "back to listening after every reply")
+            XCTAssertTrue(conversation.isActive)
+        }
+        XCTAssertEqual(finals.count, 4)
+        XCTAssertEqual(listener.startCount, 1, "the microphone was started once for the whole conversation")
+        XCTAssertEqual(listener.stopCount, 0, "and never stopped between turns")
+        XCTAssertEqual(conversation.statusText, "phase=listening turn=4")
+    }
+
     func testBargeInCancelsTheReplyAtOnceAndTheNextTurnIsFlaggedInterrupted() async {
         let conversation = await startedConversation()
         say("Tell me a story")
@@ -682,6 +700,98 @@ final class AmberDuplexListenerTests: XCTestCase {
         state.setCompanionSpeaking(true)
         for _ in 0..<8 { state.process(buffer(amplitude: 0.5)) }
         XCTAssertEqual(events.all, [.voiceStarted(duringCompanionSpeech: true)])
+    }
+
+    func testCaptureHealthRestartsADeadOrSilentEngine() {
+        typealias Health = AmberCaptureHealth
+        XCTAssertEqual(Health.action(engineRunning: true, categoryIsPlayAndRecord: true, secondsSinceBuffer: 0.1), .none)
+        XCTAssertEqual(Health.action(engineRunning: false, categoryIsPlayAndRecord: true, secondsSinceBuffer: 0.1), .restart,
+                       "the engine stopped itself (configuration change)")
+        XCTAssertEqual(Health.action(engineRunning: true, categoryIsPlayAndRecord: false, secondsSinceBuffer: 0.1), .restart,
+                       "someone else changed the audio category (the coach's voice path)")
+        XCTAssertEqual(Health.action(engineRunning: true, categoryIsPlayAndRecord: true, secondsSinceBuffer: 5), .restart,
+                       "running but no audio arriving")
+    }
+
+    func testTheRecognizerGetsMonoAudioFromAMultiChannelInput() {
+        let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16_000, channels: 2, interleaved: false)!
+        let source = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 160)!
+        source.frameLength = 160
+        for channel in 0..<2 { for frame in 0..<160 { source.floatChannelData![channel][frame] = Float(channel + 1) / 10 } }
+        let mono = AmberDuplexTapState.recognizerBuffer(source)
+        XCTAssertEqual(mono.format.channelCount, 1)
+        XCTAssertEqual(mono.frameLength, 160)
+        XCTAssertEqual(mono.format.sampleRate, 16_000)
+        XCTAssertEqual(mono.floatChannelData![0][0], 0.1, "the first (processed voice) channel")
+        let alreadyMono = buffer(amplitude: 0.2)
+        XCTAssertTrue(AmberDuplexTapState.recognizerBuffer(alreadyMono) === alreadyMono, "mono input is passed through")
+    }
+
+    func testSteadyNoiseKeepsVoiceActiveUntilTheTranscriptRuleEndsIt() {
+        let events = TapEvents()
+        let state = AmberDuplexTapState(config: .echoCancelled, onEvent: { events.add($0) })
+        // A fan or television: steady, above the detector's threshold, never silent.
+        for _ in 0..<60 { state.process(buffer(amplitude: 0.1)) }
+        XCTAssertEqual(events.all, [.voiceStarted(duringCompanionSpeech: false)], "voice never ends by itself")
+        XCTAssertTrue(state.snapshot().voiceActive)
+        XCTAssertGreaterThan(state.snapshot().buffers, 0)
+
+        state.forceVoiceEnd(learnNoise: true)
+        XCTAssertFalse(state.snapshot().voiceActive)
+        for _ in 0..<20 { state.process(buffer(amplitude: 0.1)) }
+        XCTAssertEqual(events.all.count, 1, "the same noise is now the room's floor, not speech")
+        for _ in 0..<4 { state.process(buffer(amplitude: 0.7)) }
+        XCTAssertEqual(events.all.last, .voiceStarted(duringCompanionSpeech: false), "real speech is heard again")
+    }
+
+    func testForcedEndWithoutLearningKeepsThePreSpeechFloor() {
+        let events = TapEvents()
+        let state = AmberDuplexTapState(config: .echoCancelled, onEvent: { events.add($0) })
+        for _ in 0..<4 { state.process(buffer(amplitude: 0.3)) }
+        let floor = state.snapshot().noiseFloorDB
+        state.forceVoiceEnd(learnNoise: false)
+        XCTAssertFalse(state.snapshot().voiceActive)
+        XCTAssertEqual(state.snapshot().noiseFloorDB, floor, "the person's own level is not learned as noise")
+    }
+
+    private func decide(
+        voice: Bool = true, finishing: Bool = false, companion: Bool = false, text: Bool = true,
+        sinceChange: Double = 4, voiceFor: Double = 4, level: Float = -30, floor: Float = -58, spread: Float = 20
+    ) -> AmberEndOfTurn.Decision {
+        AmberEndOfTurn.decide(
+            voiceActive: voice, finishing: finishing, companionSpeaking: companion, hasText: text,
+            secondsSinceTranscriptChange: sinceChange, secondsVoiceActive: voiceFor,
+            levelDB: level, noiseFloorDB: floor, levelSpreadDB: spread)
+    }
+
+    func testStagnationNeverCutsOffSpeechThatIsStillMoving() {
+        XCTAssertEqual(decide(), .none, "speech-like level and moving levels: the person is still talking")
+        XCTAssertEqual(decide(level: -30, spread: 2), .endTurn, "flat audio and a frozen transcript: steady noise")
+        XCTAssertEqual(decide(level: -55, spread: 20), .endTurn, "level back near the floor: the person stopped")
+        XCTAssertEqual(decide(sinceChange: 2.5, level: -55), .none, "not yet 3 seconds")
+        XCTAssertEqual(decide(companion: true, level: -55, spread: 2), .none, "the coach's echo is never a turn")
+        XCTAssertEqual(decide(finishing: true, level: -55), .none)
+        XCTAssertEqual(decide(voice: false, level: -55), .none)
+    }
+
+    func testVoiceWithoutWordsEndsAfterEightSeconds() {
+        XCTAssertEqual(decide(text: false, voiceFor: 7), .none)
+        XCTAssertEqual(decide(text: false, voiceFor: 9), .endNoise)
+    }
+
+    func testRecoveryPolicyCapsCoalescesAndResets() {
+        var policy = AmberRecoveryPolicy()
+        XCTAssertEqual(policy.request(now: 10), .restart)
+        XCTAssertEqual(policy.request(now: 10.4), .coalesced, "the notification and the watchdog are one restart")
+        XCTAssertEqual(policy.count, 1)
+        policy.audioArrived(lastBufferUptime: 9)
+        XCTAssertEqual(policy.count, 1, "a buffer from before the restart does not count")
+        policy.audioArrived(lastBufferUptime: 10.2)
+        XCTAssertEqual(policy.count, 0, "audio flows again: the counter is reset at once")
+        var results: [AmberRecoveryPolicy.Decision] = []
+        for index in 0..<7 { results.append(policy.request(now: 100 + Double(index) * 2)) }
+        XCTAssertEqual(Array(results.prefix(6)), Array(repeating: .restart, count: 6))
+        XCTAssertEqual(results.last, .giveUp, "more than six restarts without audio ends the conversation")
     }
 
     func testTheRequestIsClearedWithoutBuffersBeingKept() {

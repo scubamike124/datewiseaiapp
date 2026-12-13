@@ -14,6 +14,7 @@ import '../services/coach_usage.dart';
 import '../services/reply_language.dart';
 import '../services/speech_service.dart';
 import '../services/store_service.dart';
+import '../services/voice_diagnostics.dart';
 import '../services/voice_service.dart';
 import '../services/voice_timing.dart';
 import '../services/voice_turns.dart';
@@ -122,6 +123,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
 
   /// The user began to speak ([interrupted]: over the coach). Barge-in stops the coach and the reply at once.
   void _onDuplexTurnStart(bool interrupted) {
+    VoiceDiagnostics.log('dart: turnStart interrupted=$interrupted ${_diagState()}');
     if (!mounted || !_listening || _duplex == null) return;
     if (!interrupted) return;
     VoiceTiming.mark('barge_in');
@@ -131,6 +133,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
 
   /// The user's turn ended on silence with [text]. The microphone stays open; the reply is spoken as usual.
   Future<void> _onDuplexFinal(String text, int turn, bool interrupted) async {
+    VoiceDiagnostics.log('dart: final turn=$turn ${text.trim().length} chars interrupted=$interrupted ${_diagState()}');
     if (!mounted || !_listening || _duplex == null) return;
     final words = text.trim();
     if (words.isEmpty || turn == _lastDuplexTurn) return;
@@ -154,7 +157,9 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     if (turn == null || duplex == null) return;
     _duplexTurn = null;
     final gen = _listenGen;
+    VoiceDiagnostics.log('dart: reply of turn $turn is over, waiting for the coach to finish speaking');
     unawaited((spoken ?? Future<bool>.value(true)).whenComplete(() {
+      VoiceDiagnostics.log('dart: coach finished speaking turn $turn: telling the listener ${_diagState()}');
       unawaited(duplex.replyFinished(turn));
       if (mounted && gen == _listenGen && _listening) _armIdle(gen);
     }));
@@ -296,6 +301,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         final turn = _duplexTurn;
         if (turn != null && !_duplexStarted && _duplex != null) {
           _duplexStarted = true;
+          VoiceDiagnostics.log('dart: reply text started for turn $turn');
           unawaited(_duplex!.replyStarted(turn));
         }
       }
@@ -392,6 +398,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         return;
       }
       if (_recordedText(_partial).isNotEmpty) return;
+      VoiceDiagnostics.log('dart: idle timeout (${VoiceTurns.idleTimeout.inSeconds}s of quiet): ending the conversation');
       _listenGen++;
       _keepListening = false;
       _recordedSegments.clear();
@@ -579,6 +586,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   // --- Voice session ------------------------------------------------------
 
   Future<void> _enterVoice({bool record = false}) async {
+    VoiceDiagnostics.log('dart: voice mode entered (record=$record)');
     if (!await _speech.ensureReady()) {
       if (mounted) {
         setState(() {});
@@ -621,6 +629,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   }
 
   void _exitVoice() {
+    VoiceDiagnostics.log('dart: voice mode exit ${_diagState()}');
     _voice.stop();
     _handsFree = false;
     _clearTurnTimers();
@@ -681,6 +690,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     // in it; each with its regional fallbacks (es-MX → es-US → es-ES → es).
     final micLanguage = _micLanguage ?? ReplyLanguage.forMic(_state.selectedCoach, _state.activeThread?.messages ?? const []);
     final locales = SpeechService.localesFor(micLanguage);
+    final Object speechObject = _speech;
+    VoiceDiagnostics.log('dart: listening starts. duplex selected=${_duplex != null} '
+        '(speech is DuplexSpeech=${speechObject is DuplexSpeech}, '
+        'duplexActive=${speechObject is DuplexSpeech && speechObject.duplexActive}, handsFree=$_handsFree) ${_diagState()}');
     final ended = Completer<String>();
     _duplexTurn = null;
     _duplexStarted = false;
@@ -721,6 +734,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       return;
     }
     _starting = false;
+    VoiceDiagnostics.log('dart: speech start result=$result');
     if (result != SpeechStart.started) {
       _listenFailed(result);
       return;
@@ -742,6 +756,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   }
 
   void _listenFailed(SpeechStart why, {bool interrupted = false}) {
+    VoiceDiagnostics.log('dart: listening failed why=$why interrupted=$interrupted ${_diagState()}');
     final draft = _recordedText(_partial);
     final gen = ++_listenGen;
     _keepListening = false;
@@ -773,6 +788,13 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       if (!mounted || gen != _listenGen) return;
       _say(notice);
     }));
+    // The temporary diagnostic log opens by itself after a failed hands-free start (not after a denied permission).
+    final Object speech = _speech;
+    if (kVoiceDiagnosticsEnabled && why != SpeechStart.denied && speech is DuplexSpeech && speech.duplexActive) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(showVoiceDiagnostics(context));
+      });
+    }
   }
 
   /// Microphone or speech permission denied: says so, with "Open Settings"
@@ -792,7 +814,12 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     ));
   }
 
+  /// A compact view of the voice state for the diagnostic log.
+  String _diagState() => '[voiceMode=$_voiceMode listening=$_listening starting=$_starting handsFree=$_handsFree '
+      'duplexTurn=$_duplexTurn responding=${_state.isResponding} speaking=${_voice.speaking.value}]';
+
   Future<void> _toggleListening() async {
+    VoiceDiagnostics.log('dart: mic tapped ${_diagState()}');
     if (_listening) {
       if (!_keepListening) return;
       _keepListening = false;
@@ -850,6 +877,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       .whenComplete(() => _captureCancellation = null);
 
   void _stopVoiceTurn() {
+    VoiceDiagnostics.log('dart: stop/end conversation tapped ${_diagState()}');
     final cancelCapture = _listening || _starting;
     _handsFree = false;
     _clearTurnTimers();
@@ -941,6 +969,16 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                 onTap: () {
                   Navigator.pop(ctx);
                   _openMicLanguage();
+                },
+              ),
+            if (kVoiceDiagnosticsEnabled && _speech is DuplexSpeech && (_speech as DuplexSpeech).duplexActive)
+              _SheetTile(
+                key: const ValueKey('menu-voice-diagnostics'),
+                icon: Icons.bug_report_outlined,
+                label: 'Voice diagnostics (temporary)',
+                onTap: () {
+                  Navigator.pop(ctx);
+                  showVoiceDiagnostics(context);
                 },
               ),
             _SheetTile(
