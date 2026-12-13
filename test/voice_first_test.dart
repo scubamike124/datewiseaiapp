@@ -20,7 +20,9 @@ import 'package:datewise_ai/models/chat_message.dart';
 import 'package:datewise_ai/models/coach.dart';
 import 'package:datewise_ai/models/tier.dart';
 import 'package:datewise_ai/models/user_profile.dart';
+import 'package:datewise_ai/screens/chat_screen.dart';
 import 'package:datewise_ai/screens/shell.dart';
+import 'package:provider/provider.dart';
 import 'package:datewise_ai/services/ai_service.dart';
 import 'package:datewise_ai/services/backend_ai_service.dart';
 import 'package:datewise_ai/services/coach_limit_messages.dart';
@@ -184,7 +186,9 @@ void main() {
       expect(VoiceTurns.endOfTurnPause('I think so.'), VoiceTurns.completePause);
       expect(VoiceTurns.endOfTurnPause('¿Qué le contesto a Ana?'), VoiceTurns.completePause);
       // Short answers are complete: no 2.8 s wait after "yes".
-      for (final w in ['yes', 'Yes.', 'okay thanks', 'sure', 'Sí', 'claro', 'no gracias', 'Thank you', 'nope', 'Vale', 'Bueno sí']) {
+      for (final w in ['yes', 'Yes.', 'okay thanks', 'sure', 'Sí', 'claro', 'no gracias', 'Thank you', 'nope', 'Vale', 'Bueno sí',
+        'Sounds good', 'sounds great', 'Me too', 'not yet', 'Of course', 'got it', 'Perfecto', 'Yo también', 'Todavía no',
+        'por supuesto', 'Entendido.']) {
         expect(VoiceTurns.endOfTurnPause(w), VoiceTurns.completePause, reason: w);
       }
     });
@@ -575,6 +579,44 @@ void main() {
     expect(find.byKey(const ValueKey('voice-quality-tip')), findsOneWidget);
     expect(find.text(_en.voiceQualityTip), findsOneWidget);
     expect(app.state.voiceTipShown, isTrue);
+    await _advance(t, const Duration(seconds: 3));
+    await t.pumpWidget(const SizedBox());
+    await _advance(t, const Duration(seconds: 3));
+  });
+
+  testWidgets('"Type instead" ends the conversation and shows the tip; a tab switch never does (no build-time snackbar)',
+      (t) async {
+    const channel = MethodChannel('flutter_tts');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async => 1);
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    List<Map<String, String>> basic() => [
+          {'name': 'Samantha', 'locale': 'en-US', 'gender': 'female', 'quality': 'default', 'identifier': 'com.apple.voice.compact.en-US.Samantha'},
+        ];
+
+    // A tab switch while talking: the voice session ends during build; no tip, no exception, not marked shown.
+    final app = await _pump(t, speech: _Mic(), voice: DeviceVoiceService.forTesting(FlutterTts(), basic()));
+    await _talk(t);
+    await t.pump();
+    t.element(find.byType(ChatScreen)).read<ShellController>().go(AppTab.home);
+    await t.pump();
+    await t.pump();
+    expect(t.takeException(), isNull);
+    expect(find.byKey(const ValueKey('voice-quality-tip')), findsNothing);
+    expect(app.state.voiceTipShown, isFalse, reason: 'still owed to the user');
+    await _advance(t, const Duration(seconds: 3));
+    await t.pumpWidget(const SizedBox());
+    await _advance(t, const Duration(seconds: 3));
+
+    // "Type instead" from the voice dock.
+    final app2 = await _pump(t, speech: _Mic(), voice: DeviceVoiceService.forTesting(FlutterTts(), basic()));
+    await _talk(t);
+    await t.pump();
+    await t.tap(find.byIcon(Icons.keyboard_alt_outlined));
+    await t.pump();
+    expect(t.takeException(), isNull);
+    expect(find.byKey(const ValueKey('voice-quality-tip')), findsOneWidget);
+    expect(app2.state.voiceTipShown, isTrue);
     await _advance(t, const Duration(seconds: 3));
     await t.pumpWidget(const SizedBox());
     await _advance(t, const Duration(seconds: 3));

@@ -36,11 +36,12 @@ class VoiceTurns {
     'yes', 'no', 'yeah', 'yep', 'yup', 'nope', 'sure', 'thanks', 'thank you', 'thanks a lot', 'okay thanks',
     'ok thanks', 'okay sure', 'ok sure', 'yes please', 'no thanks', 'no thank you', 'yes thanks', 'sounds good',
     'got it', 'of course', 'absolutely', 'definitely', 'perfect', 'great', 'exactly', 'right', 'correct',
-    'not really', 'i agree', 'i do', "i don't", 'maybe',
+    'not really', 'i agree', 'i do', "i don't", 'maybe', 'sounds great', 'me too', 'not yet',
     // Spanish
     'sí', 'si', 'vale', 'gracias', 'claro', 'bueno sí', 'bueno si', 'sí gracias', 'si gracias', 'no gracias',
     'claro que sí', 'muchas gracias', 'de acuerdo', 'está bien', 'esta bien', 'perfecto', 'exacto', 'listo',
-    'por supuesto', 'tal vez', 'quizás', 'quizas', 'para nada', 'sí claro', 'si claro',
+    'por supuesto', 'tal vez', 'quizás', 'quizas', 'para nada', 'sí claro', 'si claro', 'yo también', 'yo tambien',
+    'todavía no', 'todavia no', 'entendido',
   };
 
   static final _sentenceEnd = RegExp(r'[.!?…。]["”»)]*$');

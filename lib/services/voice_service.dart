@@ -580,7 +580,7 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
     // more natural, so quality comes first, then the coach's known names.
     int score(Map<String, String> v) {
       final rank = nameRank(v, profile.preferredNames);
-      return quality(v) * 1000 + (rank >= 0 ? 100 - rank : 0);
+      return quality(v) * 1000 + (rank >= 0 ? 100 - rank : 0) + basicVoiceRank(v);
     }
 
     Map<String, String>? best(bool Function(Map<String, String>) accept) {
@@ -631,6 +631,18 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
     if (_basicMale.contains(name)) return 'male';
     if (_basicFemale.contains(name)) return 'female';
     return null;
+  }
+
+  /// Among the basic (Eloquence / novelty) voices, the plainest first: Eddy and Reed, Flo, Sandy and Shelley before
+  /// the character voices (Grandpa, Grandma, Rocko…). 0 for any other voice.
+  @visibleForTesting
+  static int basicVoiceRank(Map<String, String> v) {
+    final q = voiceQuality(v);
+    if (q != qualityEloquence && q != qualityNovelty) return 0;
+    final name = (v['name'] ?? '').split(RegExp(r'[(]')).first.trim().toLowerCase();
+    const plainest = ['eddy', 'reed', 'flo', 'sandy', 'shelley'];
+    final i = plainest.indexOf(name);
+    return i < 0 ? 0 : 60 - i;
   }
 
   static const qualityNovelty = 0, qualityEloquence = 1, qualityCompact = 2, qualityDefault = 3;

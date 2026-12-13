@@ -90,6 +90,23 @@ void main() {
       expect(DeviceVoiceService.basicVoiceGender(_v('Paulina', 'es-MX', 'female', 'com.apple.voice.compact.es-MX.Paulina')), isNull);
     });
 
+    test('among basic voices: Eddy/Reed and Flo/Sandy/Shelley before Grandpa, Grandma and Rocko', () {
+      final voices = [
+        _v('Grandpa', 'es-MX', 'male', 'com.apple.eloquence.es-MX.Grandpa'),
+        _v('Rocko', 'es-MX', 'male', 'com.apple.eloquence.es-MX.Rocko'),
+        _v('Reed', 'es-MX', 'male', 'com.apple.eloquence.es-MX.Reed'),
+        _v('Eddy', 'es-MX', 'male', 'com.apple.eloquence.es-MX.Eddy'),
+        _v('Grandma', 'en-US', 'female', 'com.apple.eloquence.en-US.Grandma'),
+        _v('Shelley', 'en-US', 'female', 'com.apple.eloquence.en-US.Shelley'),
+        _v('Flo', 'en-US', 'female', 'com.apple.eloquence.en-US.Flo'),
+      ];
+      expect(_pick(voices, Coaches.diego), 'com.apple.eloquence.es-MX.Eddy');
+      expect(_pick(voices.where((v) => v['name'] != 'Eddy').toList(), Coaches.diego), 'com.apple.eloquence.es-MX.Reed');
+      expect(_pick(voices, Coaches.ava), 'com.apple.eloquence.en-US.Flo');
+      expect(_pick(voices.where((v) => v['name'] != 'Flo' && v['name'] != 'Shelley').toList(), Coaches.ava),
+          'com.apple.eloquence.en-US.Grandma', reason: 'only when nothing plainer exists');
+    });
+
     test('the chosen voice is logged once per change, not on every resume', () async {
       final logs = <String>[];
       final saved = debugPrint;

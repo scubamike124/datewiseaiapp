@@ -552,6 +552,11 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       _listening = false;
       _partial = '';
     });
+  }
+
+  /// "Type instead": the voice conversation ends from the dock (not from a tab switch, which runs during build).
+  void _typeInstead() {
+    _exitVoice();
     _maybeShowVoiceTip();
   }
 
@@ -1087,7 +1092,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                         busy: state.isResponding,
                         canStop: _listening || speaking || state.isResponding,
                         onToggle: _toggleListening,
-                        onKeyboard: _exitVoice,
+                        onKeyboard: _typeInstead,
                         onStop: _stopVoiceTurn,
                       )
                     : _Composer(
