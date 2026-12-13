@@ -137,20 +137,6 @@ class _Stt implements SpeechToText {
 bool _holdGesture(Widget w) =>
     w is GestureDetector && (w.onLongPress != null || w.onLongPressStart != null || w.onLongPressEnd != null);
 
-/// Answers the first reply; the second request for the same turn is refused as a duplicate (409).
-class _DuplicateSecondAI implements AIService {
-  int requests = 0;
-  @override
-  String get providerLabel => 'duplicate';
-  @override
-  Stream<String> streamReply(
-      {required List<ChatMessage> history, required SubscriptionTier tier, UserProfile? profile, Coach? coach}) {
-    requests++;
-    if (requests == 1) return Stream.value('Glad it helps.');
-    return Stream.error(const CoachUnavailableException('http', statusCode: 409, code: CoachLimitCode.duplicateRequest));
-  }
-}
-
 /// Refuses every reply like the coach backend does.
 class _FailingAI implements AIService {
   _FailingAI(this.error);
@@ -408,30 +394,30 @@ void main() {
     await t.pump();
   });
 
-  testWidgets('a 409 DUPLICATE_REQUEST in a voice turn is neither shown nor said; the mic simply re-opens', (t) async {
+  testWidgets('a 409 DUPLICATE_REQUEST with no reply in a voice turn is shown and said as a failure; the mic re-opens', (t) async {
     final mic = _Mic([
       [(Duration.zero, 'Sounds good')],
-      [(Duration.zero, 'Sounds good')], // the same turn sent twice
       const [],
     ]);
     final voice = ScriptedVoice();
-    final ai = _DuplicateSecondAI();
+    final ai = _FailingAI(const CoachUnavailableException('http',
+        statusCode: 409, code: CoachLimitCode.duplicateRequest, retryAfter: 5));
     final app = await _pump(t, speech: mic, voice: voice, ai: ai);
     await _talk(t);
-    await _advance(t, const Duration(milliseconds: 1600));
-    await settleReply(t, app.state);
-    expect(voice.spoken, ['Glad it helps.']);
+    await _advance(t, const Duration(milliseconds: 1700));
+    await t.pump();
+    expect(ai.requests, 1);
+    final reply = app.state.activeThread!.messages.last;
+    expect(reply.status, MessageStatus.failed, reason: 'a reply the server holds but this device never got is not dropped');
+    expect(reply.failedCode, CoachLimitCode.duplicateRequest);
+    expect(find.byKey(const ValueKey('reply-failed-notice')), findsOneWidget);
+    expect(find.byKey(const ValueKey('retry')), findsOneWidget);
+    expect(voice.spoken, [_en.coachDuplicateRetry]);
+    expect(mic.starts, 1);
     voice.finish();
     await t.pump();
     await t.pump();
-    expect(mic.starts, 2);
-    await _advance(t, const Duration(milliseconds: 1600));
-    await settleReply(t, app.state);
-    expect(ai.requests, 2);
-    expect(voice.spoken, ['Glad it helps.'], reason: 'the first reply is not said again, and no notice is said');
-    expect(find.byKey(const ValueKey('reply-failed-notice')), findsNothing);
-    expect(_users(app), ['Sounds good'], reason: 'the double-sent copy is dropped');
-    expect(mic.starts, 3, reason: 'hands-free goes on');
+    expect(mic.starts, 2, reason: 'hands-free does not hang: the microphone re-opens');
     await t.tap(find.byKey(const ValueKey('voice-stop')));
     await t.pump();
   });

@@ -179,6 +179,31 @@ void main() {
     await service.stop();
   });
 
+  test('the trial server\'s 429 speech_limit is reported as the voice trial limit, not "audio unavailable"; no Apple voice', () async {
+    DeviceVoiceService.unavailableNoticeTimeout = const Duration(milliseconds: 50);
+    var status = 429;
+    var body = '{"error":"speech_limit"}';
+    final player = _FakePlayer();
+    final backend = KokoroSpeechAudioBackend(baseUrl: _base, player: player, client: MockClient((_) async => http.Response(body, status)));
+    final service = DeviceVoiceService.forTesting(FlutterTts(), deviceVoices, audio: backend);
+    addTearDown(service.dispose);
+
+    await service.speak('Hi, I am glad you asked.', Coaches.ava);
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    expect(calls.where((c) => c == 'speak'), isEmpty, reason: 'never the Apple voice');
+    expect(service.kokoroFailures.value, 1);
+    expect(service.lastFailureWasTrialLimit, isTrue);
+    expect(player.plays, 0, reason: 'the "audio is unavailable" clip would say the wrong thing');
+
+    // A busy answer (warm_limit) or an outage is still plain "audio unavailable".
+    status = 429;
+    body = '{"error":"warm_limit"}';
+    await service.speak('Here is one thing you can try.', Coaches.ava);
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    expect(service.kokoroFailures.value, 2);
+    expect(service.lastFailureWasTrialLimit, isFalse);
+  });
+
   test('dispose stops the Kokoro backend: the player stops and its event stream closes', () async {
     final player = _FakePlayer();
     final backend = KokoroSpeechAudioBackend(baseUrl: _base, player: player, client: _renderer([]));

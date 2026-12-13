@@ -870,7 +870,7 @@ jobs:
           status_json=$(curl -fsS --max-time 15 "$url/?version") || fail "could not read staging version"
           got=$(node -e 'try{process.stdout.write(String(JSON.parse(process.argv[1]).version||""))}catch{}' "$status_json")
           node -e 'const x=JSON.parse(process.argv[1]).limits; if(x?.maxInputTokens!==4000 || x.maxOutputTokens!==300 || x.dailyNeurons!==3000 || x.sandboxNeurons!==3000 || x.boundedStagingQa!==true) process.exit(1)' "$status_json" || fail "staging caps do not match bounded QA"
-          echo "Staging caps verified: 4,000 input tokens, 300 output tokens, 1,000 daily neurons, 1,000 Sandbox neurons"
+          echo "Staging caps verified: 4,000 input tokens, 300 output tokens, 3,000 daily neurons, 3,000 Sandbox neurons"
           echo "staging ?version = ${got:-<none>}"
           [ "$got" = "chat-v7-cost-guard" ] || fail "staging ?version is ${got:-<none>}, expected chat-v7-cost-guard"
           # A v2 request without a token: 403 SUBSCRIPTION_REQUIRED (no model call).

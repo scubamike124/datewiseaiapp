@@ -417,6 +417,8 @@
   "tapToSend": "Stop and send",
   "tapToTalkHint": "Double-tap to start talking, then double-tap again to send",
   "coachPlaybackUnavailable": "The coach’s audio is unavailable right now. You can read the reply here.",
+  "coachDuplicateRetry": "That reply didn’t come through. Tap Try again in a few seconds.",
+  "coachVoiceTrialLimit": "The voice trial limit has been reached, so the coach can’t speak right now. You can read the reply here.",
   "voiceRecognitionUnavailable": "Speech recognition isn't available on this device right now. You can type your message instead.",
   "voiceLanguageUnsupported": "Voice isn't available for this language on this device. You can type your message instead.",
   "photoNoLongerAvailable": "Photo from an earlier version (no longer available)",

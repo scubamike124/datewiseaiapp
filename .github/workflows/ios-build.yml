@@ -293,6 +293,30 @@ jobs:
     # No secrets at job level: each step gets only the secrets it uses. The
     # check below sees only whether each secret is set ("true"/"false").
     steps:
+      # A production (App Store candidate) build must never ship the Sandbox-only trial speech origin: its server answers
+      # real customers 403, which the app shows as "audio unavailable", and it has a 3,000-character lifetime cap
+      # (backend/kokoro/server.mjs). Fails here, before any signing or build work.
+      - name: Production build needs a non-trial speech origin
+        if: inputs.coach_backend != 'staging'
+        env:
+          SPEECH_URL: ${{ vars.DW_KOKORO_SPEECH_URL }}
+          TRIAL_URL: ${{ env.KOKORO_TRIAL_ORIGIN }}
+        run: |
+          # macOS runners ship bash 3.2, which has no lower-casing expansion.
+          norm() { printf '%s' "$1" | tr 'A-Z' 'a-z' | sed 's#/*$##'; }
+          if [[ -z "$SPEECH_URL" ]]; then
+            echo "::error::coach_backend=production needs the repository variable DW_KOKORO_SPEECH_URL (the production speech server origin). It is unset, and the Sandbox-only trial origin is never used for an App Store build (real customers would get 'audio unavailable'). Set it, or build with coach_backend=staging for TestFlight. See docs/launch/WORKER_DEPLOY_RUNBOOK.md."
+            exit 1
+          fi
+          if [[ ! "$SPEECH_URL" =~ ^https://[a-zA-Z0-9.-]+/?$ ]]; then
+            echo "::error::DW_KOKORO_SPEECH_URL must be an https origin with no path."
+            exit 1
+          fi
+          if [[ "$(norm "$SPEECH_URL")" == "$(norm "$TRIAL_URL")" || "$(norm "$SPEECH_URL")" == *trial* ]]; then
+            echo "::error::DW_KOKORO_SPEECH_URL names the Sandbox-only trial server. A production build needs the production speech origin."
+            exit 1
+          fi
+
       - name: Validate Kokoro TestFlight inputs
         if: inputs.kokoro_sandbox_bootstrap || inputs.require_kokoro
         env:
@@ -543,10 +567,11 @@ jobs:
           REQUIRE_KOKORO: ${{ inputs.require_kokoro }}
           AVATAR_AUDIO_PATH: ${{ inputs.avatar_audio_path && 'true' || 'false' }}
           # Server-rendered Kokoro speech (https only, checked in the app): the coaches' voice by default (Ava af_heart,
-          # lib/services/coach_kokoro_voices.dart), with no Apple-voice fallback. The existing trial service unless the
-          # repository variable names another; it does not depend on the avatar audio-path test.
-          # An internal staging build always uses the trial server (it accepts the Sandbox entitlements of TestFlight).
-          KOKORO_SPEECH_URL: ${{ (inputs.require_kokoro || inputs.coach_backend == 'staging') && env.KOKORO_TRIAL_ORIGIN || vars.DW_KOKORO_SPEECH_URL || env.KOKORO_TRIAL_ORIGIN }}
+          # lib/services/coach_kokoro_voices.dart), with no Apple-voice fallback. It does not depend on the avatar
+          # audio-path test. An internal staging build always uses the trial server (it accepts the Sandbox
+          # entitlements of TestFlight). A production build uses only the repository variable, never the trial
+          # server (the "Production build needs a non-trial speech origin" step stops the run when it is unset).
+          KOKORO_SPEECH_URL: ${{ (inputs.require_kokoro || inputs.coach_backend == 'staging') && env.KOKORO_TRIAL_ORIGIN || vars.DW_KOKORO_SPEECH_URL }}
           COACH_BACKEND: ${{ inputs.coach_backend }}
           OWNER_ACCESS: ${{ inputs.owner_access && 'true' || 'false' }}
           SIGNING: ${{ inputs.signing }}

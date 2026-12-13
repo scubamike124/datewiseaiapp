@@ -334,7 +334,7 @@ void main() {
     test('no raw logging, conversation storage or outbound third-party calls', () {
       expect(RegExp(r'console\.(log|info|warn|error|debug)').hasMatch(worker), isFalse);
       final bindings = RegExp(r'env\.([A-Z_][A-Z0-9_]*)').allMatches(worker).map((m) => m[1]).toSet();
-      expect(bindings, {'AI', 'ALLOW_AGREE', 'BOUNDED_STAGING_QA', 'STAGING_PROBE_TOKEN'});
+      expect(bindings, {'AI', 'ALLOW_AGREE', 'BOUNDED_STAGING_QA', 'CHAT_MODEL', 'STAGING_PROBE_TOKEN'});
       expect(worker, contains('logStagingProviderFailure(env);'), reason: 'only categorical provider outcomes');
       expect(RegExp(r'\bfetch\(\s*["`h]').hasMatch(worker), isFalse, reason: 'no outbound fetch to another service');
       for (final k in ['kv_namespaces', 'd1_databases', 'r2_buckets', 'queues', 'analytics_engine', 'logpush']) {

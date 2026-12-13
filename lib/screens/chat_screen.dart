@@ -481,10 +481,12 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
 
   void _showPlaybackUnavailable() {
     if (!mounted || !widget.active) return;
+    final voice = _voice;
+    final limit = voice is DeviceVoiceService && voice.lastFailureWasTrialLimit;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
       behavior: SnackBarBehavior.floating,
       margin: _aboveDock(),
-      content: Text(_speechNotice.coachPlaybackUnavailable),
+      content: Text(limit ? _speechNotice.coachVoiceTrialLimit : _speechNotice.coachPlaybackUnavailable),
     ));
   }
 

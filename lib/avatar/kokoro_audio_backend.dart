@@ -109,6 +109,18 @@ class KokoroSpeechAudioBackend implements SpeechAudioBackend {
     return response;
   }
 
+  /// The server's allowance answer (HTTP 429 with `{"error":"speech_limit"}`, backend/kokoro/server.mjs): the trial's
+  /// overall character cap or its daily budget is used up. Other 429s (`warm_limit`) are plain busy answers.
+  static bool _isSpeechLimit(http.Response response) {
+    if (response.statusCode != 429) return false;
+    try {
+      final body = jsonDecode(response.body);
+      return body is Map && body['error'] == 'speech_limit';
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// Renders [text] and plays it. A later [speak] or [stop] ends this one (its events are not sent).
   @override
   Future<void> speak({required String text, String? voice, required String language, required double rate, required double pitch}) async {
@@ -149,7 +161,7 @@ class KokoroSpeechAudioBackend implements SpeechAudioBackend {
       if (response == null) throw StateError('Kokoro request failed');
       if (response.statusCode != 200) {
         _busy = false;
-        _events.add(SpeechAudioError('speech service answered ${response.statusCode}'));
+        _events.add(SpeechAudioError('speech service answered ${response.statusCode}', trialLimit: _isSpeechLimit(response)));
         return;
       }
       final body = jsonDecode(response.body);

@@ -374,3 +374,29 @@ No new GitHub environment, secret or variable is needed. Rollback of a staging d
 checks use no neurons. The test uses about 2,566 neurons (stopped at 3,300 by `SANDBOX_NEURON_BUDGET`, and the
 staging Worker as a whole at 4,000), inside the account's free 10,000-neuron daily allowance, which staging and
 production share on the test day (on Workers Free, use past the allowance fails rather than bills).
+
+## 10. Speech server (Kokoro) for an App Store build
+
+The coaches' voice comes from a separate speech server (`backend/kokoro`, Railway), never from the Apple voice.
+
+- **The trial server is not for customers.** `https://datewise-kokoro-trial-staging.up.railway.app` accepts only Sandbox
+  (TestFlight) subscriptions, so a real App Store customer would get "audio unavailable". The `ios-build.yml`
+  "Production build needs a non-trial speech origin" step therefore **fails a `coach_backend: production` build early**
+  unless the repository variable `DW_KOKORO_SPEECH_URL` is set to an https origin that is not the trial one. Staging
+  builds always use the trial server.
+- **The trial's 3,000-character cap is for its whole life.** `server.mjs` (`KOKORO_TRIAL_CHARACTERS`, default 3,000)
+  counts characters across all days and all users (`SUM(characters)` over the whole ledger), and a replied sentence
+  costs its length. That is used up after roughly 7 to 10 coach replies in total. When it is, the server answers
+  HTTP 429 `{"error":"speech_limit"}` and the app shows "The voice trial limit has been reached" (distinct from "audio
+  unavailable"); there is no Apple-voice fallback. To keep testing, raise `KOKORO_TRIAL_CHARACTERS` on the Railway
+  service (an owner billing decision; this repository does not change it) or reset its usage database.
+- Before the App Store release, deploy a production speech server (Production App Store entitlements, own caps and
+  billing), set `DW_KOKORO_SPEECH_URL` to it, and update `docs/avatar/KOKORO_SPEECH_CONTRACT.md`.
+
+### Production neuron ceiling: checked at deploy, not at run time
+
+`deploy-worker.yml` refuses a production `DAILY_NEURON_BUDGET` above 4,000 (the owner's slice of the shared free
+allowance), but unlike staging (`STAGING_NEURON_CEILING` 3,000 in `backend/cost_guard.js`, applied when
+`BOUNDED_STAGING_QA=1`) the running production Worker has no code clamp: it uses whatever the deployed var says (4,000
+today). A run-time clamp was not added because the cost-guard tests deliberately run production config with very large
+budgets; add one only together with those tests. Never raise the var without the owner's approval.

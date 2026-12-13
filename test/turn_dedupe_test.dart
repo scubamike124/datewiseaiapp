@@ -1,7 +1,7 @@
 // chat-v8 turn dedupe (backend/worker.js TURN_ID, cost_guard.js DUPLICATE_REQUEST): every chat request carries a
 // `turnId` (8-64 of [A-Za-z0-9_-]) that stays the same for the app's single automatic retry and for a hands-free
-// double-send of the same user turn, and is new for each new user turn. A 409 DUPLICATE_REQUEST shows and says
-// nothing: the first reply stands.
+// double-send of an unanswered turn, and is new for each new user turn. A 409 DUPLICATE_REQUEST shows and says
+// nothing only when that turn's reply is really here; otherwise the reply shows as failed with "Try again".
 
 import 'dart:convert';
 
@@ -121,19 +121,27 @@ void main() {
   });
 
   group('AppState', () {
-    test('each new user turn gets a new turn id; the same words within moments reuse it', () async {
+    test('each new user turn gets a new turn id; the same words reuse it only while the first has no reply', () async {
       var now = DateTime(2026, 12, 13, 10);
-      final ai = _ScriptedAI([_ScriptedAI.ok('First reply.'), _ScriptedAI.ok('Second.'), _ScriptedAI.ok('Third.')]);
+      final ai = _ScriptedAI([
+        () => Stream.error(const CoachUnavailableException('timeout')),
+        _ScriptedAI.ok('Second reply.'),
+        _ScriptedAI.ok('Third.'),
+        _ScriptedAI.ok('Fourth.'),
+      ]);
       final state = await _state(ai, clock: () => now);
-      await state.sendMessage('Yes');
+      await state.sendMessage('Yes'); // no reply came
       now = now.add(const Duration(seconds: 3));
-      await state.sendMessage('Yes'); // a hands-free double-send of the same turn
+      await state.sendMessage('Yes'); // a double-send of a turn that has no reply yet: the same turn
+      now = now.add(const Duration(seconds: 3));
+      await state.sendMessage('Yes'); // the coach has answered: the same words are a new question
       now = now.add(const Duration(minutes: 1));
-      await state.sendMessage('Yes'); // later: a new turn, even with the same words
+      await state.sendMessage('Yes'); // later: a new turn
       final turns = [for (final call in ai.calls) BackendAIService.turnIdFor(call)];
       expect(turns[0], isNotNull);
-      expect(turns[1], turns[0], reason: 'double-send: same turn');
-      expect(turns[2], isNot(turns[0]), reason: 'a new turn');
+      expect(turns[1], turns[0], reason: 'double-send of an unanswered turn: same turn');
+      expect(turns[2], isNot(turns[0]), reason: 'answered already: a new turn');
+      expect(turns[3], isNot(turns[2]), reason: 'a new turn');
     });
 
     test('a retry of a failed reply keeps the turn id', () async {
@@ -148,41 +156,83 @@ void main() {
       expect(BackendAIService.turnIdFor(ai.calls[1]), BackendAIService.turnIdFor(ai.calls[0]));
     });
 
-    test('409 DUPLICATE_REQUEST: nothing shown, the first reply stands, the copy is dropped', () async {
+    test('409 DUPLICATE_REQUEST with the turn\'s OK reply already here: nothing shown, the first reply stands', () async {
       var now = DateTime(2026, 12, 13, 10);
       final ai = _ScriptedAI([_ScriptedAI.ok('First reply.'), _ScriptedAI.duplicate()]);
       final state = await _state(ai, clock: () => now);
       await state.sendMessage('Okay thanks');
-      now = now.add(const Duration(seconds: 2));
-      await state.sendMessage('Okay thanks');
-      final messages = state.activeThread!.messages.where((m) => m.id != 'greeting').toList();
-      final real = messages.where((m) => m.isUser || m.text == 'First reply.').toList();
-      expect(real.map((m) => m.text), ['Okay thanks', 'First reply.']);
-      expect(messages.last.text, 'First reply.');
+      final thread = state.activeThread!;
+      final first = thread.messages.lastWhere((m) => m.isUser);
+      // A copy of the same turn (another device or a late hands-free send) whose reply failed on this device.
+      thread.messages
+        ..add(ChatMessage(id: 'copy-0001', role: MessageRole.user, text: 'Okay thanks', createdAt: now, turnId: first.id))
+        ..add(ChatMessage(id: 'fail-0001', role: MessageRole.coach, text: '', createdAt: now, status: MessageStatus.failed));
+      await state.retryLastReply();
+      final messages = thread.messages.skip(1).toList(); // after the coach's greeting
+      expect(messages.map((m) => m.text), ['Okay thanks', 'First reply.']);
       expect(messages.where((m) => m.status != MessageStatus.ok), isEmpty, reason: 'no failed reply, no notice');
       expect(state.duplicateTurnsDropped.value, 1);
       expect(state.isResponding, isFalse);
       expect(state.canRetry, isFalse);
     });
+
+    test('409 with no reply yet (A: the automatic retry met the server still holding the turn): failed, Try again after Retry-After', () async {
+      final ai = _ScriptedAI([
+        () => Stream.error(const CoachUnavailableException('http', statusCode: 409, code: CoachLimitCode.duplicateRequest, retryAfter: 1)),
+        _ScriptedAI.ok('Here it is.'),
+      ]);
+      final state = await _state(ai);
+      await state.sendMessage('Help me with an opener');
+      final last = state.activeThread!.messages.last;
+      expect(last.isUser, isFalse);
+      expect(last.status, MessageStatus.failed);
+      expect(last.failedCode, CoachLimitCode.duplicateRequest);
+      expect(last.failedRetryAt, isNotNull);
+      expect(state.duplicateTurnsDropped.value, 0, reason: 'a lost reply is never dropped silently');
+      expect(state.isResponding, isFalse);
+      expect(state.canRetry, isTrue);
+      final started = DateTime.now();
+      await state.retryLastReply(); // waits out the Retry-After, then asks again with the same turn id
+      expect(DateTime.now().difference(started), greaterThan(const Duration(milliseconds: 500)));
+      expect(BackendAIService.turnIdFor(ai.calls[1]), BackendAIService.turnIdFor(ai.calls[0]));
+      expect(state.activeThread!.messages.last.text, 'Here it is.');
+      expect(state.activeThread!.messages.last.status, MessageStatus.ok);
+    });
+
+    test('B: the server finished but this device lost the tail; Try again inside 30 s gets a 409 and fails again with a new wait', () async {
+      final ai = _ScriptedAI([
+        () => Stream.error(const CoachUnavailableException('stream: cut')),
+        () => Stream.error(const CoachUnavailableException('http', statusCode: 409, code: CoachLimitCode.duplicateRequest, retryAfter: 1)),
+        _ScriptedAI.ok('Finally.'),
+      ]);
+      final state = await _state(ai);
+      await state.sendMessage('Tell me more');
+      expect(state.activeThread!.messages.last.status, MessageStatus.failed);
+      await state.retryLastReply();
+      final last = state.activeThread!.messages.last;
+      expect(last.status, MessageStatus.failed);
+      expect(last.failedCode, CoachLimitCode.duplicateRequest);
+      expect(state.canRetry, isTrue);
+      expect(state.duplicateTurnsDropped.value, 0);
+      await state.retryLastReply();
+      expect(state.activeThread!.messages.last.text, 'Finally.');
+    });
   });
 
-  testWidgets('409 DUPLICATE_REQUEST shows no notice, no "Try again" and keeps the first reply on screen', (tester) async {
+  testWidgets('409 DUPLICATE_REQUEST with no reply on screen shows the failed notice and "Try again"', (tester) async {
     setSurface(tester, const Size(390, 844), 1);
     SharedPreferences.setMockInitialValues(onboardedPrefs());
     final storage = await StorageService.create();
     final store = FakeStoreService(entitled: true);
-    final ai = _ScriptedAI([_ScriptedAI.ok('First reply.'), _ScriptedAI.duplicate()]);
+    final ai = _ScriptedAI([_ScriptedAI.duplicate()]);
     final app = TestApp(AppState(storage: storage, ai: ai, store: store), store, storage);
     await tester.pumpWidget(wrap(app, const DateWiseApp(initialTab: AppTab.chat)));
     await tester.pump();
-    for (var i = 0; i < 2; i++) {
-      await tester.enterText(find.byKey(const ValueKey('composer')), 'Sounds good');
-      await tester.tap(find.byKey(const ValueKey('send')));
-      await tester.pumpAndSettle();
-    }
-    expect(find.byKey(const ValueKey('reply-failed-notice')), findsNothing);
-    expect(find.byKey(const ValueKey('retry')), findsNothing);
-    expect(find.textContaining('First reply.'), findsOneWidget);
-    expect(find.text('Sounds good'), findsOneWidget, reason: 'the double-sent copy is dropped');
+    await tester.enterText(find.byKey(const ValueKey('composer')), 'Sounds good');
+    await tester.tap(find.byKey(const ValueKey('send')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('reply-failed-notice')), findsOneWidget);
+    expect(find.byKey(const ValueKey('retry')), findsOneWidget);
+    expect(find.textContaining('Try again in a few seconds'), findsOneWidget);
   });
 }

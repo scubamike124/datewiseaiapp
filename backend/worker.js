@@ -759,7 +759,7 @@ async function handleChat(request, env, ctx, body, stagingProbe = false) {
     // on staging as in production. Charging the worst-case reservation here
     // (as staging did) turned each provider hiccup into about 110-170 lost
     // neurons, twice over with the app's one automatic retry on 502, so a few
-    // "Coaching is busy" errors used up the 1,000-neuron tester allowance and
+    // "Coaching is busy" errors used up the old 1,000-neuron tester allowance (now 3,000) and
     // the next turns got the daily-limit message instead.
     ctx?.waitUntil?.(ticket.finish(0, { refund: true }));
     return json({ error: 'Workers AI error', detail: upstreamErrorDetail(e) }, 502);
@@ -770,7 +770,7 @@ async function handleChat(request, env, ctx, body, stagingProbe = false) {
     // gives the message back; a client that hangs up still uses it.
     const refund = m.outcome === 'error' || (m.outcome === 'done' && !m.produced);
     // Measured usage is charged, as in production: charging every staging turn
-    // its worst-case reservation used up the 1,000-neuron tester allowance in
+    // its worst-case reservation used up the old 1,000-neuron tester allowance (now 3,000) in
     // 6-8 turns. The reservation still bounds each turn before the model runs.
     // An abandoned stream (the client hung up) still uses the neurons, but frees
     // its turn id so the app's retry is served.

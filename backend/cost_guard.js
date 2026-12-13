@@ -406,7 +406,12 @@ export class UsageGuard {
     const s = await this.load(now);
     if (tx && s.rev[tx]?.revoked) return { ok: false, code: 'SUBSCRIPTION_REVOKED' };
     if (dedupe && Object.hasOwn(s.dd, dedupe)) {
-      return { ok: false, code: 'DUPLICATE_REQUEST', retryAfter: Math.max(1, (s.dd[dedupe] - now) / 1000) };
+      // A turn whose first attempt is still running is freed within moments if that attempt fails or its client has
+      // gone (the app's retry after a dropped connection), so the retry is told to come back soon, not after the whole
+      // lease. A turn already answered stays claimed for DEDUPE_WINDOW_MS (never answered or charged twice).
+      const running = Object.values(s.ddl).includes(dedupe);
+      const wait = (s.dd[dedupe] - now) / 1000;
+      return { ok: false, code: 'DUPLICATE_REQUEST', retryAfter: Math.max(1, running ? Math.min(wait, 3) : wait) };
     }
     if (s.dayCount >= limits.daily) {
       return { ok: false, code: 'DAILY_LIMIT', resetAt: nextDay(now), retryAfter: (nextDay(now) - now) / 1000 };

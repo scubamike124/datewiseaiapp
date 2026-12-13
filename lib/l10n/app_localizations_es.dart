@@ -595,6 +595,14 @@ class AppLocalizationsEs extends AppLocalizations {
       'El audio del coach no está disponible en este momento. Puedes leer la respuesta aquí.';
 
   @override
+  String get coachDuplicateRetry =>
+      'Esa respuesta no llegó. Toca Reintentar en unos segundos.';
+
+  @override
+  String get coachVoiceTrialLimit =>
+      'Se alcanzó el límite de la prueba de voz, así que el coach no puede hablar ahora. Puedes leer la respuesta aquí.';
+
+  @override
   String get voiceRecognitionUnavailable =>
       'El reconocimiento de voz no está disponible en este dispositivo por ahora. Puedes escribir tu mensaje.';
 

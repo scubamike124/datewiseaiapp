@@ -115,7 +115,8 @@ test('staging: production security settings, test-sized limits inside the free a
   // one-day swap is approved (tool/live/live_chat_test.mjs refuses without --test-day-approved).
   assert.equal(daily, STAGING_NORMAL_DAILY_NEURONS);
   assert.equal(v.SANDBOX_DAILY_LIMIT, TEST_DAY_VARS.SANDBOX_DAILY_LIMIT);
-  assert.ok(Number(v.SANDBOX_NEURON_BUDGET) < Number(TEST_DAY_VARS.SANDBOX_NEURON_BUDGET));
+  assert.ok(Number(v.SANDBOX_NEURON_BUDGET) <= Number(TEST_DAY_VARS.SANDBOX_NEURON_BUDGET));
+  assert.ok(Number(TEST_DAY_VARS.SANDBOX_NEURON_BUDGET) <= STAGING_NEURON_CEILING, 'the test-day budget is within the staging ceiling');
 });
 
 // --- the deploy workflow's own wrangler.toml checks ---------------------------------

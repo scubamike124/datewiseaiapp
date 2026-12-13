@@ -183,8 +183,10 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
 
   /// Speak through the native audio path (ios/Runner/AppDelegate.swift),
   /// which renders the speech to PCM and reports its loudness so the
-  /// avatar's jaw follows the real audio. Any failure falls back to
-  /// flutter_tts for the rest of the session.
+  /// avatar's jaw follows the real audio. Any failure of the native (Apple
+  /// voice) path falls back to flutter_tts for the rest of the session. The
+  /// Kokoro server voice never falls back to an Apple voice: when it cannot
+  /// speak, the reply stays on screen with a notice.
   ///
   /// Off unless the build sets `--dart-define=DW_AVATAR_AUDIO_PATH=true`:
   /// it has not been tested on an iPhone yet, so App Store builds keep the
@@ -321,8 +323,19 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
   Future<void> _kokoroUnavailable(int gen, CoachVoiceProfile profile, CoachLanguage language) async {
     VoiceTiming.mark('kokoro_unavailable');
     _backOffKokoro();
+    // The speech server said its allowance is used up: the chat shows "voice trial limit reached", not "audio
+    // unavailable", and the bundled "audio is unavailable" clip is not spoken (it would say the wrong thing).
+    final limit = _trialLimitPending;
+    _trialLimitPending = false;
+    lastFailureWasTrialLimit = limit;
     kokoroFailures.value++;
     voiceUnavailable.value = true;
+    if (limit) {
+      if (gen != _generation) return;
+      _speaking.value = false;
+      _chunkEnded(ok: false);
+      return;
+    }
     final audio = _audio;
     final notice = BundledVoiceClips.unavailableNotice(profile.kokoroVoice);
     final due = !_sinceUnavailableNotice.isRunning || _sinceUnavailableNotice.elapsed >= unavailableNoticeInterval;
@@ -353,6 +366,11 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
     _speaking.value = false;
     _chunkEnded(ok: false);
   }
+
+  bool _trialLimitPending = false;
+
+  /// True when the latest [kokoroFailures] increase was the speech server's allowance answer (trial limit reached).
+  bool lastFailureWasTrialLimit = false;
 
   /// How many times the "voice unavailable" notice was said (tests and the simulator E2E).
   int unavailableNoticesSpoken = 0;
@@ -458,7 +476,8 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
         _audioEndWatchdog?.cancel();
         _fallback = null;
         _chunkEnded(ok: !interrupted);
-      case SpeechAudioError(:final started):
+      case SpeechAudioError(:final started, :final trialLimit):
+        if (trialLimit) _trialLimitPending = true;
         if (_audio is KokoroSpeechAudioBackend && started) {
           VoiceTiming.mark('kokoro_playback_error');
           kokoroFailures.value++;

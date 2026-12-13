@@ -220,6 +220,21 @@ void main() {
       expect(build, contains('--dart-define=DW_KOKORO_SPEECH_URL="\$KOKORO_SPEECH_URL"'));
     });
 
+    test('a production build fails early unless DW_KOKORO_SPEECH_URL is a non-trial origin; staging keeps the trial server', () {
+      final guard = s.substring(s.indexOf('- name: Production build needs a non-trial speech origin'));
+      final step = guard.substring(0, guard.indexOf('- name: Validate Kokoro TestFlight inputs'));
+      expect(step, contains("if: inputs.coach_backend != 'staging'"));
+      expect(step, contains('SPEECH_URL: \${{ vars.DW_KOKORO_SPEECH_URL }}'));
+      expect(step, contains('exit 1'));
+      expect(step, contains('names the Sandbox-only trial server'));
+      expect(step, contains("tr 'A-Z' 'a-z'"), reason: 'macOS bash 3.2 has no lower-casing expansion');
+      // No trial fallback left in the build step: production gets the repository variable or the guard stops the run.
+      expect(build, isNot(contains('|| vars.DW_KOKORO_SPEECH_URL || env.KOKORO_TRIAL_ORIGIN')));
+      expect(build, contains("&& env.KOKORO_TRIAL_ORIGIN || vars.DW_KOKORO_SPEECH_URL }}"));
+      // The guard runs before signing starts.
+      expect(s.indexOf('- name: Production build needs a non-trial speech origin'), lessThan(s.indexOf('- name: Check signing secrets')));
+    });
+
     test('staging (the default) without signed_build is only a notice; the unsigned build stays production', () {
       expect(unsigned, contains("if: github.event_name == 'workflow_dispatch' && inputs.coach_backend == 'staging' && !inputs.signed_build"));
       final notice = unsigned.substring(unsigned.indexOf('- name: coach_backend applies to the signed build only'));
@@ -495,7 +510,7 @@ void main() {
       expect(s, contains("if 'staging' in envs: check_staging(envs['staging'] or {}, vars_)"));
       expect(s, contains("elif target == 'chat-v7-staging': errors.append('[env.staging] is missing')"));
       expect(s, contains("if: steps.plan.outputs.target == 'chat-v7-cost-guard' || steps.plan.outputs.target == 'chat-v7-staging'"));
-      expect(s, contains(r"""need 'env\.SANDBOX_NEURON_BUDGET \("1000"\)' 'SANDBOX_NEURON_BUDGET 1000'"""));
+      expect(s, contains(r"""need 'env\.SANDBOX_NEURON_BUDGET \("3000"\)' 'SANDBOX_NEURON_BUDGET 3000'"""));
       expect(s, contains('EXPECT: \${{ steps.plan.outputs.expect }}'));
     });
 

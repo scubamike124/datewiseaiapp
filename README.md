@@ -12,9 +12,8 @@ Diego in Spanish), five tabs: Home, Coaches, Chat, Progress, You.
 - **Chat** streams real replies from the secure backend (`BackendAIService`,
   SSE) and saves conversations on the device, per coach. Reply chips appear
   only when the model ends a reply with an `OPTIONS:` line.
-- **Voice mode** (iOS/Android only): one tap starts a hands-free conversation with on-device speech
-  recognition (`speech_to_text`), replies read aloud with the system voices
-  (`flutter_tts`). Hidden on web and when permission is denied.
+- **Voice mode** (iOS/Android only): one tap starts a hands-free conversation with Apple speech recognition (`speech_to_text`; not forced on-device), replies spoken by the Kokoro
+  coach voices (`backend/kokoro`, hosted on Railway; no Apple-voice fallback). Hidden on web and when permission is denied.
 - **Subscription**: one auto-renewable product, `datewise_premium_monthly`
   ($19.99/month, price read from StoreKit). No free plan, no trial. Chat needs
   an active subscription. **The owner must create this product in App Store
@@ -59,7 +58,7 @@ lib/
     persona.dart         coach system prompts
     storage_service.dart on-device persistence (+ v1 → v2 migration)
     store_service.dart   the one StoreKit subscription
-    speech_service.dart / voice_service.dart  on-device speech and voices
+    speech_service.dart / voice_service.dart  speech recognition and voices
   state/app_state.dart   ChangeNotifier orchestrating everything
   screens/, widgets/     UI
 ```

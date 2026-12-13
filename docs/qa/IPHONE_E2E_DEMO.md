@@ -316,8 +316,8 @@ What `coach_backend: staging` does:
   `--dart-define=COACH_BACKEND_URL=https://datewise-coach-staging.scubamike124.workers.dev`. The URL is a constant in
   the workflow, never typed in. It is the default, and it also points the coaches' voice at the Kokoro trial server
   (`DW_KOKORO_SPEECH_URL=https://datewise-kokoro-trial-staging.up.railway.app`, which accepts only Sandbox/TestFlight
-  subscriptions and has a small character allowance). `production` (pick it for an App Store candidate) passes no
-  backend define and keeps the app's production URL.
+  subscriptions and has a 3,000-character allowance for its whole life, about 7 to 10 replies; after that the app says the voice trial limit has been reached). `production` (pick it for an App Store candidate) passes no
+  backend define and keeps the app's production URL; it also fails early unless the repository variable `DW_KOKORO_SPEECH_URL` names a non-trial speech origin.
 - **Build number +50000.** The base is 100 + the run number. The audio path adds 5000, then staging adds 50000. For
   run 50:
 

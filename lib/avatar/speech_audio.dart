@@ -70,9 +70,13 @@ class SpeechAudioDone extends SpeechAudioEvent {
 }
 
 class SpeechAudioError extends SpeechAudioEvent {
-  const SpeechAudioError(this.message, {this.started = false});
+  const SpeechAudioError(this.message, {this.started = false, this.trialLimit = false});
   final String message;
   final bool started;
+
+  /// The Kokoro trial server refused because its speech allowance is used up (HTTP 429 `speech_limit`): the chat says
+  /// so honestly instead of "audio unavailable".
+  final bool trialLimit;
 }
 
 /// The native speech-audio path: renders the coach's reply with the device's
