@@ -60,5 +60,6 @@ String _budgetUsedUp(AppLocalizations l, DateTime? retryAt, DateTime now) {
   } catch (_) {
     time = DateFormat.jm().format(retryAt.toLocal()); // locale data not loaded
   }
-  return l.coachLimitBudgetUsedUpAt(time);
+  // "a la 1:47" (one o'clock is singular in Spanish), "a las 4:00".
+  return l.coachLimitBudgetUsedUpAt(RegExp(r'^1(?!\d)').hasMatch(time.trim()) ? 'one' : 'other', time);
 }

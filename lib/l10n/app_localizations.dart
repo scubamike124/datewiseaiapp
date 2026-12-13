@@ -1600,8 +1600,8 @@ abstract class AppLocalizations {
   /// Chat notice: SERVICE_BUDGET_EXHAUSTED with the local time the allowance refills.
   ///
   /// In en, this message translates to:
-  /// **'Today\'s coaching allowance is used up. Your coach will be back at {time}.'**
-  String coachLimitBudgetUsedUpAt(String time);
+  /// **'{hour, select, other{Today\'s coaching allowance is used up. Your coach will be back at {time}.}}'**
+  String coachLimitBudgetUsedUpAt(String hour, String time);
 
   /// Chat notice: SERVICE_BUDGET_EXHAUSTED when the refill time is unknown.
   ///

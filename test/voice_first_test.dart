@@ -184,7 +184,7 @@ void main() {
       expect(VoiceTurns.endOfTurnPause('I think so.'), VoiceTurns.completePause);
       expect(VoiceTurns.endOfTurnPause('¿Qué le contesto a Ana?'), VoiceTurns.completePause);
       // Short answers are complete: no 2.8 s wait after "yes".
-      for (final w in ['yes', 'Yes', 'okay thanks', 'sure', 'Sí', 'claro', 'no gracias']) {
+      for (final w in ['yes', 'Yes.', 'okay thanks', 'sure', 'Sí', 'claro', 'no gracias', 'Thank you', 'nope', 'Vale', 'Bueno sí']) {
         expect(VoiceTurns.endOfTurnPause(w), VoiceTurns.completePause, reason: w);
       }
     });
@@ -201,6 +201,8 @@ void main() {
         'So',
         'um',
         'y',
+        // One-word openers: the user is starting, not answering.
+        'Well', 'Honestly', 'Basically', 'Actually', 'Okay', 'So,', 'Bueno', 'Mira', 'Oye', 'Pues', 'Well, um',
       ]) {
         expect(VoiceTurns.endOfTurnPause(w), VoiceTurns.midSentencePause, reason: w);
       }
@@ -566,10 +568,13 @@ void main() {
     final app = await _pump(t, speech: _Mic(), voice: voice);
     await _talk(t);
     await t.pump();
+    expect(find.byKey(const ValueKey('voice-quality-tip')), findsNothing, reason: 'never while the mic listens');
+    expect(app.state.voiceTipShown, isFalse);
+    await t.tap(find.byKey(const ValueKey('voice-stop'))); // End conversation
+    await t.pump();
     expect(find.byKey(const ValueKey('voice-quality-tip')), findsOneWidget);
     expect(find.text(_en.voiceQualityTip), findsOneWidget);
     expect(app.state.voiceTipShown, isTrue);
-    await t.tap(find.byKey(const ValueKey('voice-stop')));
     await _advance(t, const Duration(seconds: 3));
     await t.pumpWidget(const SizedBox());
     await _advance(t, const Duration(seconds: 3));
@@ -587,8 +592,10 @@ void main() {
     await _talk(t);
     await t.pump();
     expect(find.byKey(const ValueKey('voice-quality-tip')), findsNothing);
-    expect(app.state.voiceTipShown, isFalse);
     await t.tap(find.byKey(const ValueKey('voice-stop')));
+    await t.pump();
+    expect(find.byKey(const ValueKey('voice-quality-tip')), findsNothing);
+    expect(app.state.voiceTipShown, isFalse);
     await _advance(t, const Duration(seconds: 3));
     await t.pumpWidget(const SizedBox());
     await _advance(t, const Duration(seconds: 3));

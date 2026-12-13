@@ -517,15 +517,16 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     _voice.warmUp();
     _handsFree = _canHandsFree;
     setState(() => _voiceMode = true);
-    _maybeShowVoiceTip();
     if (record) await _startListening();
   }
 
-  /// Once: when the coach only has a basic system voice on this device, a short, dismissible tip says a free Premium
-  /// voice sounds more natural ("How" opens the steps).
+  /// Once, when a voice conversation ends: if the coach only has a basic system voice on this device, a short,
+  /// dismissible tip says a Premium voice sounds more natural ("How" opens the steps). Never while the mic listens,
+  /// and not when the server voice (Kokoro) is speaking.
   void _maybeShowVoiceTip() {
     final voice = _voice;
-    if (voice is! DeviceVoiceService || _state.voiceTipShown || voice.hasNaturalVoice(_state.selectedCoach)) return;
+    if (!mounted || voice is! DeviceVoiceService || voice.usesServerVoice || _state.voiceTipShown) return;
+    if (voice.hasNaturalVoice(_state.selectedCoach)) return;
     unawaited(_state.markVoiceTipShown());
     final l = context.l10n;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
@@ -551,6 +552,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       _listening = false;
       _partial = '';
     });
+    _maybeShowVoiceTip();
   }
 
   /// Starts recording on a tap. A second tap during startup requests the
@@ -766,6 +768,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       _listening = false;
       _partial = '';
     });
+    // End conversation.
+    _maybeShowVoiceTip();
   }
 
   // --- UI -----------------------------------------------------------------

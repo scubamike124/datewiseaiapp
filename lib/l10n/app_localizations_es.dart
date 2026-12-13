@@ -974,8 +974,13 @@ class AppLocalizationsEs extends AppLocalizations {
       'Hay mucha demanda de coaching en este momento. Inténtalo más tarde.';
 
   @override
-  String coachLimitBudgetUsedUpAt(String time) {
-    return 'Se agotó el cupo de coaching de hoy. Tu coach volverá a las $time.';
+  String coachLimitBudgetUsedUpAt(String hour, String time) {
+    String _temp0 = intl.Intl.selectLogic(hour, {
+      'one': 'Se agotó el cupo de coaching de hoy. Tu coach volverá a la $time.',
+      'other':
+          'Se agotó el cupo de coaching de hoy. Tu coach volverá a las $time.',
+    });
+    return '$_temp0';
   }
 
   @override

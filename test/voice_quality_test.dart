@@ -3,12 +3,17 @@
 // robotic Eloquence voices every iPhone ships when a real one exists, text
 // normalized before speaking, and the Premium-voice tip showing the voice in use.
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 
+import 'package:datewise_ai/avatar/kokoro_audio_backend.dart';
 import 'package:datewise_ai/avatar/premium_voice_tip.dart';
+import 'package:datewise_ai/services/coach_limit_messages.dart';
+import 'package:datewise_ai/services/coach_usage.dart';
 import 'package:datewise_ai/models/coach.dart';
 import 'package:datewise_ai/services/speech_text.dart';
 import 'package:datewise_ai/services/voice_service.dart';
@@ -66,6 +71,63 @@ void main() {
           reason: 'with no real Spanish male voice, a male voice still beats Paulina');
     });
 
+    test('Diego: a male Spanish voice of any quality before Paulina, whatever gender iOS reports for Eloquence', () {
+      for (final reported in ['male', 'unspecified', '', 'female']) {
+        final voices = [
+          _v('Paulina', 'es-MX', 'female', 'com.apple.voice.compact.es-MX.Paulina'),
+          _v('Eddy', 'es-MX', reported, 'com.apple.eloquence.es-MX.Eddy'),
+          _v('Flo', 'es-MX', reported, 'com.apple.eloquence.es-MX.Flo'),
+        ];
+        expect(_pick(voices, Coaches.diego), 'com.apple.eloquence.es-MX.Eddy', reason: 'Eloquence gender "$reported"');
+        expect(_pick(voices, Coaches.sofia), 'com.apple.voice.compact.es-MX.Paulina');
+      }
+      final noMale = [
+        _v('Paulina', 'es-MX', 'female', 'com.apple.voice.compact.es-MX.Paulina'),
+        _v('Flo', 'es-MX', 'unspecified', 'com.apple.eloquence.es-MX.Flo'),
+      ];
+      expect(_pick(noMale, Coaches.diego), 'com.apple.voice.compact.es-MX.Paulina', reason: 'only when no male voice exists');
+      expect(DeviceVoiceService.basicVoiceGender(_v('Eddy', 'es-MX', 'female', 'com.apple.eloquence.es-MX.Eddy')), 'male');
+      expect(DeviceVoiceService.basicVoiceGender(_v('Paulina', 'es-MX', 'female', 'com.apple.voice.compact.es-MX.Paulina')), isNull);
+    });
+
+    test('the chosen voice is logged once per change, not on every resume', () async {
+      final logs = <String>[];
+      final saved = debugPrint;
+      debugPrint = (String? m, {int? wrapWidth}) {
+        if (m != null && m.startsWith('DateWise voice ava/en')) logs.add(m);
+      };
+      addTearDown(() => debugPrint = saved);
+      var installed = [..._stockIphone];
+      const channel = MethodChannel('flutter_tts');
+      final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (call) async => call.method == 'getVoices' ? installed : 1);
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final s = DeviceVoiceService.forTesting(FlutterTts(), [..._stockIphone]);
+      s.voiceInUse(Coaches.ava);
+      s.voiceInUse(Coaches.ava);
+      await s.refreshVoices();
+      s.voiceInUse(Coaches.ava);
+      await s.refreshVoices();
+      s.voiceInUse(Coaches.ava);
+      expect(logs, hasLength(1), reason: 'same voice after two resumes');
+      installed = [...installed, _v('Ava', 'en-US', 'female', 'com.apple.voice.premium.en-US.Ava', quality: 'premium')];
+      await s.refreshVoices();
+      s.voiceInUse(Coaches.ava);
+      expect(logs, hasLength(2));
+      expect(logs.last, contains('com.apple.voice.premium.en-US.Ava'));
+    });
+
+    test('the server voice (Kokoro) is not a system voice: no Premium tip applies', () {
+      final saved = DeviceVoiceService.useAudioPath;
+      DeviceVoiceService.useAudioPath = true;
+      addTearDown(() => DeviceVoiceService.useAudioPath = saved);
+      final kokoro = DeviceVoiceService.forTesting(FlutterTts(), [..._stockIphone],
+          audio: KokoroSpeechAudioBackend(baseUrl: Uri.parse('https://speech.example.test'), player: _Player()));
+      expect(kokoro.usesServerVoice, isTrue);
+      final system = DeviceVoiceService.forTesting(FlutterTts(), [..._stockIphone]);
+      expect(system.usesServerVoice, isFalse);
+    });
+
     test('a downloaded Premium or Enhanced voice wins, per language and gender', () {
       final voices = [
         ..._stockIphone,
@@ -104,6 +166,25 @@ void main() {
     });
   });
 
+  group('Spanish one o\'clock', () {
+    final es = lookupAppLocalizations(const Locale('es'));
+    final en = lookupAppLocalizations(const Locale('en'));
+    String notice(AppLocalizations l, DateTime at) =>
+        coachLimitMessage(l, CoachLimitCode.serviceBudgetExhausted, retryAt: at, now: DateTime(2026, 12, 13, 0, 30))!;
+
+    test('the on-screen text says "a la 1" and "a las 4", matching the speech', () {
+      final one = notice(es, DateTime(2026, 12, 13, 1, 47));
+      expect(one, startsWith('Se agotó el cupo de coaching de hoy. Tu coach volverá a la 1'));
+      expect(one, isNot(contains('a las 1')));
+      expect(SpeechText.clean(one, CoachLanguage.es), contains('a la 1:47'));
+      final four = notice(es, DateTime(2026, 12, 13, 16));
+      expect(four, startsWith('Se agotó el cupo de coaching de hoy. Tu coach volverá a las 4'));
+      final eleven = notice(es, DateTime(2026, 12, 13, 11));
+      expect(eleven, contains('a las 11'));
+      expect(notice(en, DateTime(2026, 12, 13, 1, 47)), startsWith("Today's coaching allowance is used up. Your coach will be back at 1"));
+    });
+  });
+
   group('text normalization before speaking', () {
     test('the allowance notice reads its time naturally (EN / ES)', () {
       expect(SpeechText.clean("Today's coaching allowance is used up. Your coach will be back at 4:00 PM.", CoachLanguage.en),
@@ -138,4 +219,16 @@ void main() {
     expect(find.text("Ava's voice on this device: Samantha (Standard)"), findsOneWidget);
     expect(find.textContaining('Accessibility › Spoken Content › Voices'), findsOneWidget);
   });
+}
+
+class _Player implements KokoroClipPlayer {
+  final _playing = StreamController<bool>.broadcast();
+  @override
+  Stream<bool> get playing => _playing.stream;
+  @override
+  Future<void> load(Uri audioUrl) async {}
+  @override
+  Future<void> play() async {}
+  @override
+  Future<void> stop() async {}
 }

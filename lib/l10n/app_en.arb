@@ -659,10 +659,13 @@
   "@coachLimitBusy": {
     "description": "Chat notice: SERVICE_BUDGET_EXHAUSTED or GUARD_UNAVAILABLE."
   },
-  "coachLimitBudgetUsedUpAt": "Today's coaching allowance is used up. Your coach will be back at {time}.",
+  "coachLimitBudgetUsedUpAt": "{hour, select, other{Today's coaching allowance is used up. Your coach will be back at {time}.}}",
   "@coachLimitBudgetUsedUpAt": {
-    "description": "Chat notice: SERVICE_BUDGET_EXHAUSTED with the local time the allowance refills.",
+    "description": "Chat notice: SERVICE_BUDGET_EXHAUSTED with the local time the allowance refills. hour is 'one' when the time is one o'clock (Spanish: a la 1), else 'other'.",
     "placeholders": {
+      "hour": {
+        "type": "String"
+      },
       "time": {
         "type": "String"
       }

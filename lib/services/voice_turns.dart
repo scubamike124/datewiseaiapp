@@ -29,6 +29,20 @@ class VoiceTurns {
     'los', 'las', 'un', 'una', 'con', 'si', 'para', 'mi', 'tu', 'cuando', 'como', 'es',
   };
 
+  /// One- or two-word utterances that are complete answers (lower case, without punctuation). Any other one- or
+  /// two-word utterance ("Well", "Honestly", "Okay", "Bueno", "Mira") is an opener: the user is still starting.
+  static const shortAnswers = {
+    // English
+    'yes', 'no', 'yeah', 'yep', 'yup', 'nope', 'sure', 'thanks', 'thank you', 'thanks a lot', 'okay thanks',
+    'ok thanks', 'okay sure', 'ok sure', 'yes please', 'no thanks', 'no thank you', 'yes thanks', 'sounds good',
+    'got it', 'of course', 'absolutely', 'definitely', 'perfect', 'great', 'exactly', 'right', 'correct',
+    'not really', 'i agree', 'i do', "i don't", 'maybe',
+    // Spanish
+    'sí', 'si', 'vale', 'gracias', 'claro', 'bueno sí', 'bueno si', 'sí gracias', 'si gracias', 'no gracias',
+    'claro que sí', 'muchas gracias', 'de acuerdo', 'está bien', 'esta bien', 'perfecto', 'exacto', 'listo',
+    'por supuesto', 'tal vez', 'quizás', 'quizas', 'para nada', 'sí claro', 'si claro',
+  };
+
   static final _sentenceEnd = RegExp(r'[.!?…。]["”»)]*$');
   static final _trailingComma = RegExp(r'[,;:\-–—]$');
   static final _edgePunctuation = RegExp(r'''^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$''', unicode: true);
@@ -37,9 +51,13 @@ class VoiceTurns {
   static bool soundsUnfinished(String words) {
     final text = words.trim();
     if (text.isEmpty) return true;
+    final parts = text.split(RegExp(r'\s+'));
+    if (parts.length <= 2) {
+      final phrase = parts.map((w) => w.toLowerCase().replaceAll(_edgePunctuation, '')).join(' ');
+      return !shortAnswers.contains(phrase);
+    }
     if (_sentenceEnd.hasMatch(text)) return false;
     if (_trailingComma.hasMatch(text)) return true;
-    final parts = text.split(RegExp(r'\s+'));
     final last = parts.last.toLowerCase().replaceAll(_edgePunctuation, '');
     return unfinishedEndings.contains(last);
   }

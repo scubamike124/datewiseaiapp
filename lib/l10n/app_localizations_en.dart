@@ -951,8 +951,12 @@ class AppLocalizationsEn extends AppLocalizations {
       'Coaching is busy right now. Please try again later.';
 
   @override
-  String coachLimitBudgetUsedUpAt(String time) {
-    return 'Today\'s coaching allowance is used up. Your coach will be back at $time.';
+  String coachLimitBudgetUsedUpAt(String hour, String time) {
+    String _temp0 = intl.Intl.selectLogic(hour, {
+      'other':
+          'Today\'s coaching allowance is used up. Your coach will be back at $time.',
+    });
+    return '$_temp0';
   }
 
   @override

@@ -500,9 +500,16 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
   Map<String, String>? _voiceFor(Coach coach, CoachLanguage language) =>
       _chosen.putIfAbsent('${coach.id}/${language.name}', () {
         final v = pickVoiceDistinct(_voices, coach, language);
-        // Which system voice each coach got on this device (Xcode console / device log; no user data).
-        debugPrint('DateWise voice ${coach.id}/${language.name}: '
-            '${v == null ? 'system default for ${language.locale}' : '${v['name']} (${v['locale']}, ${v['quality'] ?? '?'}, ${v['identifier'] ?? '?'})'}');
+        // Which system voice each coach got on this device (Xcode console / device log; no user data), once per
+        // change.
+        final key = '${coach.id}/${language.name}';
+        final described = v == null
+            ? 'system default for ${language.locale}'
+            : '${v['name']} (${v['locale']}, ${v['quality'] ?? '?'}, ${v['identifier'] ?? '?'})';
+        if (_logged[key] != described) {
+          _logged[key] = described;
+          debugPrint('DateWise voice $key: $described');
+        }
         return v;
       });
 
@@ -555,6 +562,10 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
 
     // true = coach's gender, false = other gender, null = unknown.
     bool? genderMatch(Map<String, String> v) {
+      // Eloquence and novelty voices: their gender comes from the name, whatever the metadata says (iOS may report
+      // them as unspecified).
+      final basic = basicVoiceGender(v);
+      if (basic != null) return basic == want;
       final g = norm(v['gender']);
       if (g.contains('female')) return want == 'female';
       if (g.contains('male')) return want == 'male';
@@ -600,11 +611,26 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
         best((v) => genderMatch(v) == true && conversational(v)) ??
         best((v) => genderMatch(v) == null && conversational(v) && free(v)) ??
         best((v) => genderMatch(v) == null && conversational(v)) ??
-        // A robotic voice of the coach's gender before a natural one of the other gender (Diego never speaks as
-        // Paulina); the chat then suggests downloading a better voice.
+        // A voice of the coach's gender, of any quality (even a robotic Eloquence one), before a voice of the other
+        // gender: Diego speaks as Paulina only when the device has no male Spanish voice at all. The chat then
+        // suggests downloading a better voice.
         best((v) => genderMatch(v) == true && anyVoice(v)) ??
         best(conversational) ??
         best(anyVoice);
+  }
+
+  static const _basicMale = {'reed', 'eddy', 'rocko', 'grandpa', 'fred', 'ralph', 'albert', 'junior', 'bahh', 'boing', 'trinoids', 'zarvox', 'whisper'};
+  static const _basicFemale = {'flo', 'sandy', 'shelley', 'grandma', 'kathy', 'bells', 'jester', 'organ', 'superstar', 'bubbles', 'cellos', 'good news', 'bad news', 'wobble'};
+
+  /// 'male' / 'female' for an Eloquence or novelty voice, from its name; null for any other voice.
+  @visibleForTesting
+  static String? basicVoiceGender(Map<String, String> v) {
+    final q = voiceQuality(v);
+    if (q != qualityEloquence && q != qualityNovelty) return null;
+    final name = (v['name'] ?? '').split(RegExp(r'[(]')).first.trim().toLowerCase();
+    if (_basicMale.contains(name)) return 'male';
+    if (_basicFemale.contains(name)) return 'female';
+    return null;
   }
 
   static const qualityNovelty = 0, qualityEloquence = 1, qualityCompact = 2, qualityDefault = 3;
@@ -636,6 +662,12 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
 
   /// Whether [coach] has a Premium or Enhanced voice here (otherwise the chat suggests downloading one, once).
   bool hasNaturalVoice(Coach coach) => (voiceInUse(coach)?.quality ?? 0) >= qualityEnhanced;
+
+  /// The server-rendered Kokoro voice is speaking, not a system voice (the Premium-voice tip does not apply).
+  bool get usesServerVoice => _audioPathOn && _audio is KokoroSpeechAudioBackend;
+
+  /// The voice last logged per coach and language, so a resume that re-reads the voices logs only a change.
+  final Map<String, String> _logged = {};
 
   /// Reads the installed voices again (back from Settings after downloading a Premium voice): the next utterance
   /// uses the best one without restarting the app.
