@@ -4,15 +4,19 @@ import 'neural_voices.dart';
 
 enum NeuralInstallPhase { none, downloading, installing, ready, failed }
 
+/// Why an install failed, so the screen can say it in the person's language.
+enum NeuralFailure { interrupted, checksum, space, server, invalid }
+
 /// Where one voice is: not on the device, being fetched, being unpacked, ready, or failed (with the reason).
 @immutable
 class NeuralVoiceState {
-  const NeuralVoiceState(this.phase, {this.progress = 0, this.error});
+  const NeuralVoiceState(this.phase, {this.progress = 0, this.error, this.failure});
   final NeuralInstallPhase phase;
 
   /// 0..1 while downloading.
   final double progress;
   final String? error;
+  final NeuralFailure? failure;
 
   bool get busy => phase == NeuralInstallPhase.downloading || phase == NeuralInstallPhase.installing;
   bool get ready => phase == NeuralInstallPhase.ready;

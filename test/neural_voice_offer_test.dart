@@ -136,10 +136,50 @@ void main() {
     final (library, _) = await pump(tester, Coaches.ava);
     await tester.tap(find.byKey(const ValueKey('neural-offer-download')));
     await tester.pump();
-    library.set('en-f', const NeuralVoiceState(NeuralInstallPhase.failed, error: 'the download was interrupted'));
+    library.set('en-f', const NeuralVoiceState(NeuralInstallPhase.failed, error: 'the download was interrupted', failure: NeuralFailure.interrupted));
     await tester.pump();
-    expect(find.textContaining('Could not download: the download was interrupted'), findsOneWidget);
+    expect(find.textContaining('Could not download: the connection was interrupted'), findsOneWidget);
     expect(find.byKey(const ValueKey('neural-offer-download')), findsOneWidget);
+    // Not now works on a failed card too: it goes away (retry stays in Settings).
+    await tester.tap(find.byKey(const ValueKey('neural-offer-not-now')));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('neural-voice-offer')), findsNothing);
+  });
+
+  testWidgets('a failure is said in Spanish in the Spanish UI (no raw English)', (tester) async {
+    final (library, _) = await pump(tester, Coaches.sofia);
+    await tester.tap(find.byKey(const ValueKey('neural-offer-download')));
+    await tester.pump();
+    library.set('es-f', const NeuralVoiceState(NeuralInstallPhase.failed, error: 'the download was interrupted', failure: NeuralFailure.interrupted));
+    await tester.pump();
+    expect(find.textContaining('No se pudo descargar: se interrumpió la conexión'), findsOneWidget);
+    expect(find.textContaining('interrupted'), findsNothing);
+  });
+
+  testWidgets('Download is disabled while any voice is downloading (no silent queued second install)', (tester) async {
+    final (library, _) = await pump(tester, Coaches.ava);
+    library.set('en-m', const NeuralVoiceState(NeuralInstallPhase.downloading, progress: 0.1)); // another voice, e.g. from Settings
+    await tester.pump();
+    expect(tester.widget<TextButton>(find.byKey(const ValueKey('neural-offer-download'))).onPressed, isNull,
+        reason: 'the chat card cannot start a second install');
+    library.set('en-m', const NeuralVoiceState(NeuralInstallPhase.downloading, progress: 0.1));
+    await tester.pumpWidget(wrap((await makeState(prefs: onboardedPrefs())), _screen(NeuralVoiceCard(library: library), 'en')));
+    await tester.pump();
+    final buttons = tester.widgetList<TextButton>(find.byKey(const ValueKey('neural-voice-action-ava')));
+    expect(buttons.single.onPressed, isNull, reason: 'Ava\'s Download is disabled while Ethan\'s voice downloads');
+  });
+
+  testWidgets('opening the conversation warms the coach\'s voice when its pack is installed', (tester) async {
+    final library = _Library()..installed.add('en-f');
+    final synth = FakeSynth();
+    final backend = NeuralSpeechAudioBackend(library: library, synth: synth, player: FakePlayer(), keepSession: () => false);
+    final voice = DeviceVoiceService.forTesting(FlutterTts(), const [], audio: backend);
+    final app = await makeState(prefs: onboardedPrefs());
+    await tester.pumpWidget(wrap(app, _screen(NeuralVoiceOffer(coach: Coaches.ava), 'en'), voice: voice));
+    await tester.pump();
+    await tester.pump();
+    expect(synth.loaded, {'en-f'});
+    expect(synth.loadCalls, 1);
   });
 
   testWidgets('no neural voice on this device (Android, web): no card', (tester) async {

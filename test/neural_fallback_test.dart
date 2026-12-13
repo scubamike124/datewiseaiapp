@@ -70,6 +70,7 @@ void main() {
 
   test('voice pack installed: neural audio plays through the player, flutter_tts is not used, the jaw follows the audio', () async {
     library.installed.add('en-f');
+    synth.loaded.add('en-f');
     await service.speak('Hi, I am Ava.', Coaches.ava);
     await pumpEventQueue();
     expect(appleSpoken(), isEmpty);
@@ -87,6 +88,7 @@ void main() {
 
   test('each coach gets their own voice; Spanish is phonemized, English is passed as text; digits are spelled', () async {
     library.installed.addAll(['en-f', 'en-m', 'es-f', 'es-m']);
+    synth.loaded.addAll(['en-f', 'en-m', 'es-f', 'es-m']);
     await service.speak('Try 3 things today.', Coaches.ethan);
     await pumpEventQueue();
     player.finish();
@@ -106,6 +108,7 @@ void main() {
 
   test('the player is told to leave the audio session alone while the hands-free microphone owns it', () async {
     library.installed.add('en-f');
+    synth.loaded.add('en-f');
     keepSession = true;
     await service.speak('Hi there.', Coaches.ava);
     await pumpEventQueue();
@@ -115,6 +118,7 @@ void main() {
 
   test('a sentence the neural voice cannot render is spoken by the Apple voice, and the next one is neural again', () async {
     library.installed.add('en-f');
+    synth.loaded.add('en-f');
     synth.fail = true;
     await service.speak('First sentence here. Second sentence here.', Coaches.ava);
     await pumpEventQueue();
@@ -133,6 +137,7 @@ void main() {
 
   test('a sentence not audible within the 2.5 s budget is spoken by the Apple voice and the late audio is dropped', () async {
     library.installed.add('en-f');
+    synth.loaded.add('en-f');
     DeviceVoiceService.neuralStartTimeout = const Duration(milliseconds: 60);
     synth.loaded.add('en-f'); // warm: the short budget applies
     synth.delay = const Duration(milliseconds: 300);
@@ -143,21 +148,55 @@ void main() {
     expect(player.played, isEmpty, reason: 'the late neural audio must not play over the Apple voice');
   });
 
-  test('the budget is 2.5 seconds for a warm sentence and longer for the first one after a model load', () {
+  test('the render budget is 2.5 seconds', () {
     expect(savedBudget, const Duration(milliseconds: 2500));
-    expect(DeviceVoiceService.neuralColdStartTimeout, greaterThan(savedBudget));
   });
 
-  test('cold starts and sentences with nothing to say are never counted against the neural voice', () async {
+  test('a cold model: the first sentence is spoken by the Apple voice AT ONCE, the model loads in the background once, the next sentence is neural', () async {
+    library.installed.add('en-f'); // installed, but not in memory
+    synth.loadDelay = const Duration(milliseconds: 300);
+    final watch = Stopwatch()..start();
+    await service.speak('First sentence, cold model.', Coaches.ava);
+    await pumpEventQueue();
+    expect(appleSpoken(), ['First sentence, cold model.']);
+    expect(watch.elapsedMilliseconds, lessThan(200), reason: 'no waiting for the load (neither 2.5 s nor a longer cold budget)');
+    expect(synth.calls, isEmpty, reason: 'nothing was rendered for it');
+    // A second sentence while the load is still running does not start another load.
+    await service.speak('Second sentence while loading.', Coaches.ava);
+    await pumpEventQueue();
+    expect(synth.loadCalls, 1, reason: 'one background load, not one per sentence');
+    expect(appleSpoken(), hasLength(2));
+    await Future<void>.delayed(const Duration(milliseconds: 400));
+    expect(backend.isWarm('en-f'), isTrue);
+    synth.loadDelay = Duration.zero;
+    await service.speak('Third sentence, warm.', Coaches.ava);
+    await pumpEventQueue();
+    expect(synth.calls.map((c) => c.text), ['Third sentence, warm.']);
+    expect(player.played, hasLength(1));
+    expect(appleSpoken(), hasLength(2), reason: 'the neural voice took over');
+  });
+
+  test('a failed model load is retried later and never switches the neural voice off', () async {
     library.installed.add('en-f');
-    synth.loads = false; // the model cannot be loaded yet (cold): Apple speaks, no miss
+    synth.loads = false;
     for (var i = 0; i < 6; i++) {
       await service.speak('Cold sentence number $i.', Coaches.ava);
       await pumpEventQueue();
     }
     expect(appleSpoken(), hasLength(6));
+    expect(service.neuralSwitchedOff, isFalse);
     synth.loads = true;
-    synth.empty = true; // nothing to say
+    backend.warmInBackground('en-f');
+    await pumpEventQueue();
+    await service.speak('Now it works.', Coaches.ava);
+    await pumpEventQueue();
+    expect(player.played, hasLength(1));
+  });
+
+  test('sentences with nothing to say are never counted against the neural voice', () async {
+    library.installed.add('en-f');
+    synth.loaded.add('en-f');
+    synth.empty = true;
     for (var i = 0; i < 6; i++) {
       await service.speak('Empty sentence number $i.', Coaches.ava);
       await pumpEventQueue();
@@ -167,22 +206,18 @@ void main() {
     await service.speak('Now it works.', Coaches.ava);
     await pumpEventQueue();
     expect(synth.calls.length, before + 1, reason: 'still asked: never switched off');
-    expect(player.played, hasLength(1));
     expect(service.neuralSwitchedOff, isFalse);
   });
 
-  test('a late cold load falls back to the Apple voice without a miss (longer budget, then no count)', () async {
+  test('a render that returns nothing because the model was unloaded meanwhile is not a miss', () async {
     library.installed.add('en-f');
-    DeviceVoiceService.neuralColdStartTimeout = const Duration(milliseconds: 60);
-    addTearDown(() => DeviceVoiceService.neuralColdStartTimeout = const Duration(seconds: 6));
-    synth.delay = const Duration(milliseconds: 300);
-    for (var i = 0; i < 5; i++) {
-      synth.loaded.clear();
-      await service.speak('Slow cold sentence $i.', Coaches.ava);
-      await Future<void>.delayed(const Duration(milliseconds: 100));
-    }
-    expect(appleSpoken(), hasLength(5));
-    expect(service.neuralSwitchedOff, isFalse);
+    synth.loaded.add('en-f');
+    synth.unloadOnSynth = true; // the model disappears while rendering (memory warning, another voice)
+    final events = <Object>[];
+    backend.events.listen(events.add);
+    await backend.speak(text: 'Rendered while unloaded.', voice: 'en-f', language: 'en-US', rate: 0.45, pitch: 1);
+    await pumpEventQueue();
+    expect((events.single as NeuralSpeechError).countsAsMiss, isFalse);
   });
 
   test('the Apple voice taking over tells the player to give up the audio session', () async {
@@ -199,6 +234,7 @@ void main() {
 
   test('text with nothing speakable (an emoji) is reported as a non-miss', () async {
     library.installed.add('en-f');
+    synth.loaded.add('en-f');
     final events = <Object>[];
     backend.events.listen(events.add);
     await backend.speak(text: '😀', voice: 'en-f', language: 'en-US', rate: 0.45, pitch: 1);
@@ -210,6 +246,7 @@ void main() {
 
   test('a player that cannot start falls back to the Apple voice', () async {
     library.installed.add('en-f');
+    synth.loaded.add('en-f');
     player.throwOnPlay = true;
     await service.speak('Playback is broken.', Coaches.ava);
     await pumpEventQueue();
@@ -218,6 +255,7 @@ void main() {
 
   test('stop() (barge-in) flushes the neural voice at once', () async {
     library.installed.add('en-f');
+    synth.loaded.add('en-f');
     await service.speak('A long answer that the person interrupts.', Coaches.ava);
     await pumpEventQueue();
     expect(service.speaking.value, isTrue);
@@ -235,6 +273,7 @@ void main() {
 
   test('after a successful sentence, two failures in a row turn the neural voice off for the session', () async {
     library.installed.add('en-f');
+    synth.loaded.add('en-f');
     await service.speak('It works.', Coaches.ava);
     await pumpEventQueue();
     player.finish();

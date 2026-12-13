@@ -1413,4 +1413,21 @@ class AppLocalizationsEs extends AppLocalizations {
   @override
   String get neuralVoiceSwitchedOff =>
       'La voz natural se desactivó en esta sesión tras varios problemas; se usa la voz de tu teléfono. Reinicia la app para probarla de nuevo.';
+
+  @override
+  String get neuralFailInterrupted => 'se interrumpió la conexión';
+
+  @override
+  String get neuralFailChecksum =>
+      'el archivo no coincidía con su suma de verificación y se descartó';
+
+  @override
+  String get neuralFailSpace =>
+      'no hay espacio libre suficiente en el teléfono';
+
+  @override
+  String get neuralFailServer => 'el servidor de descarga no respondió';
+
+  @override
+  String get neuralFailInvalid => 'el archivo no era el esperado';
 }

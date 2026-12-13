@@ -2346,6 +2346,36 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The natural voice was switched off for this session after repeated problems; your phone\'s voice is being used. Restart the app to try it again.'**
   String get neuralVoiceSwitchedOff;
+
+  /// Neural voice download failure reason (follows 'Could not download:').
+  ///
+  /// In en, this message translates to:
+  /// **'the connection was interrupted'**
+  String get neuralFailInterrupted;
+
+  /// Neural voice download failure reason.
+  ///
+  /// In en, this message translates to:
+  /// **'the file did not match its checksum and was discarded'**
+  String get neuralFailChecksum;
+
+  /// Neural voice download failure reason.
+  ///
+  /// In en, this message translates to:
+  /// **'there is not enough free space on the phone'**
+  String get neuralFailSpace;
+
+  /// Neural voice download failure reason.
+  ///
+  /// In en, this message translates to:
+  /// **'the download server did not answer'**
+  String get neuralFailServer;
+
+  /// Neural voice download failure reason.
+  ///
+  /// In en, this message translates to:
+  /// **'the file was not what was expected'**
+  String get neuralFailInvalid;
 }
 
 class _AppLocalizationsDelegate

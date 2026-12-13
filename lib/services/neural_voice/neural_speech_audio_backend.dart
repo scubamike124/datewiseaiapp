@@ -65,6 +65,7 @@ class NeuralSpeechAudioBackend with WidgetsBindingObserver implements SpeechAudi
   /// spoken by the Apple voice if the load is slow).
   @override
   void didHaveMemoryPressure() {
+    _warming.clear();
     unawaited(_synth.unloadAll());
   }
 
@@ -82,6 +83,21 @@ class NeuralSpeechAudioBackend with WidgetsBindingObserver implements SpeechAudi
 
   /// Loads the voice used last (or the first installed one) so the first sentence of the conversation does not pay
   /// for the model load. Cheap when it is loaded already.
+  final _warming = <String>{};
+
+  /// Starts loading [voiceId]'s model in the background, once (not per sentence). The sentence that found the model
+  /// cold is spoken by the Apple voice at once; the neural voice takes over from the next sentence.
+  void warmInBackground(String voiceId) {
+    final voice = NeuralVoices.byId(voiceId);
+    if (voice == null || _synth.isLoaded(voiceId) || !_warming.add(voiceId)) return;
+    final paths = library.pathsOf(voice);
+    if (paths == null) {
+      _warming.remove(voiceId);
+      return;
+    }
+    unawaited(_synth.load(voice, paths).whenComplete(() => _warming.remove(voiceId)));
+  }
+
   Future<void> warmUp() async {
     final voice = NeuralVoices.byId(_lastVoice) ??
         NeuralVoices.all.cast<NeuralVoice?>().firstWhere((v) => library.isInstalled(v!), orElse: () => null);
@@ -130,7 +146,8 @@ class NeuralSpeechAudioBackend with WidgetsBindingObserver implements SpeechAudi
       if (gen != _gen) return;
       final audio = await _synth.synthesize(voice, text: english, phonemes: phonemes);
       if (gen != _gen) return;
-      if (audio == null) return _emit(gen, const NeuralSpeechError('neural voice failed to render'));
+      // Null because the model was unloaded or replaced meanwhile (memory warning, another voice) is not a failure.
+      if (audio == null) return _emit(gen, NeuralSpeechError('neural voice failed to render', countsAsMiss: _synth.isLoaded(voice.id)));
       if (audio.samples.isEmpty) return _emit(gen, const NeuralSpeechError('neural voice made no audio', countsAsMiss: false));
       lastRenderMillis = clock.elapsedMilliseconds;
       lastRealTimeFactor = audio.seconds == 0 ? null : clock.elapsedMilliseconds / 1000 / audio.seconds;

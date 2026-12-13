@@ -208,6 +208,7 @@ void main() {
       final s = store.stateOf(v.id);
       expect(s.phase, NeuralInstallPhase.failed);
       expect(s.error, contains('checksum'));
+      expect(s.failure, NeuralFailure.checksum);
       expect(store.isInstalled(v), isFalse);
       expect(dir.listSync().where((e) => !e.path.endsWith('.lock')), isEmpty, reason: 'no partial file is left behind');
     });

@@ -38,6 +38,8 @@ class FakeSynth implements NeuralSynth {
   bool fail = false;
   bool loads = true;
   bool empty = false;
+  bool unloadOnSynth = false;
+  Duration loadDelay = Duration.zero;
   int loadCalls = 0;
   int unloads = 0;
   final loaded = <String>{};
@@ -45,6 +47,7 @@ class FakeSynth implements NeuralSynth {
   @override
   Future<bool> load(NeuralVoice voice, NeuralVoicePaths paths) async {
     loadCalls++;
+    if (loadDelay > Duration.zero) await Future<void>.delayed(loadDelay);
     if (loads) loaded.add(voice.id);
     return loads;
   }
@@ -56,6 +59,10 @@ class FakeSynth implements NeuralSynth {
   Future<NeuralAudio?> synthesize(NeuralVoice voice, {required String text, List<List<int>>? phonemes}) async {
     calls.add((voice: voice.id, text: text, phonemes: phonemes));
     if (delay > Duration.zero) await Future<void>.delayed(delay);
+    if (unloadOnSynth) {
+      loaded.clear();
+      return null;
+    }
     if (fail) return null;
     if (empty) return NeuralAudio(Float32List(0), 22050);
     final samples = Float32List.fromList([for (var i = 0; i < 22050; i++) 0.3 * math.sin(i * 0.05)]);

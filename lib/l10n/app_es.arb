@@ -373,5 +373,10 @@
   "neuralOfferBody": "Descarga una vez la voz natural de {coach} ({size} MB; mejor con Wi-Fi). Se genera en tu teléfono y funciona sin conexión. Puedes seguir conversando mientras se descarga: hasta que esté lista, {coach} usa la voz estándar de tu teléfono.",
   "neuralOfferMobileData": "No estás con Wi-Fi: esta descarga usa unos {size} MB de datos móviles.",
   "neuralOfferNotNow": "Ahora no",
-  "neuralVoiceSwitchedOff": "La voz natural se desactivó en esta sesión tras varios problemas; se usa la voz de tu teléfono. Reinicia la app para probarla de nuevo."
+  "neuralVoiceSwitchedOff": "La voz natural se desactivó en esta sesión tras varios problemas; se usa la voz de tu teléfono. Reinicia la app para probarla de nuevo.",
+  "neuralFailInterrupted": "se interrumpió la conexión",
+  "neuralFailChecksum": "el archivo no coincidía con su suma de verificación y se descartó",
+  "neuralFailSpace": "no hay espacio libre suficiente en el teléfono",
+  "neuralFailServer": "el servidor de descarga no respondió",
+  "neuralFailInvalid": "el archivo no era el esperado"
 }

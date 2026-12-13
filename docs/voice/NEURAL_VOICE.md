@@ -74,6 +74,8 @@ driver, the sentence sequencer and barge-in are unchanged. `voice_service.dart` 
 backend, choose its start budget, pass the neural voice id, count misses. Everything else is new files under
 `lib/services/neural_voice/`, `lib/avatar/neural_voice_sheet.dart`, and the local plugin `packages/dw_pcm_player`.
 
+Cold model: a sentence whose model is not in memory is spoken by the Apple voice at once (no wait), and the model loads in the background once; the next sentence is neural. Opening a conversation also loads the coach's installed voice in the background. A render that returns nothing because the model was unloaded meanwhile is not counted as a miss.
+
 Per sentence: render (background isolate) → send the measured loudness to the avatar → play. A sentence is spoken by the
 Apple voice when its voice pack is not on the device, or the neural voice fails, or it is not audible within **2.5 s**; two
 such misses in a row (four before the first success) turn the neural voice off until the app restarts. `warmUp()` loads
@@ -103,8 +105,7 @@ Linux x86-64 CPU, 2 threads, sherpa-onnx 2.0.4 through the app's own isolate/FFI
 | es_MX-ald-medium | 1.2 s | 0.07 | 198 ms (2.2 s) | 572 ms |
 
 Unpacking the 67 MB pack (pure-Dart bzip2 + tar) took 9-12 s on the host, once per voice. An iPhone will differ in both
-directions: ARM64 with NEON is fast, but it was not run. The 2.5 s per-sentence budget leaves room for a cold model load
-of 1-2.5 s only if `warmUp()` has run; otherwise the first sentence of a session may be spoken by the Apple voice.
+directions: ARM64 with NEON is fast, but it was not run. The 2.5 s budget applies to warm sentences only; a cold sentence is spoken by the Apple voice immediately.
 
 Speaking pace at speed 1.0 was 150-215 words a minute (Joe the fastest); the per-voice `speed` values bring long
 sentences to about 150-165 wpm, the pace the owner chose for the Apple voices. These are first guesses to set by ear.
@@ -122,7 +123,7 @@ From each voice's `MODEL_CARD` in `rhasspy/piper-voices` (read through Hugging F
 - `en_US-kristin-medium`: trained from scratch on LibriVox recordings (public domain). Not fine-tuned from any other model.
 - `en_US-joe-medium`: fine-tuned from the `rdh` base model (Flemish, CC0) on OHF-Voice data (CC0).
 - `es_MX-ald-medium`: fine-tuned from `rdh` (CC0) on the Ald dataset (Unlicense).
-- `es_MX-claude-high`: license Apache-2.0 as declared by the contributor (HirCoir). **Its MODEL_CARD says only "See URL"; the base checkpoint it was trained from is not documented**, so it cannot be shown that it was not fine-tuned from a restricted checkpoint (such as lessac). This is the one open licensing question. If the owner wants certainty, the replacement with a verified lineage is `es_ES-davefx-medium` (CC0, from `rdh`, male, Spain accent) or a Spanish female voice with documented terms once one exists; the swap is one catalog entry.
+- **A lineage answer or a swap for `es_MX-claude-high` is required before any external TestFlight or public release.** `es_MX-claude-high`: license Apache-2.0 as declared by the contributor (HirCoir). **Its MODEL_CARD says only "See URL"; the base checkpoint it was trained from is not documented**, so it cannot be shown that it was not fine-tuned from a restricted checkpoint (such as lessac). This is the one open licensing question. If the owner wants certainty, the replacement with a verified lineage is `es_ES-davefx-medium` (CC0, from `rdh`, male, Spain accent) or a Spanish female voice with documented terms once one exists; the swap is one catalog entry.
 - None of the four is fine-tuned from `lessac` or from a CC BY-NC checkpoint, except that `claude-high`'s lineage is unknown (above).
 - English lexicon: the sherpa-onnx generator script states it is built from the Misaki word lists (hexgrad/misaki, repository licensed Apache-2.0) plus pronunciations phonemized with espeak-ng; the file's own header says "CMUDict + en_list + compounds". The Misaki README does not say where its dictionary entries come from, so the origin of those entries is not verified. Misaki is the text front end made for Kokoro; **no Kokoro model, voice, weights or code is used here, only that word list as data**. The CMU Pronouncing Dictionary has a BSD-style notice; the full CMU text is not reproduced in `NOTICE` (a link is given); add it if counsel requires.
 - `NOTICE` (repository root) and the app's licenses page carry: sherpa-onnx (Apache-2.0), ONNX Runtime (MIT), Piper (MIT), the word list sources, and each voice's data license. A test keeps them identical. The sherpa_onnx package's own Apache-2.0 text is collected by Flutter automatically.

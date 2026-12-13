@@ -216,10 +216,6 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
   /// the Apple voice instead, and two such misses in a row turn the neural voice off for the session.
   static Duration neuralStartTimeout = const Duration(milliseconds: 2500);
 
-  /// The first sentence after the model was (re)loaded: loading takes 1-2.5 s on top of rendering. Such a sentence that
-  /// is late goes to the Apple voice but is not counted against the neural voice.
-  static Duration neuralColdStartTimeout = const Duration(seconds: 6);
-
   /// True once repeated render/play failures switched the neural voice off until the app restarts (Settings says so).
   bool get neuralSwitchedOff => _neural && _audioFailed;
 
@@ -1102,7 +1098,16 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
 
     // The neural voice speaks only when this coach's voice pack is on the device; otherwise the Apple voice does.
     final neuralNow = _audio;
-    final neuralMissing = neuralNow is NeuralSpeechAudioBackend && !neuralNow.canSpeak(coach, language);
+    var neuralMissing = neuralNow is NeuralSpeechAudioBackend && !neuralNow.canSpeak(coach, language);
+    if (neuralNow is NeuralSpeechAudioBackend && !neuralMissing) {
+      // Immediate responses: a sentence whose model is not in memory yet is spoken by the Apple voice at once (no
+      // waiting for a load); the model loads in the background, once, and the next sentence is neural.
+      final id = NeuralSpeechAudioBackend.voiceIdFor(coach, language);
+      if (!neuralNow.isWarm(id)) {
+        neuralNow.warmInBackground(id);
+        neuralMissing = true;
+      }
+    }
     if (_audioPathOn && !neuralMissing) {
       _audioGeneration = gen;
       _fallback = viaTts;
@@ -1118,13 +1123,8 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
       final isKokoro = audio is KokoroSpeechAudioBackend;
       final isNeural = audio is NeuralSpeechAudioBackend;
       _audioWatchdog?.cancel();
-      // A neural sentence that has to load the model first gets the longer budget and its lateness is not a miss.
-      final coldNeural = audio is NeuralSpeechAudioBackend && !audio.isWarm(NeuralSpeechAudioBackend.voiceIdFor(coach, language));
-      _audioWatchdog = Timer(
-          isKokoro ? kokoroStartTimeout : (isNeural ? (coldNeural ? neuralColdStartTimeout : neuralStartTimeout) : audioStartTimeout), () {
-        if (_audioGeneration == _generation && _fallback != null) {
-          _audioFailure(replay: true, timeout: true, countMiss: !coldNeural);
-        }
+      _audioWatchdog = Timer(isKokoro ? kokoroStartTimeout : (isNeural ? neuralStartTimeout : audioStartTimeout), () {
+        if (_audioGeneration == _generation && _fallback != null) _audioFailure(replay: true, timeout: true);
       });
       try {
         final started = audio.speak(

@@ -123,7 +123,7 @@ class NeuralVoiceStore extends ChangeNotifier implements NeuralVoiceLibrary {
     } catch (e) {
       _cleanup(voice);
       final canceled = _canceled.remove(voice.id);
-      _set(voice.id, canceled ? const NeuralVoiceState(NeuralInstallPhase.none) : NeuralVoiceState(NeuralInstallPhase.failed, error: _reason(e)));
+      _set(voice.id, canceled ? const NeuralVoiceState(NeuralInstallPhase.none) : NeuralVoiceState(NeuralInstallPhase.failed, error: _reason(e), failure: _kind(e)));
       return false;
     } finally {
       _running = null;
@@ -161,6 +161,13 @@ class NeuralVoiceStore extends ChangeNotifier implements NeuralVoiceLibrary {
         File(p.join(root.path, lexicon.fileName)).deleteSync();
       } catch (_) {}
     }
+  }
+
+  NeuralFailure _kind(Object e) {
+    if (e is _Verification) return e.kind;
+    if (e is FileSystemException) return NeuralFailure.space;
+    if (e is TimeoutException || e is SocketException || e is http.ClientException) return NeuralFailure.interrupted;
+    return NeuralFailure.invalid;
   }
 
   String _reason(Object e) {
@@ -202,7 +209,7 @@ class NeuralVoiceStore extends ChangeNotifier implements NeuralVoiceLibrary {
     }
     if (digest.value.toString() != expectedSha256) {
       if (dest.existsSync()) dest.deleteSync();
-      throw _Verification('the downloaded voice did not match its checksum and was discarded');
+      throw _Verification('the downloaded voice did not match its checksum and was discarded', NeuralFailure.checksum);
     }
   }
 
@@ -222,7 +229,7 @@ class NeuralVoiceStore extends ChangeNotifier implements NeuralVoiceLibrary {
         current = current.resolve(location);
         continue;
       }
-      if (response.statusCode != 200) throw _Verification('the download server answered ${response.statusCode}');
+      if (response.statusCode != 200) throw _Verification('the download server answered ${response.statusCode}', NeuralFailure.server);
       return response;
     }
     throw _Verification('too many redirects');
@@ -278,8 +285,9 @@ class NeuralVoiceStore extends ChangeNotifier implements NeuralVoiceLibrary {
 }
 
 class _Verification implements Exception {
-  _Verification(this.message);
+  _Verification(this.message, [this.kind = NeuralFailure.invalid]);
   final String message;
+  final NeuralFailure kind;
   @override
   String toString() => message;
 }

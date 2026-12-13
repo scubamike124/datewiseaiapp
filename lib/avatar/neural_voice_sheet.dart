@@ -15,6 +15,18 @@ bool neuralVoiceAvailable(BuildContext context) {
   return voice is DeviceVoiceService && voice.neural != null;
 }
 
+/// The failure reason in the person's language.
+String neuralFailureText(AppLocalizations l, NeuralVoiceState state) => switch (state.failure) {
+      NeuralFailure.interrupted => l.neuralFailInterrupted,
+      NeuralFailure.checksum => l.neuralFailChecksum,
+      NeuralFailure.space => l.neuralFailSpace,
+      NeuralFailure.server => l.neuralFailServer,
+      _ => l.neuralFailInvalid,
+    };
+
+/// True while any voice is downloading or unpacking: a second Download waits for nothing silently, it is disabled.
+bool neuralAnyBusy(NeuralVoiceLibrary library) => NeuralVoices.all.any((v) => library.stateOf(v.id).busy);
+
 /// Settings › "Natural coach voice": the one-time download card for the free on-device voices.
 Future<void> showNeuralVoiceSheet(BuildContext context) {
   final voice = Provider.of<VoiceService?>(context, listen: false);
@@ -103,13 +115,13 @@ class _CoachVoiceRow extends StatelessWidget {
       action = l.neuralVoiceRemove;
       onAction = () => library.remove(voice);
     } else if (state.phase == NeuralInstallPhase.failed) {
-      status = l.neuralVoiceFailed(state.error ?? '');
+      status = l.neuralVoiceFailed(neuralFailureText(l, state));
       action = l.neuralVoiceDownload;
-      onAction = () => library.install(voice);
+      onAction = neuralAnyBusy(library) ? null : () => library.install(voice);
     } else {
       status = '';
       action = l.neuralVoiceDownload;
-      onAction = () => library.install(voice);
+      onAction = neuralAnyBusy(library) ? null : () => library.install(voice);
     }
 
     return Padding(
