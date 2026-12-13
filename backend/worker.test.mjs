@@ -343,6 +343,37 @@ test('a repeated turn id is served and charged once; a failed first attempt free
   for (const s of states) assert.ok(!s.includes('turn-00000') && !s.includes('Hello'));
 });
 
+test('a turn whose first attempt was cancelled is served on retry; while it still runs the retry is told to come back soon', async () => {
+  // A stream that never finishes: the first attempt is "running" until its client goes away.
+  const hanging = () => new ReadableStream({
+    start(c) { c.enqueue(new TextEncoder().encode('data: {"response":"Hi"}\n\n')); },
+  });
+  let stream = hanging;
+  const f = fakeEnv(() => stream());
+  const body = { coachId: 'ava', turnId: 'turn-cancel01', messages: [{ role: 'user', content: 'Hello there' }] };
+  const settled = [];
+  const first = await worker.fetch(post(body), f.env, { waitUntil: (t) => settled.push(t) });
+  assert.equal(first.status, 200);
+  const reader = first.body.getReader();
+  await reader.read();
+  // A retry while the first attempt is still held: refused (never answered or charged twice), told to come back in seconds.
+  const early = await send(f.env, body);
+  assert.equal(early.res.status, 409);
+  assert.equal(JSON.parse(early.text).code, 'DUPLICATE_REQUEST');
+  assert.ok(Number(early.res.headers.get('Retry-After')) <= 3, 'a running first attempt frees its turn soon');
+  assert.equal(f.calls.length, 1, 'the early retry never reached the model');
+  // The client goes away (connection dropped / Stop): the turn is freed, and the retry is served.
+  await reader.cancel();
+  await Promise.all(settled);
+  stream = okStream;
+  const retry = await send(f.env, body);
+  assert.equal(retry.res.status, 200);
+  assert.match(retry.text, /Hi/);
+  assert.equal(f.calls.length, 2);
+  // Once answered, the turn stays claimed: a third copy is not served.
+  assert.equal((await send(f.env, body)).res.status, 409);
+});
+
 test('long conversations send the newest turns plus a short summary, never the whole history', async () => {
   const f = fakeEnv(okStream);
   const messages = [];
