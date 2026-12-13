@@ -1600,8 +1600,8 @@ abstract class AppLocalizations {
   /// Chat notice: SERVICE_BUDGET_EXHAUSTED with the local time the allowance refills.
   ///
   /// In en, this message translates to:
-  /// **'Today\'s coaching allowance is used up. Your coach will be back at {time}.'**
-  String coachLimitBudgetUsedUpAt(String time);
+  /// **'{hour, select, other{Today\'s coaching allowance is used up. Your coach will be back at {time}.}}'**
+  String coachLimitBudgetUsedUpAt(String hour, String time);
 
   /// Chat notice: SERVICE_BUDGET_EXHAUSTED when the refill time is unknown.
   ///
@@ -1705,6 +1705,90 @@ abstract class AppLocalizations {
   /// **'I didn\'t catch that. Tap the microphone and try again.'**
   String get voiceNoSpeech;
 
+  /// No description provided for @voiceNoSpeechListening.
+  ///
+  /// In en, this message translates to:
+  /// **'I didn\'t catch that. Go ahead, I\'m listening.'**
+  String get voiceNoSpeechListening;
+
+  /// No description provided for @voiceIdleEnd.
+  ///
+  /// In en, this message translates to:
+  /// **'I\'ll be here when you\'re ready.'**
+  String get voiceIdleEnd;
+
+  /// No description provided for @voiceThinking.
+  ///
+  /// In en, this message translates to:
+  /// **'Thinking…'**
+  String get voiceThinking;
+
+  /// No description provided for @voiceSpeakingHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap the microphone to interrupt'**
+  String get voiceSpeakingHint;
+
+  /// No description provided for @voiceEndConversation.
+  ///
+  /// In en, this message translates to:
+  /// **'End conversation'**
+  String get voiceEndConversation;
+
+  /// No description provided for @voicePausedHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap the microphone to keep talking'**
+  String get voicePausedHint;
+
+  /// No description provided for @voiceListeningInterrupted.
+  ///
+  /// In en, this message translates to:
+  /// **'Listening stopped because the audio changed. Tap the microphone to try again.'**
+  String get voiceListeningInterrupted;
+
+  /// No description provided for @voiceQualityTip.
+  ///
+  /// In en, this message translates to:
+  /// **'For a more natural voice, download a Premium voice from Apple (no cost).'**
+  String get voiceQualityTip;
+
+  /// No description provided for @voiceQualityHow.
+  ///
+  /// In en, this message translates to:
+  /// **'How'**
+  String get voiceQualityHow;
+
+  /// No description provided for @voiceQualityLabelPremium.
+  ///
+  /// In en, this message translates to:
+  /// **'Premium'**
+  String get voiceQualityLabelPremium;
+
+  /// No description provided for @voiceQualityLabelEnhanced.
+  ///
+  /// In en, this message translates to:
+  /// **'Enhanced'**
+  String get voiceQualityLabelEnhanced;
+
+  /// No description provided for @voiceQualityLabelStandard.
+  ///
+  /// In en, this message translates to:
+  /// **'Standard'**
+  String get voiceQualityLabelStandard;
+
+  /// No description provided for @voiceQualityLabelBasic.
+  ///
+  /// In en, this message translates to:
+  /// **'Basic'**
+  String get voiceQualityLabelBasic;
+
+  /// No description provided for @voiceQualityInUse.
+  ///
+  /// In en, this message translates to:
+  /// **'{name}\'s voice on this device: {voice}'**
+  String voiceQualityInUse(String name, String voice);
+
   /// No description provided for @voiceKeptInComposer.
   ///
   /// In en, this message translates to:
@@ -1750,7 +1834,7 @@ abstract class AppLocalizations {
   /// Premium-voice tip: steps (iOS Settings path).
   ///
   /// In en, this message translates to:
-  /// **'If your coach uses a system voice, Premium or Enhanced voices are optional. Find them in Settings › Accessibility › Spoken Content › Voices.'**
+  /// **'For the most natural sound, download a Premium or Enhanced voice from Apple (no cost): Settings › Accessibility › Spoken Content › Voices › English (Spanish for Sofía and Diego), tap a voice such as Ava and download Premium. DateWise uses it automatically.'**
   String get voiceQualityBody;
 
   /// Premium-voice tip: close button.

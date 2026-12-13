@@ -34,6 +34,11 @@ abstract class VoiceService {
   /// wait for a cold start. Never speaks.
   void warmUp();
 
+  /// Completes when what is being spoken now ends: true when it was spoken to the end (or there was nothing to
+  /// speak), false when it was stopped or replaced. Call right after [speak] or [speakStreaming]. The hands-free
+  /// conversation re-opens the microphone only after a true, so the coach never hears herself.
+  Future<bool> whenDone();
+
   Future<void> stop();
 }
 
@@ -51,6 +56,8 @@ class NoVoiceService implements VoiceService {
   Future<void> speakStreaming(String text, Coach coach, {required bool done, required Object key}) async {}
   @override
   void warmUp() {}
+  @override
+  Future<bool> whenDone() async => true;
   @override
   Future<void> stop() async {}
 }
@@ -85,9 +92,10 @@ class CoachVoiceProfile {
   final String kokoroVoice;
 
   static const _enFemale = ['Ava', 'Samantha', 'Allison', 'Susan', 'Zoe', 'Nicky', 'Joelle', 'Noelle'];
-  static const _enMale = ['Evan', 'Nathan', 'Alex', 'Tom', 'Aaron', 'Daniel', 'Fred', 'Reed'];
+  // Real voices only: the Eloquence (Reed, Eddy, Flo…) and novelty (Fred) voices are ranked last by quality.
+  static const _enMale = ['Evan', 'Nathan', 'Alex', 'Tom', 'Aaron', 'Daniel', 'Arthur', 'Oliver'];
   static const _esFemale = ['Paulina', 'Mónica', 'Monica', 'Marisol', 'Angélica', 'Angelica', 'Isabela', 'Soledad'];
-  static const _esMale = ['Juan', 'Jorge', 'Diego', 'Carlos', 'Eddy', 'Reed'];
+  static const _esMale = ['Juan', 'Jorge', 'Diego', 'Carlos'];
 
   static const _enLocales = ['en-US', 'en-GB', 'en-AU', 'en'];
   /// Mexican Spanish first (the owner's choice), then US and Latin-American
@@ -419,7 +427,7 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
   final LipSyncDriver lipSync = LipSyncDriver();
 
   final FlutterTts _tts;
-  final List<Map<String, String>> _voices;
+  List<Map<String, String>> _voices;
   final _speaking = ValueNotifier<bool>(false);
   final Map<String, Map<String, String>?> _chosen = {};
 
@@ -490,7 +498,20 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
   ValueListenable<bool> get speaking => _speaking;
 
   Map<String, String>? _voiceFor(Coach coach, CoachLanguage language) =>
-      _chosen.putIfAbsent('${coach.id}/${language.name}', () => pickVoiceDistinct(_voices, coach, language));
+      _chosen.putIfAbsent('${coach.id}/${language.name}', () {
+        final v = pickVoiceDistinct(_voices, coach, language);
+        // Which system voice each coach got on this device (Xcode console / device log; no user data), once per
+        // change.
+        final key = '${coach.id}/${language.name}';
+        final described = v == null
+            ? 'system default for ${language.locale}'
+            : '${v['name']} (${v['locale']}, ${v['quality'] ?? '?'}, ${v['identifier'] ?? '?'})';
+        if (_logged[key] != described) {
+          _logged[key] = described;
+          debugPrint('DateWise voice $key: $described');
+        }
+        return v;
+      });
 
   /// [pickVoice], but a coach speaking the other language avoids the voice
   /// of that language's own same-gender coach when the device has another
@@ -541,6 +562,10 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
 
     // true = coach's gender, false = other gender, null = unknown.
     bool? genderMatch(Map<String, String> v) {
+      // Eloquence and novelty voices: their gender comes from the name, whatever the metadata says (iOS may report
+      // them as unspecified).
+      final basic = basicVoiceGender(v);
+      if (basic != null) return basic == want;
       final g = norm(v['gender']);
       if (g.contains('female')) return want == 'female';
       if (g.contains('male')) return want == 'male';
@@ -549,26 +574,13 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
       return null;
     }
 
-    String ident(Map<String, String> v) => '${v['identifier'] ?? ''} ${v['name'] ?? ''}'.toLowerCase();
-    // Siri / neural voices > Premium > Enhanced > default > "compact" > the
-    // old novelty voices (Fred, Albert, Bells...). The identifier is used
-    // when the quality field is missing.
-    int quality(Map<String, String> v) {
-      final q = norm(v['quality']);
-      final id = ident(v);
-      if (id.contains('siri') || id.contains('neural')) return 5;
-      if (q == 'premium' || id.contains('.premium.') || id.contains('(premium)')) return 4;
-      if (q == 'enhanced' || id.contains('.enhanced.') || id.contains('(enhanced)')) return 3;
-      if (id.contains('speech.synthesis.voice.')) return 0;
-      if (id.contains('.compact.') || id.contains('(compact)')) return 1;
-      return 2;
-    }
+    int quality(Map<String, String> v) => voiceQuality(v);
 
     // Premium and Enhanced voices (free downloads in iOS Settings) sound far
     // more natural, so quality comes first, then the coach's known names.
     int score(Map<String, String> v) {
       final rank = nameRank(v, profile.preferredNames);
-      return quality(v) * 1000 + (rank >= 0 ? 100 - rank : 0);
+      return quality(v) * 1000 + (rank >= 0 ? 100 - rank : 0) + basicVoiceRank(v);
     }
 
     Map<String, String>? best(bool Function(Map<String, String>) accept) {
@@ -582,11 +594,14 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
     }
 
     bool free(Map<String, String> v) => !avoid.contains(v['identifier'] ?? '${v['name']}|${v['locale']}');
-    bool conversational(Map<String, String> v) => quality(v) > 0;
+    // Eloquence voices (Flo, Sandy, Shelley, Reed, Eddy…) are installed on every iPhone and sound robotic: they are
+    // used only when no other voice of the coach's gender exists.
+    bool conversational(Map<String, String> v) => quality(v) > qualityEloquence;
+    bool anyVoice(Map<String, String> v) => quality(v) > qualityNovelty;
     // A downloaded voice in a compatible accent beats a compact voice.
     // Keep Latin American Spanish ahead of es-ES in this preference pass.
     bool preferredQuality(Map<String, String> v) {
-      if (quality(v) < 3) return false;
+      if (quality(v) < qualityEnhanced) return false;
       return profile.locales.first.startsWith('en') || !inLocale(v, 'es-ES');
     }
 
@@ -596,7 +611,88 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
         best((v) => genderMatch(v) == true && conversational(v)) ??
         best((v) => genderMatch(v) == null && conversational(v) && free(v)) ??
         best((v) => genderMatch(v) == null && conversational(v)) ??
-        best(conversational);
+        // A voice of the coach's gender, of any quality (even a robotic Eloquence one), before a voice of the other
+        // gender: Diego speaks as Paulina only when the device has no male Spanish voice at all. The chat then
+        // suggests downloading a better voice.
+        best((v) => genderMatch(v) == true && anyVoice(v)) ??
+        best(conversational) ??
+        best(anyVoice);
+  }
+
+  static const _basicMale = {'reed', 'eddy', 'rocko', 'grandpa', 'fred', 'ralph', 'albert', 'junior', 'bahh', 'boing', 'trinoids', 'zarvox', 'whisper'};
+  static const _basicFemale = {'flo', 'sandy', 'shelley', 'grandma', 'kathy', 'bells', 'jester', 'organ', 'superstar', 'bubbles', 'cellos', 'good news', 'bad news', 'wobble'};
+
+  /// 'male' / 'female' for an Eloquence or novelty voice, from its name; null for any other voice.
+  @visibleForTesting
+  static String? basicVoiceGender(Map<String, String> v) {
+    final q = voiceQuality(v);
+    if (q != qualityEloquence && q != qualityNovelty) return null;
+    final name = (v['name'] ?? '').split(RegExp(r'[(]')).first.trim().toLowerCase();
+    if (_basicMale.contains(name)) return 'male';
+    if (_basicFemale.contains(name)) return 'female';
+    return null;
+  }
+
+  /// Among the basic (Eloquence / novelty) voices, the plainest first: Eddy and Reed, Flo, Sandy and Shelley before
+  /// the character voices (Grandpa, Grandma, Rocko…). 0 for any other voice.
+  @visibleForTesting
+  static int basicVoiceRank(Map<String, String> v) {
+    final q = voiceQuality(v);
+    if (q != qualityEloquence && q != qualityNovelty) return 0;
+    final name = (v['name'] ?? '').split(RegExp(r'[(]')).first.trim().toLowerCase();
+    const plainest = ['eddy', 'reed', 'flo', 'sandy', 'shelley'];
+    final i = plainest.indexOf(name);
+    return i < 0 ? 0 : 60 - i;
+  }
+
+  static const qualityNovelty = 0, qualityEloquence = 1, qualityCompact = 2, qualityDefault = 3;
+  static const qualityEnhanced = 4, qualityPremium = 5, qualitySiri = 6;
+
+  /// How natural a system voice sounds, from AVSpeechSynthesisVoice's quality and identifier (flutter_tts getVoices):
+  /// Siri (rarely offered to apps) > Premium > Enhanced (free downloads in iOS Settings) > default > compact >
+  /// Eloquence (the robotic voices every iPhone ships: com.apple.eloquence.*) > novelty (Fred, Albert, Bells…).
+  @visibleForTesting
+  static int voiceQuality(Map<String, String> v) {
+    final q = (v['quality'] ?? '').toLowerCase();
+    final id = '${v['identifier'] ?? ''} ${v['name'] ?? ''}'.toLowerCase();
+    if (id.contains('siri') || id.contains('neural')) return qualitySiri;
+    if (q == 'premium' || id.contains('.premium.') || id.contains('(premium)')) return qualityPremium;
+    if (q == 'enhanced' || id.contains('.enhanced.') || id.contains('(enhanced)')) return qualityEnhanced;
+    if (id.contains('speech.synthesis.voice.')) return qualityNovelty;
+    if (id.contains('.eloquence.')) return qualityEloquence;
+    if (id.contains('compact.') || id.contains('(compact)')) return qualityCompact;
+    return qualityDefault;
+  }
+
+  /// The system voice [coach] speaks with in their own language on this device (null: the language default), and
+  /// whether it is a Premium or Enhanced one. Shown in Settings › More natural coach voices.
+  ({String name, int quality})? voiceInUse(Coach coach) {
+    final v = _voiceFor(coach, coach.language);
+    if (v == null) return null;
+    return (name: v['name'] ?? '', quality: voiceQuality(v));
+  }
+
+  /// Whether [coach] has a Premium or Enhanced voice here (otherwise the chat suggests downloading one, once).
+  bool hasNaturalVoice(Coach coach) => (voiceInUse(coach)?.quality ?? 0) >= qualityEnhanced;
+
+  /// The server-rendered Kokoro voice is speaking, not a system voice (the Premium-voice tip does not apply).
+  bool get usesServerVoice => _audioPathOn && _audio is KokoroSpeechAudioBackend;
+
+  /// The voice last logged per coach and language, so a resume that re-reads the voices logs only a change.
+  final Map<String, String> _logged = {};
+
+  /// Reads the installed voices again (back from Settings after downloading a Premium voice): the next utterance
+  /// uses the best one without restarting the app.
+  Future<void> refreshVoices() async {
+    try {
+      final raw = await _tts.getVoices;
+      if (raw is! List) return;
+      _voices = <Map<String, String>>[
+        for (final v in raw)
+          if (v is Map) {for (final e in v.entries) '${e.key}': '${e.value}'},
+      ];
+      _chosen.clear();
+    } catch (_) {}
   }
 
   Future<Map<String, String>?> _selectVoice(Coach coach, CoachLanguage language, int gen) async {
@@ -648,7 +744,21 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
       // direction): wait. The reply starts with its first speakable chunk, so later text is never left unread.
       final next = _ReplySpeech(coach, _generation + 1, key);
       _addText(next, text, done: done);
-      if (next.chunks.isEmpty) return;
+      if (next.chunks.isEmpty) {
+        if (done) {
+          // The final reply has nothing speakable: it is over at once, so whenDone() reports it (true) instead of
+          // an earlier, stopped reply, and the hands-free conversation listens again.
+          _reply?.cancel();
+          _generation = next.gen;
+          _reply = next;
+          next.end(true);
+          _releaseChunk();
+          _speaking.value = false;
+          lipSync.end();
+          await _stopEngines();
+        }
+        return;
+      }
       _reply?.cancel();
       _generation = next.gen;
       _reply = next;
@@ -691,33 +801,49 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
     reply.add(done: done);
   }
 
+  @override
+  Future<bool> whenDone() => _reply?.finished ?? Future<bool>.value(true);
+
   Future<void> _startReply(_ReplySpeech reply) async {
+    var continued = false;
+    try {
+      continued = await _beginReply(reply);
+    } finally {
+      // Ended before its sentence loop started (nothing to speak, stopped, or an engine error).
+      if (!continued) reply.end(reply.gen == _generation);
+    }
+  }
+
+  /// Starts [reply]'s first chunk; true once the rest is handed to [_continueChunks], which ends the reply.
+  Future<bool> _beginReply(_ReplySpeech reply) async {
     final gen = reply.gen;
     final chunks = reply.chunks;
     _releaseChunk();
     await _stopEngines();
     resetKokoroPrefetch();
-    if (chunks.isEmpty || gen != _generation) return;
+    if (chunks.isEmpty || gen != _generation) return false;
     final coach = reply.coach;
     if (!_audioPathOn || _audio is KokoroSpeechAudioBackend) await _prepareAudioSession();
-    if (gen != _generation) return;
+    if (gen != _generation) return false;
     final replyLanguage = ReplyLanguage.detect(SpeechText.stripMarkup(reply.source), fallback: coach.language);
     final language = ReplyLanguage.detect(chunks.first.text, fallback: replyLanguage);
     final voice = _audioPathOn && _audio is KokoroSpeechAudioBackend
         ? null
         : await _selectVoice(coach, language, gen);
-    if (gen != _generation) return;
+    if (gen != _generation) return false;
     final profile = CoachVoiceProfile.of(coach);
     if (!_audioPathOn || _audio is! KokoroSpeechAudioBackend) {
       await _tts.setPitch(profile.pitch);
       await _tts.setSpeechRate(profile.rate);
     }
-    if (gen != _generation) return;
+    if (gen != _generation) return false;
     final started = _speakChunk(gen, reply, 0, voice, language, profile, coach);
     // Taken before awaiting: a short chunk can end before its start has been reported.
     final firstDone = _chunkDone;
     await started;
-    unawaited(_continueChunks(gen, reply, coach, profile, voice, language, firstDone));
+    unawaited(_continueChunks(gen, reply, coach, profile, voice, language, firstDone)
+        .whenComplete(() => reply.end(gen == _generation)));
+    return true;
   }
 
   Future<void> _continueChunks(int gen, _ReplySpeech reply, Coach coach, CoachVoiceProfile profile,
@@ -968,5 +1094,16 @@ class _ReplySpeech {
   void cancel() {
     canceled = true;
     add(done: false);
+    end(false);
+  }
+
+  final _finished = Completer<bool>();
+
+  /// See [VoiceService.whenDone].
+  Future<bool> get finished => _finished.future;
+
+  /// The reply is over: [spokenToTheEnd] false when it was stopped or replaced.
+  void end(bool spokenToTheEnd) {
+    if (!_finished.isCompleted) _finished.complete(spokenToTheEnd && !canceled);
   }
 }

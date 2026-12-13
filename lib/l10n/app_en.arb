@@ -659,10 +659,13 @@
   "@coachLimitBusy": {
     "description": "Chat notice: SERVICE_BUDGET_EXHAUSTED or GUARD_UNAVAILABLE."
   },
-  "coachLimitBudgetUsedUpAt": "Today's coaching allowance is used up. Your coach will be back at {time}.",
+  "coachLimitBudgetUsedUpAt": "{hour, select, other{Today's coaching allowance is used up. Your coach will be back at {time}.}}",
   "@coachLimitBudgetUsedUpAt": {
-    "description": "Chat notice: SERVICE_BUDGET_EXHAUSTED with the local time the allowance refills.",
+    "description": "Chat notice: SERVICE_BUDGET_EXHAUSTED with the local time the allowance refills. hour is 'one' when the time is one o'clock (Spanish: a la 1), else 'other'.",
     "placeholders": {
+      "hour": {
+        "type": "String"
+      },
       "time": {
         "type": "String"
       }
@@ -716,6 +719,30 @@
   },
   "openSettings": "Open Settings",
   "voiceNoSpeech": "I didn't catch that. Tap the microphone and try again.",
+  "voiceNoSpeechListening": "I didn't catch that. Go ahead, I'm listening.",
+  "voiceIdleEnd": "I'll be here when you're ready.",
+  "voiceThinking": "Thinking…",
+  "voiceSpeakingHint": "Tap the microphone to interrupt",
+  "voiceEndConversation": "End conversation",
+  "voicePausedHint": "Tap the microphone to keep talking",
+  "voiceListeningInterrupted": "Listening stopped because the audio changed. Tap the microphone to try again.",
+  "voiceQualityTip": "For a more natural voice, download a Premium voice from Apple (no cost).",
+  "voiceQualityHow": "How",
+  "voiceQualityLabelPremium": "Premium",
+  "voiceQualityLabelEnhanced": "Enhanced",
+  "voiceQualityLabelStandard": "Standard",
+  "voiceQualityLabelBasic": "Basic",
+  "voiceQualityInUse": "{name}'s voice on this device: {voice}",
+  "@voiceQualityInUse": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "voice": {
+        "type": "String"
+      }
+    }
+  },
   "voiceKeptInComposer": "Your coach is still replying. What you said is in the message box.",
   "avatarAnimated": "{name}, animated AI coach",
   "@avatarAnimated": {
@@ -761,7 +788,7 @@
   "@voiceQualityTitle": {
     "description": "Premium-voice tip: title."
   },
-  "voiceQualityBody": "If your coach uses a system voice, Premium or Enhanced voices are optional. Find them in Settings › Accessibility › Spoken Content › Voices.",
+  "voiceQualityBody": "For the most natural sound, download a Premium or Enhanced voice from Apple (no cost): Settings › Accessibility › Spoken Content › Voices › English (Spanish for Sofía and Diego), tap a voice such as Ava and download Premium. DateWise uses it automatically.",
   "@voiceQualityBody": {
     "description": "Premium-voice tip: steps (iOS Settings path)."
   },

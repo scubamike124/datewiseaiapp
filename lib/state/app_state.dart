@@ -212,6 +212,10 @@ class AppState extends ChangeNotifier {
     await _storage.setVoiceAvatarCollapsed(collapsed);
   }
 
+  /// The one-time tip to download a Premium voice (shown when the coach only has a basic system voice).
+  bool get voiceTipShown => _storage.voiceTipShown;
+  Future<void> markVoiceTipShown() => _storage.setVoiceTipShown();
+
   // --- Coach memory (OFF by default) --------------------------------------
 
   bool _memoryEnabled = false;
