@@ -270,8 +270,8 @@ void main() {
 void _scenario(String name, Future<void> Function(WidgetTester t) body) {
   testWidgets(name, (t) async {
     _results[name] = 'did not finish';
-    await _bridge.invokeMethod<void>('reset');
     try {
+      await _resetStoreKit(t);
       await _guarded(() => body(t));
       _throwIfAppError();
       _results[name] = 'success';
@@ -282,6 +282,29 @@ void _scenario(String name, Future<void> Function(WidgetTester t) body) {
       await _teardownApp(t);
     }
   }, timeout: const Timeout(Duration(minutes: 6)));
+}
+
+/// Clear the native session before constructing a new store. The plugin
+/// drops StoreKit Test transaction id 0 from PurchaseDetails, so its normal
+/// completePurchase cannot finish the warm-up. Use the actual unfinished
+/// transaction IDs here, never an assumed ID or a fake entitlement. Expire
+/// the test subscription before clearing history so StoreKit invalidates its
+/// current-entitlement snapshot as well as SKTestSession.allTransactions.
+/// This is test isolation only; production purchase verification is unchanged.
+Future<void> _resetStoreKit(WidgetTester t) async {
+  for (final transaction in await SK2Transaction.unfinishedTransactions()) {
+    await SK2Transaction.finish(int.parse(transaction.id));
+  }
+  final current = await SK2Transaction.currentEntitlements();
+  if (current.any((transaction) => transaction.productId == _product)) {
+    await _bridge.invokeMethod<void>('expire', {'productId': _product});
+  }
+  await _bridge.invokeMethod<void>('reset');
+  await _until(t, () async {
+    if ((await _transactions()).isNotEmpty) return false;
+    return !(await SK2Transaction.currentEntitlements())
+        .any((transaction) => transaction.productId == _product);
+  }, 'native StoreKit session and entitlements cleared before launch');
 }
 
 /// The first error that escaped the app's own async code (a stream listener
