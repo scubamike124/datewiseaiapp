@@ -1012,5 +1012,9 @@
   "neuralFailServer": "the download server did not answer",
   "@neuralFailServer": {"description": "Neural voice download failure reason."},
   "neuralFailInvalid": "the file was not what was expected",
-  "@neuralFailInvalid": {"description": "Neural voice download failure reason."}
+  "@neuralFailInvalid": {"description": "Neural voice download failure reason."},
+  "copyDraft": "Copy",
+  "@copyDraft": {"description": "Button under a ready-to-paste profile, message or reply in a coach's answer."},
+  "copyDraftHint": "Copy this text to paste into your dating app",
+  "@copyDraftHint": {"description": "Accessibility label of the Copy button under a ready-to-paste text."}
 }

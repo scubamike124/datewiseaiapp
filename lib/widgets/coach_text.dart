@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../theme/app_theme.dart';
+import '../l10n/l10n.dart';
 
 /// Minimal markdown renderer for coach messages. Supports the subset DateWise AI
 /// actually emits (PRD voice guidelines): **bold**, bullet lists (`• `/`- `),
@@ -8,7 +9,11 @@ import '../../theme/app_theme.dart';
 /// dependency for what is a small, well-known grammar. Every block uses
 /// Text.rich, so replies follow the system text size (Dynamic Type).
 class CoachText extends StatelessWidget {
-  const CoachText(this.text, {super.key, this.color});
+  const CoachText(this.text, {super.key, this.color, this.onCopy});
+
+  /// When set, each quote block (a ready-to-paste bio, prompt answer or message, which the coach writes on "> " lines)
+  /// gets a Copy button that calls this with the block's text. Left null while a reply is still streaming.
+  final ValueChanged<String>? onCopy;
 
   /// Typographic quotes, matching the suggestion chips: "a" → “a”, it's →
   /// it’s. A double quote opens at the start or after a space or opening
@@ -43,14 +48,20 @@ class CoachText extends StatelessWidget {
     final lines = smartQuotes(text).split('\n');
     final blocks = <Widget>[];
 
-    for (final line in lines) {
-      final trimmed = line.trimRight();
+    for (var i = 0; i < lines.length; i++) {
+      final trimmed = lines[i].trimRight();
       if (trimmed.isEmpty) {
         blocks.add(const SizedBox(height: 8));
         continue;
       }
-      if (trimmed.startsWith('> ')) {
-        blocks.add(_quote(trimmed.substring(2), base));
+      if (trimmed.startsWith('> ') || trimmed == '>') {
+        // Consecutive quote lines are one block (one bio, one message): one Copy button for all of it.
+        final quoted = <String>[trimmed.substring(trimmed.length > 1 ? 2 : 1)];
+        while (i + 1 < lines.length && (lines[i + 1].startsWith('> ') || lines[i + 1].trimRight() == '>')) {
+          final next = lines[++i].trimRight();
+          quoted.add(next.length > 1 ? next.substring(2) : '');
+        }
+        blocks.add(_quote(context, quoted.join('\n').trim(), base));
       } else if (trimmed.startsWith('• ') || trimmed.startsWith('- ')) {
         blocks.add(_bullet(trimmed.substring(2), base));
       } else if (RegExp(r'^\d+\.\s').hasMatch(trimmed)) {
@@ -73,7 +84,8 @@ class CoachText extends StatelessWidget {
     );
   }
 
-  Widget _quote(String content, TextStyle base) {
+  Widget _quote(BuildContext context, String content, TextStyle base) {
+    final copy = onCopy;
     return Container(
       margin: const EdgeInsets.symmetric(vertical: 4),
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
@@ -84,7 +96,34 @@ class CoachText extends StatelessWidget {
           left: BorderSide(color: AppColors.accent, width: 3),
         ),
       ),
-      child: Text.rich(_inline(content, base.copyWith(fontStyle: FontStyle.italic))),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text.rich(_inline(content, base.copyWith(fontStyle: FontStyle.italic))),
+          if (copy != null)
+            Align(
+              alignment: AlignmentDirectional.centerEnd,
+              child: Semantics(
+                button: true,
+                label: context.l10n.copyDraftHint,
+                excludeSemantics: true,
+                child: TextButton.icon(
+                  key: const ValueKey('copy-draft'),
+                  onPressed: () => copy(content.replaceAll('**', '')),
+                  icon: const Icon(Icons.copy_rounded, size: 16),
+                  label: Text(context.l10n.copyDraft),
+                  style: TextButton.styleFrom(
+                    foregroundColor: AppColors.accent,
+                    minimumSize: const Size(48, 44),
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    tapTargetSize: MaterialTapTargetSize.padded,
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 

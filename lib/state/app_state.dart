@@ -12,6 +12,7 @@ import '../models/user_profile.dart';
 import '../models/weekly_plan.dart';
 import '../services/ai_service.dart';
 import '../services/backend_ai_service.dart' show CoachUnavailableException;
+import '../services/coach_intents.dart';
 import '../services/coach_usage.dart' show CoachLimitCode;
 import '../services/persona.dart';
 import '../services/storage_service.dart';
@@ -488,7 +489,7 @@ class AppState extends ChangeNotifier {
   /// another reply is streaming. [onAccepted] is called as soon as the
   /// message is added to the conversation (the returned future completes
   /// only when the reply has finished).
-  Future<bool> sendMessage(String text, {void Function()? onAccepted}) async {
+  Future<bool> sendMessage(String text, {void Function()? onAccepted, bool spoken = false}) async {
     final trimmed = text.trim();
     if (trimmed.isEmpty) return false;
     // A reply that is being stopped finishes stopping first.
@@ -527,6 +528,7 @@ class AppState extends ChangeNotifier {
       text: trimmed,
       createdAt: now,
       turnId: sameTurn ? previous.requestTurnId : null,
+      spoken: spoken,
     ));
     thread.updatedAt = now;
     _autoTitle(thread);
@@ -628,13 +630,7 @@ class AppState extends ChangeNotifier {
       finish();
     } else {
       try {
-        _replySub = _ai
-            .streamReply(
-              history: [for (final m in thread.messages) if (m.isComplete) m],
-              tier: aiTier,
-              profile: profileForCoach,
-              coach: Coaches.byId(thread.coachId),
-            )
+        _replySub = _replyStream(thread, coachMsg)
             .listen(
               (chunk) {
                 coachMsg.text += chunk;
@@ -719,6 +715,28 @@ class AppState extends ChangeNotifier {
     thread.updatedAt = _clock();
     await _persist();
     notifyListeners();
+  }
+
+  /// The reply to the newest user message: "repeat that", "you broke up", "I couldn't hear you" and the like are
+  /// answered here by saying the last reply again (no model call, nothing charged); everything else streams from the
+  /// coach. [placeholder] is the reply being filled, last in the thread.
+  Stream<String> _replyStream(ChatThread thread, ChatMessage placeholder) {
+    final before = [for (final m in thread.messages) if (!identical(m, placeholder)) m];
+    final said = before.lastOrNull;
+    if (said != null && said.isUser) {
+      final language = CoachIntents.repeatRequest(said.text);
+      final again = language == null ? null : CoachIntents.repeatReply(before.sublist(0, before.length - 1), language);
+      if (again != null) {
+        return Stream<String>.value(again);
+      }
+    }
+    return _ai.streamReply(
+      // All but the reply being written: the request builder leaves out a cut-off reply and tells the coach about it.
+      history: [for (final m in thread.messages) if (!identical(m, placeholder)) m],
+      tier: aiTier,
+      profile: profileForCoach,
+      coach: Coaches.byId(thread.coachId),
+    );
   }
 
   /// Which notice a failed reply shows: busy (HTTP 429), offline (network

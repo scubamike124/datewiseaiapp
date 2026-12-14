@@ -1407,4 +1407,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get neuralFailInvalid => 'the file was not what was expected';
+
+  @override
+  String get copyDraft => 'Copy';
+
+  @override
+  String get copyDraftHint => 'Copy this text to paste into your dating app';
 }

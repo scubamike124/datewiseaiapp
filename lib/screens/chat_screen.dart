@@ -492,7 +492,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     final voice = _voice;
     if (voice is DeviceVoiceService) voice.resetKokoroPrefetch();
     if (fromVoice) VoiceTiming.mark('coach_send');
-    final sent = await _state.sendMessage(text, onAccepted: () {
+    final sent = await _state.sendMessage(text, spoken: fromVoice, onAccepted: () {
       if (fromComposer && mounted && _input.text == text) _input.clear();
       _justSent = true;
       _justSentTimer?.cancel();
@@ -1528,7 +1528,10 @@ class _Bubble extends StatelessWidget {
                               ? Text(l.photoNoLongerAvailable,
                                   key: const ValueKey('photo-placeholder'),
                                   style: const TextStyle(fontSize: 14, height: 1.45, fontStyle: FontStyle.italic, color: AppColors.textMuted))
-                              : CoachText(parsed.body),
+                              : CoachText(
+                                  parsed.body,
+                                  onCopy: message.isStreaming ? null : (t) => _ReplyOptions._copy(context, t),
+                                ),
                 ),
               ),
             ],
@@ -1605,8 +1608,15 @@ class _ReplyOptions extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    if (o.label.isNotEmpty)
-                      Text(o.label.toUpperCase(), style: AppText.eyebrow.copyWith(fontSize: 10.5, letterSpacing: 1.2)),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (o.label.isNotEmpty)
+                          Flexible(child: Text(o.label.toUpperCase(), style: AppText.eyebrow.copyWith(fontSize: 10.5, letterSpacing: 1.2))),
+                        if (o.label.isNotEmpty) const SizedBox(width: 6),
+                        const Icon(Icons.copy_rounded, size: 12, color: AppColors.accent),
+                      ],
+                    ),
                     const SizedBox(height: 2),
                     Text('“${o.text}”', style: const TextStyle(fontSize: 12.5, height: 1.35, color: AppColors.textMuted)),
                   ],

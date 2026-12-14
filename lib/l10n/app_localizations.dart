@@ -2376,6 +2376,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'the file was not what was expected'**
   String get neuralFailInvalid;
+
+  /// Button under a ready-to-paste profile, message or reply in a coach's answer.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy'**
+  String get copyDraft;
+
+  /// Accessibility label of the Copy button under a ready-to-paste text.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy this text to paste into your dating app'**
+  String get copyDraftHint;
 }
 
 class _AppLocalizationsDelegate

@@ -604,13 +604,15 @@ async function handleBatch(env, images, mode, userNote) {
 // Sanitises the client-supplied chat history: drops malformed turns, caps the
 // length of each message, always keeps a leading system prompt, and trims the
 // oldest turns so the prompt stays within budget (keeping the newest context).
-function sanitizeMessages(messages) {
+// [systemMax]: the v2 path's system prompt is built by the Worker (coach_prompts.js), not the client, so it is
+// not cut at the 6,000-character client-turn cap (the Sofía prompt is longer than that since chat-v9).
+function sanitizeMessages(messages, systemMax = 6000) {
   if (!Array.isArray(messages) || messages.length === 0) return null;
   const roles = new Set(['system', 'user', 'assistant']);
   const cleaned = [];
   for (const m of messages) {
     if (!m || typeof m.content !== 'string' || !roles.has(m.role)) continue;
-    const content = cleanClientText(m.content.slice(0, 6000)).trim();
+    const content = cleanClientText(m.content.slice(0, m.role === 'system' ? systemMax : 6000)).trim();
     if (content) cleaned.push({ role: m.role, content });
   }
   if (cleaned.length === 0) return null;
@@ -713,7 +715,7 @@ async function handleChat(request, env, ctx, body, stagingProbe = false) {
     const coachId = resolveCoachId(body.coachId);
     if (!coachId) return json({ error: 'Unknown coachId.', code: 'UNKNOWN_COACH' }, 400);
     const built = coachMessages(coachId, body.profile, body.messages);
-    safe = built && sanitizeMessages(built);
+    safe = built && sanitizeMessages(built, 12_000);
   }
   if (!safe) {
     return json({ error: 'Provide at least one user message.' }, 400);

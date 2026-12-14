@@ -34,6 +34,7 @@ class ChatMessage {
     this.failedRetryAt,
     this.failure,
     this.turnId,
+    this.spoken = false,
   });
 
   final String id;
@@ -78,6 +79,10 @@ class ChatMessage {
   /// The `turnId` sent with a request answering this user message: the same for the app's retry of that request and
   /// for a double-send of the same turn, new for each new user turn.
   String get requestTurnId => turnId ?? id;
+
+  /// A user message only: it was said aloud in a voice conversation, so the coach is asked for a spoken-length reply.
+  /// Not persisted (only the newest turn's request needs it).
+  final bool spoken;
 
   bool get isUser => role == MessageRole.user;
 

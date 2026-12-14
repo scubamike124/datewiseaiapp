@@ -15,14 +15,48 @@ class ParsedReply {
   final List<ReplyOption> options;
 }
 
-/// The start of the OPTIONS line (shared with the streaming speech, which must never read it aloud).
-final RegExp replyOptionsMarker = RegExp(r'(^|\n)\s*OPTIONS\s*:', caseSensitive: false);
+/// The start of the OPTIONS line (shared with the streaming speech, which must never read it aloud). Tolerates what
+/// models do to it: markdown around the word (`**OPTIONS:**`, `> OPTIONS:`) and the line following text on the same
+/// line (then only the upper-case word counts, so a sentence with "options:" in it is left alone).
+final RegExp replyOptionsMarker = RegExp(r'(^|\n)[ \t>*_#\-]*\**[Oo][Pp][Tt][Ii][Oo][Nn][Ss]\**[ \t]*[:：]|(?<=\s)OPTIONS[ \t]*:');
+
+/// A reply cut while its OPTIONS word was still arriving ("...\nOPT"), which must not flash in the bubble.
+final RegExp _partialMarker = RegExp(r'(^|\n)[ \t>*_#\-]*\**(?:OPT|OPTI|OPTIO|OPTION|OPTIONS)\**[ \t]*$');
+
+/// A coach's own name or a role word the model puts in front of its reply ("Ava: ...").
+final RegExp _speakerPrefix = RegExp(r'^\s*\**(?:Ava|Ethan|Sof[ií]a|Diego|Coach|Assistant|Asistente)\**\s*:\s*\**\s*', caseSensitive: false);
+
+/// A line that is only an internal label ("Draft:", "**Borrador:**"): the model was told never to write it.
+final RegExp _labelLine = RegExp(r'^[ \t>*_#\-]*\**(?:draft|borrador|options?|opciones)\**[ \t]*[:：]\**[ \t]*$', caseSensitive: false);
+
+/// A label in front of a line's text ("Draft: Hey!").
+final RegExp _labelPrefix = RegExp(r'^([ \t>]*)\**(?:draft|borrador)\**[ \t]*[:：]\**[ \t]+', caseSensitive: false);
 
 ParsedReply parseReply(String text) {
+  var body = text;
+  var options = <ReplyOption>[];
   final match = replyOptionsMarker.allMatches(text).lastOrNull;
-  if (match == null) return ParsedReply(text, const []);
-  final body = text.substring(0, match.start).trimRight();
-  final raw = text.substring(match.end).trim();
+  if (match != null) {
+    body = text.substring(0, match.start).trimRight();
+    options = _parseOptions(text.substring(match.end).trim());
+  } else {
+    body = body.replaceFirst(_partialMarker, '').trimRight();
+  }
+  body = cleanBody(body);
+  // A draft the model repeated on its OPTIONS line is already in the reply: show it once, as a copyable quote.
+  final rest = <ReplyOption>[];
+  for (final o in options) {
+    final shown = _quoteOnce(body, o.text);
+    if (shown == null) {
+      rest.add(o);
+    } else {
+      body = shown;
+    }
+  }
+  return ParsedReply(body, rest.take(3).toList());
+}
+
+List<ReplyOption> _parseOptions(String raw) {
   final options = <ReplyOption>[];
   for (final part in raw.split('||')) {
     final p = part.trim();
@@ -32,7 +66,47 @@ ParsedReply parseReply(String text) {
     final msg = _unquote(bar > 0 ? p.substring(bar + 1) : p);
     if (msg.isNotEmpty) options.add(ReplyOption(label: label, text: msg));
   }
-  return ParsedReply(body, options.take(3).toList());
+  return options;
+}
+
+/// Drops what must never be shown: a speaker prefix, label-only lines, "Draft:" prefixes, and text said twice in a
+/// row (a repeated line, or a repeated paragraph).
+String cleanBody(String body) {
+  var t = body.replaceFirst(_speakerPrefix, '');
+  final lines = <String>[];
+  for (final line in t.split('\n')) {
+    if (_labelLine.hasMatch(line)) continue;
+    lines.add(line.replaceFirstMapped(_labelPrefix, (m) => m.group(1)!));
+  }
+  t = lines.join('\n').replaceAll(RegExp(r'\n{3,}'), '\n\n').trim();
+  final paragraphs = <String>[];
+  for (final p in t.split(RegExp(r'\n{2,}'))) {
+    if (paragraphs.isNotEmpty && _same(paragraphs.last, p)) continue;
+    paragraphs.add(p);
+  }
+  final out = <String>[];
+  for (final line in paragraphs.join('\n\n').split('\n')) {
+    if (line.trim().isNotEmpty && out.isNotEmpty && _same(out.last, line)) continue;
+    out.add(line);
+  }
+  return out.join('\n');
+}
+
+String _squash(String s) => s.replaceAll(RegExp(r'[\s"“”«»‘’*>]+'), ' ').trim().toLowerCase();
+bool _same(String a, String b) {
+  final x = _squash(a);
+  return x.isNotEmpty && x == _squash(b);
+}
+
+/// [body] with [draft] (found word for word) set on its own quote line, or null when [draft] is not in [body].
+String? _quoteOnce(String body, String draft) {
+  final at = body.indexOf(draft);
+  if (at < 0) return null;
+  final lineStart = at == 0 ? 0 : body.lastIndexOf('\n', at - 1) + 1;
+  if (body.substring(lineStart, at).trimLeft().startsWith('>')) return body; // already a quote line
+  final before = body.substring(0, at).trimRight();
+  final after = body.substring(at + draft.length).trimLeft();
+  return [if (before.isNotEmpty) '$before\n', '> $draft', if (after.isNotEmpty) '\n$after'].join('\n').replaceAll(RegExp(r'\n{3,}'), '\n\n');
 }
 
 /// [text] as one line of plain text, for previews and accessibility labels:

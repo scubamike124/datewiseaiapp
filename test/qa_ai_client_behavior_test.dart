@@ -519,7 +519,7 @@ void main() {
       addTearDown(server.close);
       final state = await appState(client(server.uri), prefs: {
         'dw_profile': '{"goals":["dates"],"language":"en","age":"29","gender":"man","city":"Austin",'
-            '"interestedIn":"women","goal":"relationship","app":"Hinge"}',
+            '"interestedIn":"women","goal":"relationship","app":"Zoosk"}',
       });
       await state.sendMessage('Hi');
       final body = server.bodies.last;
@@ -530,7 +530,7 @@ void main() {
       expect(profile.keys.toSet().difference({'country'}), {'goals', 'language'});
       if (profile.containsKey('country')) expect(profile['country'], isIn(['US', 'CA', 'MX', 'ES']));
       final all = jsonEncode(body);
-      for (final v1 in ['Austin', 'Hinge', '"age"', '"gender"', '"city"', 'interestedIn', '"app"']) {
+      for (final v1 in ['Austin', 'Zoosk', '"age"', '"gender"', '"city"', 'interestedIn', '"app"']) {
         expect(all, isNot(contains(v1)), reason: 'v1 field leaked: $v1');
       }
       expect(legacyProfileKeys, containsAll(['age', 'gender', 'city', 'interestedIn', 'goal', 'app']));

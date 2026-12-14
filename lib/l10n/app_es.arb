@@ -378,5 +378,7 @@
   "neuralFailChecksum": "el archivo no coincidía con su suma de verificación y se descartó",
   "neuralFailSpace": "no hay espacio libre suficiente en el teléfono",
   "neuralFailServer": "el servidor de descarga no respondió",
-  "neuralFailInvalid": "el archivo no era el esperado"
+  "neuralFailInvalid": "el archivo no era el esperado",
+  "copyDraft": "Copiar",
+  "copyDraftHint": "Copiar este texto para pegarlo en tu app de citas"
 }

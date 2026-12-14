@@ -205,12 +205,12 @@ void main() {
   });
 
   group('reply options', () {
-    test('a single Spanish profile draft is ready to copy', () {
+    test('a single Spanish profile draft repeated on the OPTIONS line is shown once', () {
       const draft = 'Busco un buen café, pláticas largas y un plan tranquilo de fin de semana.';
       final reply = parseReply('$draft\nOPTIONS: Borrador | "$draft"');
-      expect(reply.body, draft);
-      expect(reply.options.single.label, 'Borrador');
-      expect(reply.options.single.text, draft);
+      // The draft the model repeated on its OPTIONS line is shown once, as a copyable quote (no duplicate chip).
+      expect(reply.body, '> $draft');
+      expect(reply.options, isEmpty);
     });
 
     test('parsed only when the model provides the OPTIONS line', () {

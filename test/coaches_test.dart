@@ -149,7 +149,7 @@ void main() {
       final p = CoachPersona.systemPrompt(SubscriptionTier.magnet, coach: Coaches.ethan);
       expect(p, contains('Never mention DateWise prices, plans or subscriptions.'));
       expect(p, isNot(contains('Flame')));
-      expect(p, contains('OPTIONS:'));
+      expect(p, contains('never write an OPTIONS line'));
     });
   });
 
