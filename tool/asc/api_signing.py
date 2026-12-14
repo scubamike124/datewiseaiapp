@@ -11,6 +11,8 @@ Commands with PyJWT and cryptography in a venv
   cleanup  DELETE the profile, and revoke (DELETE) the certificate when
            REVOKE_CERT is "true", using the ids in STATE_FILE.
 
+  status           Read-only: print Apple's real processing state and errors
+                   for DateWise builds (uploads, builds, internal groups).
   internal-access  Verify a processed DateWise internal-only build, and link
                    it to the existing iPhone demo internal group if needed.
 
@@ -19,6 +21,7 @@ token, the CSR, the certificate and the profile contents are never printed.
 """
 
 import base64
+import calendar
 import json
 import os
 import re
@@ -188,6 +191,155 @@ def cleanup():
         fail("Cleanup incomplete, remove by hand in Certificates, Identifiers & Profiles: " + "; ".join(problems))
 
 
+APP_ID = "6780110141"
+POLL_SECONDS = 30
+POLL_ATTEMPTS = 36  # bounded: 36 x 30 s = 18 minutes, then stop with Apple's last state
+
+
+def msgs(items):
+    """Apple error/warning/info items as short text (code + description only)."""
+    out = []
+    for x in items or []:
+        if isinstance(x, dict):
+            text = x.get("description") or x.get("message") or x.get("title") or ""
+            out.append(f"{x.get('code', '?')}: {str(text)[:300]}")
+    return out
+
+
+def upload_report(number):
+    """Print buildUploads (+files) for a build number. Returns the first Apple error text or ''."""
+    status, body = call("GET", f"/v1/apps/{APP_ID}/buildUploads", params={"limit": "200"})
+    if status != 200:
+        print(f"  buildUploads: HTTP {status} {codes(body)}")
+        return ""
+    problem = ""
+    rows = [r for r in body.get("data", []) if str(r.get("attributes", {}).get("cfBundleVersion")) == str(number)]
+    if not rows:
+        print(f"  buildUploads: no upload record for build {number}")
+    for row in rows:
+        a = row.get("attributes", {})
+        st = a.get("state") or {}
+        print(f"  upload {row['id'][:8]}: state={st.get('state')} version={a.get('cfBundleShortVersionString')} "
+              f"created={a.get('createdDate')} uploaded={a.get('uploadedDate')}")
+        for label in ("errors", "warnings", "infos"):
+            for m in msgs(st.get(label)):
+                print(f"    upload {label[:-1]}: {m}")
+                if label == "errors":
+                    problem = problem or m
+        fstatus, files = call("GET", f"/v1/buildUploads/{urllib.parse.quote(row['id'], safe='')}/buildUploadFiles")
+        if fstatus != 200:
+            print(f"    files: HTTP {fstatus} {codes(files)}")
+            continue
+        for f in files.get("data", []):
+            fa = f.get("attributes", {})
+            ds = fa.get("assetDeliveryState") or {}
+            print(f"    file {fa.get('fileName')} size={fa.get('fileSize')} delivery={ds.get('state')}")
+            for label in ("errors", "warnings", "infos"):
+                for m in msgs(ds.get(label)):
+                    print(f"      file {label[:-1]}: {m}")
+                    if label == "errors":
+                        problem = problem or m
+    return problem
+
+
+def status():
+    """Read-only report: app, builds, uploads, internal groups, one VERDICT line per build."""
+    lo, hi = int(os.environ["STATUS_FROM"]), int(os.environ["STATUS_TO"])
+    focus = os.environ.get("STATUS_FOCUS", "")
+    code, app = call("GET", f"/v1/apps/{APP_ID}", params={"fields[apps]": "bundleId,name"})
+    print(f"App {APP_ID} bundle id: {app.get('data', {}).get('attributes', {}).get('bundleId')} (HTTP {code})")
+    now = time.time()
+
+    def minutes_since(iso):
+        try:
+            return int((now - calendar.timegm(time.strptime(iso[:19], "%Y-%m-%dT%H:%M:%S"))) / 60)
+        except Exception:
+            return None
+
+    print(f"== Builds {lo}..{hi} ==")
+    builds = {}
+    included = {}
+    params = {"filter[app]": APP_ID, "filter[preReleaseVersion.platform]": "IOS", "include": "buildBetaDetail",
+              "limit": "200"}
+    seen = set()
+    while True:
+        code, body = call("GET", "/v1/builds", params=params)
+        if code != 200:
+            print(f"  builds: HTTP {code} {codes(body)}")
+            break
+        for inc in body.get("included", []):
+            included[inc["id"]] = inc.get("attributes", {})
+        for row in body.get("data", []):
+            v = str(row.get("attributes", {}).get("version", ""))
+            if v.isdigit() and lo <= int(v) <= hi:
+                builds[int(v)] = row
+        nxt = (body.get("links") or {}).get("next")
+        if not nxt or nxt in seen:
+            break
+        cur = urllib.parse.urlsplit(nxt)
+        if (cur.scheme, cur.netloc, cur.path) != ("https", "api.appstoreconnect.apple.com", "/v1/builds"):
+            break
+        seen.add(nxt)
+        params = urllib.parse.parse_qsl(cur.query)
+    for n in sorted(builds):
+        row = builds[n]
+        a = row.get("attributes", {})
+        bd = included.get((((row.get("relationships") or {}).get("buildBetaDetail") or {}).get("data") or {}).get("id"), {})
+        print(f"  build {n}: processingState={a.get('processingState')} expired={a.get('expired')} "
+              f"uploaded={a.get('uploadedDate')} minOs={a.get('minOsVersion')} "
+              f"nonExemptEncryption={a.get('usesNonExemptEncryption')} audience={a.get('buildAudienceType')} "
+              f"internalState={bd.get('internalBuildState')} externalState={bd.get('externalBuildState')}")
+        bc, bb = call("GET", f"/v1/builds/{urllib.parse.quote(row['id'], safe='')}/buildBundles")
+        for b in (bb.get("data", []) if bc == 200 else []):
+            ba = b.get("attributes", {})
+            print(f"    bundle {ba.get('bundleId')} type={ba.get('bundleType')} fileName={ba.get('fileName')} "
+                  f"includesSymbols={ba.get('includesSymbols')}")
+    print("== Uploads (builds not yet VALID, and the focus build) ==")
+    upload_problem = {}
+    targets = sorted(set(builds) | ({int(focus)} if focus.isdigit() else set()))
+    for n in targets:
+        row = builds.get(n)
+        if str(n) == focus or row is None or row["attributes"].get("processingState") != "VALID":
+            print(f" build {n}")
+            upload_problem[n] = upload_report(n)
+    print("== Internal beta groups ==")
+    ids_to_num = {r["id"]: n for n, r in builds.items()}
+    group_of = {}
+    gc, groups = call("GET", "/v1/betaGroups", params={"filter[app]": APP_ID, "filter[isInternalGroup]": "true",
+                                                         "fields[betaGroups]": "name,hasAccessToAllBuilds", "limit": "50"})
+    if gc != 200:
+        print(f"  groups: HTTP {gc} {codes(groups)}")
+    for g in groups.get("data", []) if gc == 200 else []:
+        gid = urllib.parse.quote(g["id"], safe="")
+        ga = g.get("attributes", {})
+        name = ga.get("name")
+        tc, testers = call("GET", f"/v1/betaGroups/{gid}/relationships/betaTesters", params={"limit": "200"})
+        count = len(testers.get("data", [])) if tc == 200 else "?"
+        rc, rel = call("GET", f"/v1/betaGroups/{gid}/relationships/builds", params={"limit": "200"})
+        mine = sorted(ids_to_num[r["id"]] for r in rel.get("data", []) if r["id"] in ids_to_num) if rc == 200 else []
+        print(f"  group '{name}': hasAccessToAllBuilds={ga.get('hasAccessToAllBuilds')} testers={count} "
+              f"builds in range={mine}")
+        for n in (builds if ga.get("hasAccessToAllBuilds") is True else mine):
+            group_of.setdefault(n, []).append(name)
+    print("== VERDICT ==")
+    for n in targets:
+        if n in builds:
+            a = builds[n]["attributes"]
+            bd = included.get((((builds[n].get("relationships") or {}).get("buildBetaDetail") or {}).get("data") or {}).get("id"), {})
+            ps = a.get("processingState")
+            if ps == "VALID":
+                names = ", ".join(sorted(set(group_of.get(n, [])))) or "NO internal group"
+                print(f"VERDICT build {n}: VALID (internal state {bd.get('internalBuildState')}) and in group {names}"
+                      + ("; EXPIRED" if a.get("expired") else ""))
+            elif ps == "PROCESSING":
+                print(f"VERDICT build {n}: PROCESSING since {a.get('uploadedDate')} ({minutes_since(a.get('uploadedDate') or '')} minutes)")
+            else:
+                print(f"VERDICT build {n}: FAILED/INVALID ({ps}): {upload_problem.get(n) or 'no Apple error text returned'}")
+        else:
+            print(f"VERDICT build {n}: NO BUILD RECORD at Apple yet; upload problem: "
+                  f"{upload_problem.get(n) or 'none reported (still being ingested or not received)'}")
+
+
 def next_build_number():
     floor = os.environ.get("DATEWISE_BUILD_FLOOR", "")
     if not re.fullmatch(r"[5-9][0-9]{4}", floor):
@@ -244,7 +396,10 @@ def internal_access():
             fail(f"{method} {path}: HTTP {status} {codes(body)}.")
         return body
 
-    for attempt in range(36):
+    print(f"Polling Apple for build {number}: every {POLL_SECONDS}s, at most {POLL_ATTEMPTS} times "
+          f"({POLL_ATTEMPTS * POLL_SECONDS // 60} minutes), stopping early if Apple reports FAILED/INVALID.")
+    last = "no build record yet"
+    for attempt in range(POLL_ATTEMPTS):
         builds = api("GET", "/v1/builds", (200,), params=query).get("data", [])
         if len(builds) > 1:
             fail(f"Ambiguous iOS build {number}.")
@@ -253,6 +408,8 @@ def internal_access():
             attrs = build.get("attributes", {})
             if attrs.get("version") != number or attrs.get("expired") is True:
                 fail(f"iOS build {number} is expired or mismatched.")
+            last = f"processingState={attrs.get('processingState')}"
+            print(f"[{attempt + 1}/{POLL_ATTEMPTS}] build {number}: {last}")
             if attrs.get("processingState") == "VALID":
                 if attrs.get("buildAudienceType") != "INTERNAL_ONLY" or attrs.get("expired") is not False:
                     fail(f"iOS build {number} is not confirmed internal-only and unexpired.")
@@ -264,11 +421,16 @@ def internal_access():
                 if beta_state != "PROCESSING":
                     fail(f"iOS build {number} is not ready for internal testing ({beta_state}).")
             elif attrs.get("processingState") != "PROCESSING":
-                fail(f"Apple could not process iOS build {number}.")
-        if attempt < 35:
-            time.sleep(30)
+                problem = upload_report(number)
+                fail(f"Apple could not process iOS build {number} ({attrs.get('processingState')}): {problem or 'no Apple error text returned'}")
+        else:
+            print(f"[{attempt + 1}/{POLL_ATTEMPTS}] build {number}: no build record at Apple yet")
+        if attempt < POLL_ATTEMPTS - 1:
+            time.sleep(POLL_SECONDS)
     else:
-        fail(f"Apple has not finished processing iOS build {number}.")
+        problem = upload_report(number)
+        fail(f"Gave up after {POLL_ATTEMPTS * POLL_SECONDS // 60} minutes: Apple has not finished processing iOS build {number} "
+             f"(last: {last}). Upload errors: {problem or 'none reported'}. Run the ASC status workflow for details.")
 
     reference = os.environ.get("DATEWISE_INTERNAL_REFERENCE", "0")
     if reference not in ("", "0"):
@@ -390,7 +552,9 @@ if __name__ == "__main__":
         cleanup()
     elif cmd == "internal-access":
         internal_access()
+    elif cmd == "status":
+        status()
     elif cmd == "next-build":
         next_build_number()
     else:
-        fail("usage: api_signing.py create|cleanup|internal-access|next-build")
+        fail("usage: api_signing.py create|cleanup|status|internal-access|next-build")

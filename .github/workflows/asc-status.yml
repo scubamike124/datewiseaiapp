@@ -1,0 +1,39 @@
+name: ASC status
+
+# Read-only App Store Connect report (no builds, no uploads, no changes):
+# Apple's real processing state and errors for DateWise builds. Runs on
+# ubuntu, so it uses no Mac minutes. Only ids, states and Apple error text
+# are printed; the key and token never are.
+on:
+  workflow_dispatch:
+    inputs:
+      build_number:
+        description: Build number to report on (a window around it is shown too)
+        required: true
+        type: number
+
+permissions:
+  contents: read
+
+jobs:
+  status:
+    name: Report Apple processing state
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Prepare the existing ASC API client
+        run: |
+          python3 -m venv "$RUNNER_TEMP/asc-status"
+          "$RUNNER_TEMP/asc-status/bin/python" -I -m pip install 'PyJWT==2.10.1' 'cryptography==44.0.3'
+      - name: Read Apple's state (read-only)
+        env:
+          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.APP_STORE_CONNECT_API_KEY_P8 }}
+          BUILD: ${{ inputs.build_number }}
+        run: |
+          set -o pipefail
+          [[ "$BUILD" =~ ^[0-9]{5}$ ]] || { echo "::error::build_number must be 5 digits"; exit 1; }
+          export STATUS_FOCUS="$BUILD" STATUS_FROM=$((BUILD - 12)) STATUS_TO=$((BUILD + 20))
+          "$RUNNER_TEMP/asc-status/bin/python" tool/asc/api_signing.py status | tee -a "$GITHUB_STEP_SUMMARY"
