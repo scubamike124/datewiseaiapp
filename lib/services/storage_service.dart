@@ -32,6 +32,7 @@ class StorageService {
   static const _kVoiceAvatarCollapsed = 'dw_voice_avatar_collapsed';
   static const _kVoiceTipShown = 'dw_voice_tip_shown';
   static const _kUnderage = 'dw_underage';
+  static const _kNeuralVoiceDeclined = 'dw_neural_voice_declined';
   static const _kAiConsent = 'dw_ai_consent';
   static const _kAiConsentVersion = 'dw_ai_consent_version';
 
@@ -131,6 +132,9 @@ class StorageService {
   /// The one-time "download a Premium voice" tip was shown.
   bool get voiceTipShown => _prefs.getBool(_kVoiceTipShown) ?? false;
   Future<void> setVoiceTipShown() => _prefs.setBool(_kVoiceTipShown, true);
+  /// The person said "Not now" to the natural-voice download offer in the chat: it is offered again only from Settings.
+  bool get neuralVoiceDeclined => _prefs.getBool(_kNeuralVoiceDeclined) ?? false;
+  Future<void> setNeuralVoiceDeclined() => _prefs.setBool(_kNeuralVoiceDeclined, true);
   Future<void> setVoiceAvatarCollapsed(bool collapsed) => _prefs.setBool(_kVoiceAvatarCollapsed, collapsed);
 
   String get memoryText => _prefs.getString(_kMemoryText) ?? '';

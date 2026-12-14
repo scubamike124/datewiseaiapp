@@ -80,6 +80,7 @@
       <h2>Information stored on your device</h2>
       <ul>
         <li>Your conversations, preferences, weekly plan, progress counts and Coach memory note are stored locally on your device and are not uploaded to us.</li>
+        <li><strong>Natural coach voice (optional, iPhone and iPad):</strong> if you choose to download a coach's natural voice, the voice file (about 67 MB, plus a 6 MB word list for English voices) is stored in DateWise's own storage on your device and excluded from device backups. It is a public voice model, not your data. Remove it in You › Natural coach voice; deleting the app also removes it. You › Delete my data does not remove it.</li>
       </ul>
 
       <h2>How we use information</h2>
@@ -100,6 +101,7 @@
       <ul>
         <li>Voice mode uses Apple’s speech recognition on your iPhone to turn what you say into text during a voice conversation you start by tapping the talk button, while it is your turn to speak. Apple may process your audio when needed for your language; DateWise never receives or stores the audio, and only the resulting text is sent to your coach. To speak the coach’s reply, the reply text (not your audio) is sent to DateWise’s speech service, hosted on Railway, which renders it as audio and returns it to your device.</li>
         <li>The microphone is used only during a voice conversation you start with a tap, while it is your turn to speak: never while the coach speaks, and it stops when you end the conversation, type instead or leave the app. Voice features need your permission and can be turned off in your device settings.</li>
+        <li><strong>Natural coach voice:</strong> when you have downloaded a coach's natural voice, the coach's reply is turned into speech on your device by that voice. The reply text and the audio stay on your device for this and are not sent anywhere for it; if the natural voice cannot speak a sentence, your phone's own voice speaks it.</li>
       </ul>
 
       <h2>How your messages are handled</h2>
@@ -122,6 +124,7 @@
         <li>Cloudflare (Workers AI, running Meta's Llama model) generates the AI coaching replies, only after you agree; inputs are processed to return a reply and are not used to train models.</li>
         <li>Apple processes subscriptions and provides speech recognition. On iPhone, Apple may process voice audio when needed for your language.</li>
         <li>Railway hosts DateWise’s speech service. To speak a coach’s reply, the reply text is sent to it so it can render the audio; it receives the reply text and Apple’s signed subscription proof (which it checks and does not store), but no audio from you and no account or identity details.</li>
+        <li>GitHub (release downloads, a Microsoft company) serves the natural-voice files, only after you tap Download. Your device asks GitHub for the file, so GitHub sees your IP address and the usual connection details, as for any download. DateWise sends no account, identifier, message or audio with that request, and each file is checked against a fixed checksum before it is used. GitHub's own privacy statement applies to its handling of the request.</li>
         <li>Find a table (on first-date plans, iPhone and iPad) opens Apple Maps only when you tap it, with a general search for restaurants. DateWise sends no conversation content and no location; Apple Maps uses your device's own location settings. There is no booking inside the app. Apple Maps' own privacy policy applies to your search.</li>
         <li>These providers process data only to provide their service to us.</li>
       </ul>

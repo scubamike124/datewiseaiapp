@@ -81,6 +81,13 @@ class _SpyingSpeech extends NoSpeechService {
 
 const _secret = 'I am 31 and shy, on Hinge';
 
+/// The only files allowed to touch the file system: the natural voice's pack download/unpack and its folder lookup.
+/// Voice packs are public model files; nothing the person says or types is ever written to a file.
+const _voicePackFiles = {
+  'lib/services/neural_voice/neural_voice_store.dart',
+  'lib/services/neural_voice/neural_voice_factory_io.dart',
+};
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -131,14 +138,23 @@ void main() {
       final lib = Directory('lib')
           .listSync(recursive: true)
           .whereType<File>()
-          .where((f) => f.path.endsWith('.dart') && !f.path.contains('/l10n/'))
+          // The on-device neural voice (the two files in _voicePackFiles) is the one exception: it downloads public voice packs
+          // (model files, no user data) into the app's support folder, marked "exclude from backup"; uninstalling the
+          // app removes them and Settings has a Remove button. Nothing the person says or types is ever written to a file.
+          .where((f) => f.path.endsWith('.dart') && !f.path.contains('/l10n/') && !_voicePackFiles.contains(f.path))
           .map((f) => f.readAsStringSync())
           .join('\n');
       expect(lib.contains('SharedPreferences.getInstance'), isTrue);
-      expect(RegExp(r"\bFile\(|Directory\(|path_provider|getTemporaryDirectory|sqflite|hive").hasMatch(lib), isFalse,
+      expect(RegExp(r"\bFile\(|Directory\(|path_provider|getTemporaryDirectory|sqflite|\bhive\b").hasMatch(lib), isFalse,
           reason: 'no cached files exist, so none need deleting');
-      final pubspec = File('pubspec.yaml').readAsStringSync();
-      expect(pubspec.contains('path_provider'), isFalse);
+      // path_provider is used only by the neural voice's folder lookup.
+      final users = Directory('lib')
+          .listSync(recursive: true)
+          .whereType<File>()
+          .where((f) => f.path.endsWith('.dart') && f.readAsStringSync().contains('package:path_provider'))
+          .map((f) => f.path)
+          .toList();
+      expect(users, ['lib/services/neural_voice/neural_voice_factory_io.dart']);
     });
 
     test('the 18+ block survives Delete my data', () async {

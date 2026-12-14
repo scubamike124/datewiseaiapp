@@ -1,0 +1,18 @@
+name: dw_pcm_player
+description: "DateWise: plays one sentence of neural-voice speech (a WAV) on iOS inside the app's existing audio session, and stops it at once."
+version: 0.1.0
+publish_to: 'none'
+
+environment:
+  sdk: ^3.7.0
+  flutter: '>=3.3.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+flutter:
+  plugin:
+    platforms:
+      ios:
+        pluginClass: DwPcmPlayerPlugin
