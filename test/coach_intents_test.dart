@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:datewise_ai/models/chat_message.dart';
 import 'package:datewise_ai/models/coach.dart';
+import 'package:datewise_ai/services/barge_in.dart';
 import 'package:datewise_ai/services/coach_intents.dart';
 
 ChatMessage _m(MessageRole role, String text, {MessageStatus status = MessageStatus.ok}) =>
@@ -107,6 +108,15 @@ void main() {
       // A reply still streaming: the half-written quote line is not spoken either.
       expect(CoachIntents.spoken('Here it is.\n\n> Teach', thread), 'Here it is.\n');
       expect(summary.text, 'x');
+    });
+    test('echo checks compare against the spoken summary, not the unspoken quote block', () {
+      final thread = [_m(MessageRole.user, 'write my bio')];
+      const reply = 'Here is a short bio for Hinge.\n\n> Teacher by day climber by weekend\n\nWant a prompt answer too?';
+      final spoken = CoachIntents.spoken(reply, thread);
+      // Her own voice coming back is still recognized as an echo ...
+      expect(BargeIn.confirms('here is a short bio for hinge', spoken), isFalse);
+      // ... and the user saying words that only appear in the on-screen draft is a real interruption.
+      expect(BargeIn.confirms('teacher by day climber by weekend', spoken), isTrue);
     });
     test('read-all in English and Spanish speaks everything, quote blocks included', () {
       const reply = 'Here it is.\n\n> Teacher by day.';

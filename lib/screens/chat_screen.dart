@@ -153,7 +153,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     if (saying != null) return saying;
     final messages = _state.activeThread?.messages ?? const <ChatMessage>[];
     for (var i = messages.length - 1; i >= 0; i--) {
-      if (!messages[i].isUser) return parseReply(messages[i].text).body;
+      // Only what is spoken: a quote block (a draft shown on screen) is not, so it is not her voice coming back.
+      if (!messages[i].isUser) return CoachIntents.spoken(parseReply(messages[i].text).body, messages);
     }
     return '';
   }
