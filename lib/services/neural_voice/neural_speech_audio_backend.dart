@@ -6,12 +6,11 @@ import 'package:flutter/widgets.dart';
 
 import '../../avatar/speech_audio.dart';
 import '../../models/coach.dart';
-import 'english_text.dart';
 import 'neural_synth.dart';
 import 'neural_voice_library.dart';
 import 'neural_voices.dart';
 import 'pcm_player.dart';
-import 'spanish_phonemizer.dart';
+import 'speech_text.dart';
 
 /// The on-device neural voice, behind the same [SpeechAudioBackend] contract as the other speech-audio paths, so
 /// [DeviceVoiceService], the lip-sync driver, the sentence sequencer and barge-in are unchanged.
@@ -130,11 +129,9 @@ class NeuralSpeechAudioBackend with WidgetsBindingObserver implements SpeechAudi
       if (voice == null || paths == null) {
         return _emit(gen, const NeuralSpeechError('neural voice is not installed', countsAsMiss: false));
       }
-      final spanish = voice.language == CoachLanguage.es;
-      final english = spanish ? '' : EnglishText.prepare(text);
-      final phonemes = spanish ? SpanishPhonemizer.phonemize(text) : null;
+      final spoken = NeuralSpeechText.prepare(text);
       // Nothing to say (an emoji, only symbols): the Apple voice handles the sentence; this is not a failure.
-      if (spanish ? phonemes!.isEmpty : !RegExp(r'[A-Za-z]').hasMatch(english)) {
+      if (spoken.isEmpty) {
         return _emit(gen, const NeuralSpeechError('nothing speakable', countsAsMiss: false));
       }
       final clock = Stopwatch()..start();
@@ -144,10 +141,11 @@ class NeuralSpeechAudioBackend with WidgetsBindingObserver implements SpeechAudi
         return _emit(gen, NeuralSpeechError('neural voice could not be loaded', countsAsMiss: !cold));
       }
       if (gen != _gen) return;
-      final audio = await _synth.synthesize(voice, text: english, phonemes: phonemes);
+      final rendered = await _synth.synthesize(voice, text: spoken);
       if (gen != _gen) return;
       // Null because the model was unloaded or replaced meanwhile (memory warning, another voice) is not a failure.
-      if (audio == null) return _emit(gen, NeuralSpeechError('neural voice failed to render', countsAsMiss: _synth.isLoaded(voice.id)));
+      if (rendered == null) return _emit(gen, NeuralSpeechError('neural voice failed to render', countsAsMiss: _synth.isLoaded(voice.id)));
+      final audio = NeuralAudio(atSpeakingLevel(rendered.samples), rendered.sampleRate);
       if (audio.samples.isEmpty) return _emit(gen, const NeuralSpeechError('neural voice made no audio', countsAsMiss: false));
       lastRenderMillis = clock.elapsedMilliseconds;
       lastRealTimeFactor = audio.seconds == 0 ? null : clock.elapsedMilliseconds / 1000 / audio.seconds;
@@ -169,6 +167,23 @@ class NeuralSpeechAudioBackend with WidgetsBindingObserver implements SpeechAudi
     } catch (e) {
       _emit(gen, NeuralSpeechError('$e', started: started));
     }
+  }
+
+  /// The model's output is quiet: brought up to a normal speaking level (peak 0.9, at most four times louder) without
+  /// clipping, the same rule as the web preview the owner approved.
+  @visibleForTesting
+  static Float32List atSpeakingLevel(Float32List samples) {
+    var peak = 0.0;
+    for (final s in samples) {
+      if (s.abs() > peak) peak = s.abs();
+    }
+    if (peak <= 0) return samples;
+    final gain = math.min(4.0, 0.9 / peak);
+    final out = Float32List(samples.length);
+    for (var i = 0; i < samples.length; i++) {
+      out[i] = samples[i] * gain;
+    }
+    return out;
   }
 
   /// RMS loudness of [samples], one value per [hop] samples (what the avatar's jaw follows).

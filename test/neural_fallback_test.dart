@@ -86,10 +86,10 @@ void main() {
     expect(await service.whenDone(), isTrue);
   });
 
-  test('each coach gets their own voice; Spanish is phonemized, English is passed as text; digits are spelled', () async {
+  test('each coach gets their own voice; both languages are passed as text, without marks that must not be read', () async {
     library.installed.addAll(['en-f', 'en-m', 'es-f', 'es-m']);
     synth.loaded.addAll(['en-f', 'en-m', 'es-f', 'es-m']);
-    await service.speak('Try 3 things today.', Coaches.ethan);
+    await service.speak('Try **3** things today.', Coaches.ethan);
     await pumpEventQueue();
     player.finish();
     await pumpEventQueue();
@@ -100,10 +100,9 @@ void main() {
     await service.speak('Hola, ¿cómo estás?', Coaches.ava); // Ava answering in Spanish: the Spanish female voice
     await pumpEventQueue();
     expect(synth.calls.map((c) => c.voice), ['en-m', 'es-m', 'es-f']);
-    expect(synth.calls[0].text.replaceAll(RegExp(r'\s+'), ' '), 'Try three things today.');
-    expect(synth.calls[0].phonemes, isNull);
-    expect(synth.calls[1].text, isEmpty);
-    expect(String.fromCharCodes(synth.calls[1].phonemes!.first), 'ˈola, kˈomo estˈas?');
+    expect(synth.calls[0].text, 'Try 3 things today.');
+    expect(synth.calls[1].text, 'Hola, ¿cómo estás?');
+    expect(synth.calls[2].text, 'Hola, ¿cómo estás?');
   });
 
   test('the player is told to leave the audio session alone while the hands-free microphone owns it', () async {

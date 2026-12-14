@@ -49,7 +49,7 @@ DateWise AI ("DateWise AI", "we", "us") provides an AI dating-coaching app with 
 
 # Information stored on your device
 - Your conversations, preferences, weekly plan, progress counts and Coach memory note are stored locally on your device and are not uploaded to us.
-- Natural coach voice (iPhone and iPad): the four coaches' natural voices are part of the app itself (about 200 MB of its size), so nothing is downloaded for them. They are public voice models, not your data, and they work without an internet connection.
+- Natural coach voice (iPhone and iPad): the four coaches' natural voices are part of the app itself (about 150 MB of its size), so nothing is downloaded for them. They are public voice models, not your data, and they work without an internet connection.
 
 # How we use information
 - To provide AI coaching: your messages, your coaching preferences, your device's country setting (only when it is the US, Canada, Mexico or Spain, so the coach gives the right crisis lines) and (only when Coach memory is on) your note are sent to our AI processing provider to generate replies, which are returned to you.
@@ -158,7 +158,7 @@ DateWise AI ("DateWise AI", "nosotros") ofrece una app de coaching de citas con 
 
 # Información guardada en tu dispositivo
 - Tus conversaciones, preferencias, plan semanal, conteos de progreso y la nota de memoria del coach se guardan localmente en tu dispositivo y no se suben a nuestros servidores.
-- Voz natural del coach (iPhone y iPad): las voces naturales de los cuatro coaches forman parte de la propia app (unos 200 MB de su tamaño), así que no se descarga nada para ellas. Son modelos de voz públicos, no tus datos, y funcionan sin conexión a internet.
+- Voz natural del coach (iPhone y iPad): las voces naturales de los cuatro coaches forman parte de la propia app (unos 150 MB de su tamaño), así que no se descarga nada para ellas. Son modelos de voz públicos, no tus datos, y funcionan sin conexión a internet.
 
 # Cómo usamos la información
 - Para darte coaching con IA: tus mensajes, tus preferencias de coaching, el país configurado en tu dispositivo (solo si es Estados Unidos, Canadá, México o España, para que el coach te dé las líneas de crisis correctas) y (solo si la memoria del coach está activada) tu nota se envían a nuestro proveedor de procesamiento de IA para generar las respuestas, que se te devuelven.

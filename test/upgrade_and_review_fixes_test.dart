@@ -521,8 +521,7 @@ void main() {
               // Kokoro clips of the fixed notices, rendered per coach by tool/tts/render_bundled_clips.py.
               RegExp(r'^assets/voice_clips/(ava|ethan|sofia|diego)/\d\d\.m4a$').hasMatch(a) ||
               // The natural coach voices (tool/voices/fetch_voices.py puts exactly these files there; never committed).
-              RegExp(r'^assets/voices/(en_US-arctic-medium|es_MX-claude-high|es_MX-ald-medium)/(model\.onnx|tokens\.txt|MODEL_CARD|\.gitkeep)$').hasMatch(a) ||
-              RegExp(r'^assets/voices/lexicon/(lexicon-en-us\.txt|\.gitkeep)$').hasMatch(a) ||
+              RegExp(r'^assets/voices/supertonic-3/((duration_predictor|text_encoder|vector_estimator|vocoder)\.int8\.onnx|tts\.json|unicode_indexer\.bin|voice\.bin|\.gitkeep)$').hasMatch(a) ||
               a.startsWith('assets/fonts/') ||
               a.startsWith('assets/icon/') ||
               a.startsWith('packages/') ||

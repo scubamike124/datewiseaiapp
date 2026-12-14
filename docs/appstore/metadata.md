@@ -234,7 +234,7 @@ Data. Confirm the Photos or Videos classification before submitting the photo-en
   subscription proof (`X-DateWise-Entitlement`, checked and not stored), is sent to the
   Kokoro speech host (Railway) to render audio: it is covered by User Content (chat
   messages) and Purchases, and the privacy policy names Railway as a service provider.
-- Natural coach voice (on-device): the four coach voices are bundled in the app (about 200 MB; nothing is
+- Natural coach voice (on-device): the four coach voices are bundled in the app (about 150 MB; nothing is
   downloaded, no request is made for them). Speech is made on the device, so nothing is collected and no App
   Privacy answer changes. Privacy manifest: File timestamp C617.1 declared (voice file checks and the
   sherpa-onnx framework); see the comment in `PrivacyInfo.xcprivacy`. **OWNER:** the Kokoro/Railway sentence

@@ -62,7 +62,7 @@ void main() {
     for (final v in NeuralVoices.all) {
       final paths = library.pathsOf(v);
       expect(paths, isNotNull, reason: '${v.id} ${v.name} is bundled in the app');
-      expect(File(paths!.model).lengthSync(), greaterThan(10 << 20), reason: '${v.name} model size');
+      expect(File(paths!.vectorEstimator).lengthSync(), greaterThan(10 << 20), reason: '${v.name} model size');
     }
 
     final player = _CountingPlayer();
