@@ -217,12 +217,24 @@ jobs:
 
       - run: flutter pub get
 
+      - name: Fetch the natural voices (SHA-256 checked against lib/services/neural_voice/neural_voices.dart)
+        # The four natural coach voices (about 200 MB) are bundled in the app (assets/voices); nothing is downloaded on the
+        # phone. The files are never committed: this step fetches them from the pinned release and fails on any mismatch.
+        run: python3 tool/voices/fetch_voices.py
+
       - name: flutter test
         if: github.event_name == 'workflow_dispatch' && inputs.run_tests
         run: flutter test
 
       - name: flutter build ios --release --no-codesign
         run: flutter build ios --release --no-codesign
+
+      - name: The natural voices are inside the built app
+        run: |
+          {
+            echo "### Natural voices bundled in the app (no download on the phone)"
+            python3 tool/voices/fetch_voices.py --check-app build/ios/iphoneos/Runner.app
+          } | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Build settings summary
         run: |
@@ -511,6 +523,12 @@ jobs:
           sed -i '' 's/^          //' "$RUNNER_TEMP/ExportOptions.plist"
           plutil -lint "$RUNNER_TEMP/ExportOptions.plist"
 
+      - name: Release guard - the Sofia voice (es_MX-claude-high) is internal-TestFlight only
+        if: steps.secrets.outputs.ready == 'true' && inputs.coach_backend != 'staging'
+        run: |
+          echo "::error::A production (App Store candidate) build would ship es_MX-claude-high, whose training lineage is undocumented (docs/voice/NEURAL_VOICE.md). Replace that voice in neural_voices.dart or get a written lineage answer first. Use coach_backend=staging for an internal TestFlight build."
+          exit 1
+
       - name: Restrict staging export to internal TestFlight
         if: steps.secrets.outputs.ready == 'true' && inputs.coach_backend == 'staging'
         run: |
@@ -555,6 +573,8 @@ jobs:
           SIGNING: ${{ inputs.signing }}
         run: |
           flutter pub get
+          # The four natural coach voices are bundled in the app (assets/voices), SHA-256 checked, never committed.
+          python3 tool/voices/fetch_voices.py
           # The coach backend is a fixed choice, never a free-form URL. The
           # staging host is a constant here (docs/launch/WORKER_DEPLOY_RUNBOOK.md
           # section 9); production builds pass no define and keep
@@ -632,6 +652,11 @@ jobs:
             fi
           fi
           echo "Coach host check passed ($COACH_BACKEND)" >> "$GITHUB_STEP_SUMMARY"
+          # Prove the natural voices are inside the archived app, byte for byte what was fetched.
+          {
+            echo "### Natural voices bundled in the app (no download on the phone)"
+            python3 tool/voices/fetch_voices.py --check-app build/ios/archive/Runner.xcarchive/Products/Applications/Runner.app
+          } | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Export and sign the IPA with cloud-managed signing
         if: steps.secrets.outputs.ready == 'true' && inputs.signing == 'cloud'
@@ -679,6 +704,18 @@ jobs:
           fi
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Info.plist")" = "$BUILD_NUMBER"
           echo "Cloud-managed signing: Apple Distribution, build $BUILD_NUMBER" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: IPA size (the natural voices are in the app)
+        if: steps.secrets.outputs.ready == 'true'
+        run: |
+          IPA=$(ls build/ios/ipa/*.ipa | head -n 1)
+          BYTES=$(stat -f%z "$IPA")
+          {
+            echo "### IPA size: $((BYTES / 1000000)) MB ($BYTES bytes)"
+            echo "Apple: over-the-air cellular downloads over 200 MB ask the person to confirm (a warning, not a block); the hard limit is 4 GB for the executable's package."
+            echo ""
+            echo "### INTERNAL TESTFLIGHT ONLY: the build contains es_MX-claude-high (Sofia), whose training lineage is undocumented. Do NOT ship this build, or any build with this voice, to an external TestFlight group, App Review or the App Store (docs/voice/NEURAL_VOICE.md, release checklist)."
+          } | tee -a "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
         if: steps.secrets.outputs.ready == 'true' && !(inputs.coach_backend == 'staging' && inputs.upload_testflight)

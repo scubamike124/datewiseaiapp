@@ -32,9 +32,10 @@
   - UserDefaults via shared_preferences (CA92.1, data only this app reads and
     writes).
   - File timestamp (C617.1, files inside the app's own container): the
-    on-device natural voice stores its downloaded voice packs in the app's
-    support folder and checks them with File.exists/length/rename (stat), and
-    the sherpa-onnx framework it links (which ships no manifest of its own)
+    on-device natural voice reads its voice models, which are bundled inside
+    the app (nothing is downloaded), with File.exists/length (stat), and
+    deletes the old downloaded copies of earlier builds; the sherpa-onnx
+    framework it links (which ships no manifest of its own)
     imports stat/fstat. Checked 2026-12-13 by inspecting the string table of
     SherpaOnnxC 2.0.4 and the app code, not with a full symbol dump.
   - Not declared because not found in the app code or in SherpaOnnxC 2.0.4:

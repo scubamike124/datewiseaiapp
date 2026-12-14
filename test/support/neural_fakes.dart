@@ -9,7 +9,7 @@ import 'package:datewise_ai/services/neural_voice/neural_voice_library.dart';
 import 'package:datewise_ai/services/neural_voice/neural_voices.dart';
 import 'package:datewise_ai/services/neural_voice/pcm_player.dart';
 
-class FakeLibrary extends ChangeNotifier implements NeuralVoiceLibrary {
+class FakeLibrary implements NeuralVoiceLibrary {
   final installed = <String>{};
 
   @override
@@ -18,18 +18,6 @@ class FakeLibrary extends ChangeNotifier implements NeuralVoiceLibrary {
   @override
   NeuralVoicePaths? pathsOf(NeuralVoice voice) =>
       installed.contains(voice.id) ? NeuralVoicePaths(model: '/m/${voice.id}.onnx', tokens: '/m/tokens.txt') : null;
-
-  @override
-  NeuralVoiceState stateOf(String id) => NeuralVoiceState(installed.contains(id) ? NeuralInstallPhase.ready : NeuralInstallPhase.none);
-
-  @override
-  Future<bool> install(NeuralVoice voice) async => installed.add(voice.id);
-
-  @override
-  void cancel(String id) {}
-
-  @override
-  Future<void> remove(NeuralVoice voice) async => installed.remove(voice.id);
 }
 
 class FakeSynth implements NeuralSynth {
