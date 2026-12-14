@@ -1,67 +1,254 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
-  <!--
-    If you are serving your web app in a path other than the root, change the
-    href value below to reflect the base path you are serving from.
-
-    The path provided below has to start and end with a slash "/" in order for
-    it to work correctly.
-
-    For more details:
-    * https://developer.mozilla.org/en-US/docs/Web/HTML/Element/base
-
-    This is a placeholder for base href that will be replaced by the value of
-    the `--base-href` argument provided to `flutter build`.
-  -->
-  <base href="$FLUTTER_BASE_HREF">
-
   <meta charset="UTF-8">
-  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <meta name="description" content="DateWise AI - AI-powered dating coach">
-
-  <!-- iOS meta tags & icons -->
-  <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <meta name="apple-mobile-web-app-title" content="DateWise AI">
-  <link rel="apple-touch-icon" href="icons/Icon-192.png">
-
-  <!-- Favicon -->
-  <link rel="icon" type="image/png" href="favicon.png"/>
-
-  <title>DateWise AI</title>
-  <link rel="manifest" href="manifest.json">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DateWise AI - Voice-first AI dating coaches</title>
+  <meta name="description" content="Talk hands-free with four AI dating coaches: Ava, Ethan, Sofía and Diego. Coaching in English and Spanish for your profile, your messages and your confidence.">
   <meta name="theme-color" content="#150C10">
-  <!-- While the app downloads: the app's dark background and a simple loading
-       indicator instead of a white page (QA m-5). Removed on the first frame. -->
+  <link rel="icon" type="image/png" href="favicon.png">
+  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+  <link rel="manifest" href="manifest.json">
+  <meta property="og:title" content="DateWise AI - Voice-first AI dating coaches">
+  <meta property="og:description" content="Talk hands-free with four AI dating coaches, in English and Spanish.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://datewiseai.com/">
   <style>
-    html, body { margin: 0; height: 100%; background: #150C10; }
-    #dw-loading {
-      position: fixed; inset: 0; display: flex; flex-direction: column;
-      align-items: center; justify-content: center; gap: 16px;
-      color: #F6E6D6; font: 15px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    @font-face{font-family:"Newsreader";src:url("fonts/Newsreader-Medium.ttf") format("truetype");font-weight:500;font-display:swap}
+    :root{
+      --bg:#150C10; --panel:#201419; --line:#3a2830; --ink:#F6E6D6; --muted:#C9B8A8; --gold:#DDB67F; --gold-ink:#2a1a0c;
+      --serif:"Newsreader",Georgia,"Times New Roman",serif;
+      --sans:Inter,system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
     }
-    #dw-loading .ring {
-      width: 36px; height: 36px; border-radius: 50%;
-      border: 3px solid rgba(246, 230, 214, 0.18); border-top-color: #DDB67F;
-      animation: dw-spin 0.9s linear infinite;
+    *{box-sizing:border-box}
+    html{scroll-behavior:smooth}
+    @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+    body{margin:0;background:var(--bg);color:var(--ink);font:1rem/1.6 var(--sans);-webkit-font-smoothing:antialiased}
+    img{max-width:100%;height:auto;display:block}
+    a{color:var(--gold)}
+    a:focus-visible,button:focus-visible,.btn:focus-visible{outline:3px solid var(--ink);outline-offset:3px;border-radius:6px}
+    .wrap{max-width:1080px;margin:0 auto;padding:0 16px}
+    .skip{position:absolute;left:-999px;top:8px;background:var(--gold);color:var(--gold-ink);padding:8px 12px;border-radius:6px;z-index:10}
+    .skip:focus{left:8px}
+    h1,h2,h3{font-family:var(--serif);font-weight:500;line-height:1.15;margin:0 0 .5em}
+    h1{font-size:clamp(2.1rem,7vw,3.6rem)}
+    h2{font-size:clamp(1.6rem,4.5vw,2.3rem)}
+    h3{font-size:1.4rem;margin-bottom:.2em}
+    p{margin:0 0 1em}
+    section{padding:48px 0}
+    .lede{font-size:1.15rem;color:var(--muted);max-width:40rem}
+    /* header */
+    header.top{border-bottom:1px solid var(--line)}
+    header.top .wrap{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 20px;padding-top:12px;padding-bottom:12px}
+    .logo{font-family:var(--serif);font-size:1.4rem;color:var(--ink);text-decoration:none}
+    nav ul{list-style:none;display:flex;flex-wrap:wrap;gap:4px 18px;margin:0;padding:0}
+    nav a{color:var(--ink);text-decoration:none;font-size:.95rem;padding:6px 0;display:inline-block}
+    nav a:hover{color:var(--gold)}
+    /* buttons */
+    .btn{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:0 22px;border-radius:999px;border:2px solid var(--gold);background:var(--gold);color:var(--gold-ink);font:600 1rem var(--sans);text-decoration:none}
+    .btn.ghost{background:transparent;color:var(--gold)}
+    .btn[aria-disabled="true"]{background:transparent;color:var(--muted);border-color:var(--line);cursor:not-allowed}
+    .cta{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-top:24px}
+    .note{font-size:.9rem;color:var(--muted)}
+    /* hero */
+    .hero{padding-top:40px}
+    .hero .grid{display:grid;gap:32px}
+    .hero-photos{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+    .hero-photos img{aspect-ratio:3/4;object-fit:cover;object-position:50% 20%;border-radius:12px;background:var(--panel)}
+    /* coaches */
+    .coaches{display:grid;gap:20px;grid-template-columns:1fr}
+    .coach{background:var(--panel);border:1px solid var(--line);border-radius:16px;overflow:hidden}
+    .coach img{width:100%;aspect-ratio:1/1;object-fit:cover;object-position:50% 18%;background:var(--panel)}
+    .coach .body{padding:16px 18px 20px}
+    .tag{display:inline-block;font-size:.8rem;font-weight:600;border:1px solid var(--gold);color:var(--gold);border-radius:999px;padding:1px 10px;margin-bottom:8px}
+    .coach p{margin:0;color:var(--muted)}
+    /* steps / features */
+    ol.steps,ul.cards{list-style:none;margin:0;padding:0;display:grid;gap:16px;grid-template-columns:1fr}
+    .steps li,.cards li{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px}
+    .steps b{display:block;font-family:var(--serif);font-size:1.25rem;font-weight:500;margin-bottom:4px}
+    .steps .n{color:var(--gold)}
+    .cards h3{font-size:1.2rem}
+    .cards p,.steps p{margin:0;color:var(--muted)}
+    /* pricing */
+    .price{max-width:36rem;background:var(--panel);border:1px solid var(--gold);border-radius:20px;padding:24px}
+    .price .amt{font-family:var(--serif);font-size:2.6rem;line-height:1}
+    .price ul{padding-left:1.2rem;margin:14px 0}
+    .price li{margin:6px 0}
+    /* footer */
+    footer{border-top:1px solid var(--line);padding:32px 0 48px;color:var(--muted);font-size:.92rem}
+    footer ul{list-style:none;display:flex;flex-wrap:wrap;gap:6px 20px;padding:0;margin:0 0 16px}
+    footer a{color:var(--ink)}
+    @media (min-width:700px){
+      .coaches{grid-template-columns:repeat(2,1fr)}
+      ol.steps,ul.cards{grid-template-columns:repeat(2,1fr)}
     }
-    @keyframes dw-spin { to { transform: rotate(360deg); } }
-    @media (prefers-reduced-motion: reduce) { #dw-loading .ring { animation-duration: 3s; } }
+    @media (min-width:960px){
+      .hero .grid{grid-template-columns:1.1fr 1fr;align-items:center}
+      .coaches{grid-template-columns:repeat(4,1fr)}
+      ol.steps{grid-template-columns:repeat(4,1fr)}
+      ul.cards{grid-template-columns:repeat(3,1fr)}
+      section{padding:72px 0}
+    }
   </style>
 </head>
 <body>
-  <div id="dw-loading" role="status" aria-live="polite">
-    <div class="ring" aria-hidden="true"></div>
-    <div>DateWise AI</div>
-  </div>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="top">
+    <div class="wrap">
+      <a class="logo" href="/" aria-label="DateWise AI home">DateWise AI</a>
+      <nav aria-label="Main">
+        <ul>
+          <li><a href="#coaches">Coaches</a></li>
+          <li><a href="#how">How it works</a></li>
+          <li><a href="#features">Features</a></li>
+          <li><a href="#pricing">Pricing</a></li>
+          <li><a href="/privacy-policy">Privacy</a></li>
+          <li><a href="/terms-of-service">Terms</a></li>
+          <li><a href="/support.html">Support</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero">
+      <div class="wrap grid">
+        <div>
+          <h1>Talk it through with an AI dating coach.</h1>
+          <p class="lede">Tap the microphone once and have a natural, hands-free conversation. Four AI coaches help with your dating profile, your messages and your confidence, in English or Spanish.</p>
+          <div class="cta">
+            <a class="btn" id="store-btn" aria-disabled="true">App Store: coming soon</a>
+            <a class="btn ghost" href="#coaches">Meet the coaches</a>
+          </div>
+          <p class="note" id="download">DateWise AI for iPhone. The App Store download will appear here when the app is publicly available.</p>
+        </div>
+        <div class="hero-photos">
+          <img src="img/ava.jpg" width="160" height="213" alt="Ava, an AI coach" fetchpriority="high">
+          <img src="img/ethan.jpg" width="160" height="213" alt="Ethan, an AI coach" fetchpriority="high">
+          <img src="img/sofia.jpg" width="160" height="213" alt="Sofía, an AI coach" fetchpriority="high">
+          <img src="img/diego.jpg" width="160" height="213" alt="Diego, an AI coach" fetchpriority="high">
+        </div>
+      </div>
+    </section>
+
+    <section id="coaches" aria-labelledby="coaches-h">
+      <div class="wrap">
+        <h2 id="coaches-h">Meet your four AI coaches</h2>
+        <p class="lede">Pick the voice and style that suits you, and switch any time. Every coach can help with everything; they differ in who is speaking and in which language.</p>
+        <div class="coaches">
+          <article class="coach">
+            <img src="img/ava.jpg" width="640" height="853" loading="lazy" alt="Portrait of Ava, an AI coach">
+            <div class="body"><span class="tag">English</span><h3>Ava</h3><p>Confidence coach. Direct, supportive, focused on results.</p></div>
+          </article>
+          <article class="coach">
+            <img src="img/ethan.jpg" width="640" height="853" loading="lazy" alt="Portrait of Ethan, an AI coach">
+            <div class="body"><span class="tag">English</span><h3>Ethan</h3><p>Strategy coach. Practical, modern, laid-back.</p></div>
+          </article>
+          <article class="coach">
+            <img src="img/sofia.jpg" width="640" height="853" loading="lazy" alt="Portrait of Sofía, an AI coach">
+            <div class="body"><span class="tag">Español</span><h3>Sofía</h3><p lang="es">Coach de autoconfianza. Cálida y motivadora.</p></div>
+          </article>
+          <article class="coach">
+            <img src="img/diego.jpg" width="640" height="853" loading="lazy" alt="Portrait of Diego, an AI coach">
+            <div class="body"><span class="tag">Español</span><h3>Diego</h3><p lang="es">Coach de relaciones. Práctico y honesto.</p></div>
+          </article>
+        </div>
+        <p class="note" style="margin-top:16px">Ava, Ethan, Sofía and Diego are AI coaches, not people. Their portraits are AI-generated images of fictional characters.</p>
+      </div>
+    </section>
+
+    <section id="how" aria-labelledby="how-h">
+      <div class="wrap">
+        <h2 id="how-h">How it works</h2>
+        <ol class="steps">
+          <li><b><span class="n">1.</span> Choose your goals</b><p>Tell the app what you want help with and pick your language. No account and no sign-in.</p></li>
+          <li><b><span class="n">2.</span> Pick a coach</b><p>Ava and Ethan coach in English. Sofía and Diego coach in Spanish.</p></li>
+          <li><b><span class="n">3.</span> Tap and talk</b><p>Tap the microphone once. Your coach answers when you pause, then listens again, hands-free.</p></li>
+          <li><b><span class="n">4.</span> Take a next step</b><p>Leave with a reply you can adapt, a better opener or a simple plan for the week.</p></li>
+        </ol>
+      </div>
+    </section>
+
+    <section id="features" aria-labelledby="features-h">
+      <div class="wrap">
+        <h2 id="features-h">What DateWise AI helps with</h2>
+        <ul class="cards">
+          <li><h3>Hands-free voice conversations</h3><p>Talk naturally and hear your coach reply. You can type instead whenever you like.</p></li>
+          <li><h3>English and Spanish</h3><p>Two coaches in English and two in Spanish, each in their own language.</p></li>
+          <li><h3>Built around your goals</h3><p>You choose what you want help with, so your coach's advice fits you.</p></li>
+          <li><h3>Profile and bio help</h3><p>Improve your dating profile and bio, and choose a photo to get AI feedback.</p></li>
+          <li><h3>Messages and replies</h3><p>Get openers and replies you can adapt to your own words, and ideas when a conversation stalls.</p></li>
+          <li><h3>Dating confidence</h3><p>Prepare for a first date, plan it simply and follow a short weekly plan.</p></li>
+        </ul>
+      </div>
+    </section>
+
+    <section id="pricing" aria-labelledby="pricing-h">
+      <div class="wrap">
+        <h2 id="pricing-h">One simple plan</h2>
+        <div class="price">
+          <h3>DateWise Premium</h3>
+          <p><span class="amt">$19.99</span> per month in the U.S.</p>
+          <ul>
+            <li>Chat and voice coaching with all four AI coaches.</li>
+            <li>Auto-renewing monthly subscription through Apple. Cancel any time in your Apple Account settings.</li>
+            <li>Local prices vary; the price is shown in the app before you buy.</li>
+            <li>Fair use: up to 150 coach replies a day and 1,500 a month.</li>
+          </ul>
+          <p class="note">Coaching chat needs the subscription. There is no free trial.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="privacy" aria-labelledby="privacy-h">
+      <div class="wrap">
+        <h2 id="privacy-h">Privacy, in plain words</h2>
+        <ul class="cards">
+          <li><h3>Your voice becomes text on your phone</h3><p>Apple's speech recognition turns your voice into text on your iPhone (Apple may process audio when needed for your language). DateWise never receives or stores your audio.</p></li>
+          <li><h3>Message text is processed in the cloud</h3><p>With your permission, the text of your messages is sent to an AI model (Meta Llama on Cloudflare Workers AI) to write your coach's reply. It is not stored on our servers or used to train models.</p></li>
+          <li><h3>Your chats stay on your device</h3><p>Conversations, preferences and progress are stored on your device. No ads, no analytics, no tracking.</p></li>
+        </ul>
+        <p class="note" style="margin-top:16px">Optional natural coach voices download to your device and speak replies there; the reply text and audio stay on the device. Otherwise only the reply text, never your audio, is sent to DateWise's speech service. The microphone is used only during a voice conversation you start, while it is your turn to speak. Read the full <a href="/privacy-policy">Privacy Policy</a>.</p>
+      </div>
+    </section>
+
+    <section aria-labelledby="note-h">
+      <div class="wrap">
+        <h2 id="note-h">Good to know</h2>
+        <p class="lede">DateWise AI is for adults 18 and over. The coaches are AI and can make mistakes. Their advice is not professional, medical, legal or mental health advice, and no results are promised. Always meet new people in public places.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <ul aria-label="Legal and support">
+        <li><a href="/privacy-policy">Privacy Policy</a></li>
+        <li><a href="/terms-of-service">Terms of Use</a></li>
+        <li><a href="/support.html">Support</a></li>
+        <li><a href="mailto:support@datewiseai.com">support@datewiseai.com</a></li>
+        <li><a href="/privacy-es.html" hreflang="es" lang="es">Privacidad (español)</a></li>
+        <li><a href="/terms-es.html" hreflang="es" lang="es">Términos (español)</a></li>
+        <li><a href="/support-es.html" hreflang="es" lang="es">Soporte (español)</a></li>
+      </ul>
+      <p>&copy; DateWise AI. All rights reserved.</p>
+    </div>
+  </footer>
+
   <script>
-    window.addEventListener('flutter-first-frame', function () {
-      var el = document.getElementById('dw-loading');
-      if (el) el.remove();
-    });
+    // APP STORE BUTTON: the only switch. While APP_STORE_URL is empty the button is
+    // inactive ("coming soon"). When the app is publicly available, set it to the
+    // live listing URL (https://apps.apple.com/app/id<APPLE_ID>) and republish this file.
+    var APP_STORE_URL = "";
+    (function () {
+      var b = document.getElementById("store-btn");
+      var n = document.getElementById("download");
+      if (!b || !APP_STORE_URL) return;
+      b.href = APP_STORE_URL; b.textContent = "Download on the App Store";
+      b.removeAttribute("aria-disabled");
+      if (n) n.textContent = "DateWise AI for iPhone.";
+    })();
   </script>
-  <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>
