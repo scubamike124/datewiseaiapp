@@ -114,7 +114,7 @@ ghosting || ɡˈ o ʊ s t ɪ ŋ
   /// Ava and Ethan are two speakers of ONE multi-speaker model, `en_US-arctic-medium` (18 speakers; trained with the
   /// `en-us` espeak voice; fine-tuned from the Hi-Fi TTS reader-92 base, CC BY 4.0), each pack installed per coach.
   /// The speakers are CMU ARCTIC `clb` (American female) and `rms` (American male), two of the seven original ARCTIC
-  /// speakers, whose CMU licence allows any use, commercial included. Accent evidence (rhotic r, American "bath" vowel
+  /// speakers, whose CMU license allows any use, commercial included. Accent evidence (rhotic r, American "bath" vowel
   /// measured on the host) is in docs/voice/NEURAL_VOICE.md. These replaced en_US-kristin-medium (trained with espeak's
   /// British-default `en` voice; measured non-rhotic) and en_US-joe-medium (fine-tuned from the excluded lessac voice).
   static const enFemale = NeuralVoice(
