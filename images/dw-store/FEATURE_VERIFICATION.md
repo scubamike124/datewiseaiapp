@@ -1,0 +1,16 @@
+# Feature verification (advertised claim -> evidence in main e34ebae)
+
+| Claim in images | Evidence | Status |
+|---|---|---|
+| Hands-free voice conversation: speak, the coach answers aloud, the microphone reopens by itself | `lib/screens/chat_screen.dart` (voice mode, `voice-mic`, `_handsFree`), `lib/services/voice_turns.dart`; `test/duplex_conversation_test.dart`, `test/voice_conversation_test.dart`, `integration_test/release_e2e_test.dart` (voice scenarios: mic re-opens after the reply, follow-up sent on the pause, native audio levels > 0); real simulator screenshots in the images (Recording / Grabando, "Tap the microphone to interrupt") | Shipped. Audio itself cannot be heard in screenshots; no audio claim is made beyond the coach answering aloud |
+| Interruption | `lib/services/barge_in.dart`; `test/duplex_bargein_test.dart`, `test/voice_barge_pause_test.dart`; UI text "Tap the microphone to interrupt" | Shipped; images only quote the on-screen text |
+| English and Spanish coaches | `lib/models/coach.dart` (`CoachLanguage.en` / `es`, es-MX locale); `test/l10n_test.dart`, `test/voice_language_test.dart` | Shipped |
+| Four coaches Ava, Ethan, Sofía, Diego with portraits | `lib/models/coach.dart`, `assets/coaches/*`; `test/coaches_test.dart` | Shipped |
+| American English / Latin American Spanish voices (not shown as a claim in the images; images say "voice conversations") | `lib/services/neural_voice/neural_voices.dart` (en-US arctic, es-MX), `test/neural_voice_test.dart` | Shipped, BUT `es_MX-claude-high` (Sofía) is marked RELEASE BLOCKER / internal TestFlight only until its licence lineage is cleared (code comment, docs/voice/NEURAL_VOICE.md). Do not publish until resolved |
+| Conversation suggestions / message ideas you can copy | `lib/screens/chat_screen.dart` (`_ReplyOptions`, copy), `lib/widgets/coach_text.dart` (Copy button); `test/coaching_quality_test.dart` ("the Copy button") | Shipped (EN image shows Copy chips; the ES demo reply has none, so the ES caption makes no Copy claim) |
+| Personalized dating profile help | Home tile "Improve my profile" (`lib/screens/home_screen.dart`, `quickProfile`), `lib/services/coach_intents.dart` | Shipped as coach conversation; NOT shown as a generated profile with Copy, because the offline demo coach cannot produce one. Not claimed in captions |
+| Confidence coaching | Ava "Confidence coach" and Sofía "Coach de autoconfianza" (`lib/models/coach.dart`) | Shipped; visible in screens, not in a headline |
+| Weekly plan | `lib/screens/home_screen.dart`, `AppState.togglePlanItem` | Shipped (EN only: the ES Home screen shows Ava's portrait, see README) |
+| Progress counted on the device | `lib/screens/progress_screen.dart`; screen text "Counted on this device from what you actually did" | Shipped (image data is sample data) |
+| Coach memory off unless turned on / privacy controls | `lib/screens/settings_screen.dart`; `test/privacy_store_test.dart`, `test/qa_privacy_test.dart` | Shipped |
+| REMOVED / never used | statistics or "+34% matches", accuracy or speed claims, price ($19.99) or trial text, DateWise 2.0 / Phase 2 features, "tap once" (voice mode needs the voice button and then the mic), audio-quality claims | |

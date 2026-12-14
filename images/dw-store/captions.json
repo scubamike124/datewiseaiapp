@@ -1,54 +1,66 @@
 {
   "en": {
-    "voice": {
-      "headline": "Just talk with your coach",
-      "subline": "Hands-free voice conversations with your coach, in English and Spanish."
+    "voice1": {
+      "headline": "Just talk. Your coach talks back.",
+      "subline": "Hands-free voice conversations with your AI dating coach."
+    },
+    "voice2": {
+      "headline": "It listens. You just speak.",
+      "subline": "The microphone reopens by itself after each reply."
     },
     "coaches": {
-      "headline": "Choose your AI dating coach",
-      "subline": "Four coaches: Ava, Ethan, Sofía and Diego. English and Spanish."
+      "headline": "Pick the coach who fits you",
+      "subline": "Ava, Ethan, Sofía and Diego, in English and Spanish."
     },
     "chat": {
-      "headline": "Know what to say next",
-      "subline": "Get message ideas from your coach and copy the one you like."
+      "headline": "Never wonder what to say",
+      "subline": "Get message ideas, then copy the one you like."
     },
     "plan": {
       "headline": "A simple plan for your week",
       "subline": "Practice a conversation, improve your profile, prepare for a date."
     },
     "progress": {
-      "headline": "See your progress",
+      "headline": "See how far you have come",
       "subline": "Counted on your device from what you actually did."
     },
     "privacy": {
-      "headline": "Your data, your controls",
+      "headline": "You stay in control",
       "subline": "Coach memory is off unless you turn it on."
+    },
+    "feature-graphic": {
+      "headline": "Just talk. Your coach talks back.",
+      "subline": "Hands-free AI dating coaches, in English and Spanish"
     }
   },
   "es": {
-    "voice": {
-      "headline": "Habla con tu coach",
-      "subline": "Conversaciones por voz, manos libres, con tu coach en español e inglés."
+    "voice1": {
+      "headline": "Habla. Tu coach te responde.",
+      "subline": "Conversaciones por voz, manos libres, con tu coach de citas con IA."
+    },
+    "voice2": {
+      "headline": "Te escucha. Tú solo habla.",
+      "subline": "El micrófono se vuelve a abrir solo después de cada respuesta."
     },
     "coaches": {
-      "headline": "Elige tu coach de citas con IA",
-      "subline": "Cuatro coaches: Ava, Ethan, Sofía y Diego. En inglés y en español."
+      "headline": "Elige al coach que va contigo",
+      "subline": "Ava, Ethan, Sofía y Diego, en español y en inglés."
     },
     "chat": {
       "headline": "Sabrás qué escribir",
-      "subline": "Ideas para tus primeros mensajes, con una coach que te escucha."
-    },
-    "plan": {
-      "headline": "Un plan sencillo para tu semana",
-      "subline": "Practica una conversación, mejora tu perfil, prepara una cita."
+      "subline": "Ideas para tus mensajes, con una coach que te escucha."
     },
     "progress": {
-      "headline": "Mira tu progreso",
+      "headline": "Mira cuánto has avanzado",
       "subline": "Calculado en tu dispositivo a partir de lo que realmente hiciste."
     },
     "privacy": {
-      "headline": "Tus datos, tu control",
+      "headline": "Tú tienes el control",
       "subline": "La memoria del coach está apagada salvo que la actives."
+    },
+    "feature-graphic": {
+      "headline": "Habla. Tu coach te responde.",
+      "subline": "Coaches de citas con IA, manos libres, en español e inglés"
     }
   }
 }

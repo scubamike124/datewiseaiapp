@@ -1,19 +1,21 @@
-# DateWise store image package (for owner approval)
+# DateWise store image package v2 (for owner approval)
 
-Status: PENDING OWNER APPROVAL. Nothing here has been uploaded to App Store Connect, Google Play or White Glove.
+Status: PENDING OWNER APPROVAL. Nothing has been uploaded to App Store Connect, Google Play or White Glove.
 
-Source: real screens of the DateWise app built from `main` e34ebae (the commit of internal TestFlight build 55399),
-captured from the app's web review build (`DW_MOCK_AI`, `DW_FAKE_STORE`: offline demo coach and sample data) with
-`tool/appstore_screenshots/capture.mjs` (unmodified capture logic, raw screens saved before framing). These are
-screens of the real app code, not a device capture. The `voice` image is the exception: a real capture from the GitHub macOS iPhone simulator (ios-sim-release-e2e run 49408817837 on main e34ebae, raw in `source/`, hands-free voice mode); chat text is the demo coach's, and the Progress counts are sample data.
+Source: app code of main e34ebae (build 55399). The only repo additions are this folder and four `_shot` lines in
+`integration_test/release_e2e_test.dart` (test-only) used to capture extra voice screens.
 
-Contents
-- `app-store/<en|es>/iphone-6.9/` 1320x2868 (required iPhone size), `iphone-6.5/` 1284x2778, `ipad-13/` 2064x2752 (the app supports iPad)
-- `google-play/<en|es>/phone-1080x1920/`, `feature-graphic-1024x500.png` (per language), `icon-512x512.png`
-- `captions.json` captions to approve (headline + one line), EN and Latin American ES
-- `manifest.json` file, store, locale, size, caption, source screenshot, source build/commit, sha256
-- `contact-sheet.jpg`, `previews/` (small JPEG of each image)
-- `source/` raw simulator captures used for the voice images (phone sizes only; not used for iPad)
-- `tools/compose.mjs` regenerates everything from raw screens
+Real captures
+- Voice images: real native-app screens from the GitHub macOS iPhone simulator (ios-sim-release-e2e run 49416201244, branch claude/dw-store-images; app code identical to main e34ebae). Speech recognition is scripted and the simulator cannot play the voices to you, so no audio is claimed. The top 110 px (empty safe-area band) is cropped.
+- All other phone screens: real screens of the app code from the web review build (`DW_MOCK_AI`, `DW_FAKE_STORE`: offline demo coach, sample data). Not device captures.
+- iPad: the app's own iPad layout from the same web build, panels cropped to their content (empty margins and tab bar removed), arranged three-up. There is no iPad simulator capture (the workflow only boots an iPhone), so there is no voice screen on iPad.
 
-Rules applied: only verified features, no statistics or ratings, no price or trial claim, no Phase 2 features.
+Design: brand tones sampled from `assets/icon/app_icon.png` (indigo field, pink/magenta heart) over a brighter violet-to-pink gradient, white headlines (contrast on the headline zone: about 8:1 or better against #5E2796, 6:1 or better at the lowest text position), pink/violet frame ring and badge, gold kept in the app UI. Newsreader headings, Inter body.
+
+Spanish verification: all Spanish images were inspected. UI chrome is Spanish (tabs, buttons, placeholders); the coach shown is Sofía (chat, voice) or Diego (voice 2). The Coaches picker shows all four coaches by design (Ava and Ethan carry the "English" chip). The Spanish Home/plan screen was DROPPED: it shows Ava's portrait (`Coaches.featured` is fixed in `home_screen.dart`) beside Sofía's text, an app inconsistency to report to Lovable. The Spanish welcome screen was dropped for the same reason.
+
+Counts (see manifest.json `counts`)
+- App Store iPhone 6.9in 1320x2868: EN 7, ES 6. iPhone 6.5in 1284x2778: EN 7, ES 6. iPad 13in 2064x2752: EN 3, ES 2.
+- Google Play phone 1080x1920: EN 7, ES 6. Feature graphic 1024x500: EN 1, ES 1. Icon 512x512: 1 (existing, unchanged).
+
+Files: `captions.json` (to approve), `manifest.json` (file, store, locale, size, caption, source, build/commit, sha256), `FEATURE_VERIFICATION.md`, `contact-sheet.jpg`, `previews/`, `tools/compose.mjs`, `tools/capture_raw.mjs`.
