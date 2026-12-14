@@ -231,15 +231,16 @@ void main() {
         v('Daniel', 'en-GB', gender: 'male', id: 'com.apple.voice.super-compact.en-GB.Daniel'),
         v('Karen', 'en-AU', gender: 'female', id: 'com.apple.voice.super-compact.en-AU.Karen'),
       ];
-      expect(pick(voices, Coaches.ethan), 'Daniel');
+      // American English only: the British Daniel is never Ethan (the owner heard a British Ethan); with no real en-US male
+      // voice the best real en-US voice is used, never a novelty voice.
+      expect(pick(voices, Coaches.ethan), 'Samantha');
       expect(pick(voices, Coaches.ava), 'Samantha', reason: 'the first locale still wins among real voices');
-      // Without a matching conversational voice, choose another real voice.
       final noveltyOnly = voices.where((x) => x['name'] != 'Daniel').toList();
       expect(pick(noveltyOnly, Coaches.ethan), 'Samantha');
       expect(pick(noveltyOnly.where((voice) => voice['gender'] == 'male').toList(), Coaches.ethan), isNull);
     });
 
-    test('enhanced Latin American Spanish can beat the default; es-ES stays a last resort', () {
+    test('enhanced Latin American Spanish can beat the default; es-ES (Spain) is never used', () {
       final voices = [
         v('Mónica', 'es-ES', gender: 'female', quality: 'premium'),
         v('Paulina', 'es-MX', gender: 'female'),
@@ -252,7 +253,7 @@ void main() {
       final noMx = voices.where((x) => x['locale'] != 'es-MX').toList();
       expect(DeviceVoiceService.pickVoice(noMx, Coaches.sofia)!['locale'], 'es-US');
       final onlySpain = voices.where((x) => x['locale'] == 'es-ES').toList();
-      expect(pick(onlySpain, Coaches.sofia), 'Mónica');
+      expect(pick(onlySpain, Coaches.sofia), isNull, reason: 'Spain accent is not acceptable for the Latin American coaches');
       final withLatam = [...onlySpain, v('Paulina', 'es-419', gender: 'female')];
       expect(DeviceVoiceService.pickVoice(withLatam, Coaches.sofia)!['locale'], 'es-419');
     });

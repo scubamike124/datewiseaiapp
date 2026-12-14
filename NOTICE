@@ -11,7 +11,7 @@ Piper (Rhasspy / Open Home Foundation), MIT License, https://github.com/rhasspy/
 English word list (lexicon-en-us.txt, from the sherpa-onnx tts-models release): built from the Misaki English word lists (https://github.com/hexgrad/misaki, Apache License 2.0) and the CMU Pronouncing Dictionary (Copyright Carnegie Mellon University, BSD-style license, http://www.speech.cs.cmu.edu/cgi-bin/cmudict), with pronunciations generated with espeak-ng. The app contains no espeak-ng code. Words added by DateWise: "or", "her", "datewise", "ghosted", "ghosting".
 
 Voices
-en_US-kristin-medium: Public domain (LibriVox recordings)
-en_US-joe-medium: CC0 (OHF-Voice voice-datasets)
+en_US-arctic-medium: CMU ARCTIC speaker clb (Copyright 2004 Carnegie Mellon University, free for any purpose, commercial or otherwise; notice retained), model fine-tuned from Hi-Fi TTS reader 92 (CC BY 4.0, NVIDIA Hi-Fi Multi-Speaker English TTS Dataset)
+en_US-arctic-medium: CMU ARCTIC speaker rms (Copyright 2004 Carnegie Mellon University, free for any purpose, commercial or otherwise; notice retained), model fine-tuned from Hi-Fi TTS reader 92 (CC BY 4.0, NVIDIA Hi-Fi Multi-Speaker English TTS Dataset)
 es_MX-claude-high: Apache-2.0 (HirCoir Piper-TTS-Spanish dataset)
 es_MX-ald-medium: Unlicense / public domain (Ald Mexican Spanish speech dataset)

@@ -65,8 +65,9 @@ void main() {
     test('a stock iPhone: Ava speaks as Samantha, never as the robotic Eloquence Flo/Sandy/Shelley', () {
       expect(_pick(_stockIphone, Coaches.ava), 'com.apple.voice.compact.en-US.Samantha');
       expect(_pick(_stockIphone, Coaches.sofia), 'com.apple.voice.compact.es-MX.Paulina');
-      expect(_pick(_stockIphone, Coaches.ethan), 'com.apple.voice.compact.en-GB.Daniel',
-          reason: 'a real male voice in another English locale beats Eloquence Reed');
+      expect(_pick(_stockIphone, Coaches.ethan), 'com.apple.eloquence.en-US.Eddy',
+          reason: 'American English only: an en-US male voice (even an Eloquence one) beats the British Daniel (the owner heard '
+              'a British Ethan); the chat then suggests downloading a better en-US voice');
       expect(_pick(_stockIphone, Coaches.diego), 'com.apple.eloquence.es-MX.Eddy',
           reason: 'with no real Spanish male voice, a male voice still beats Paulina');
     });

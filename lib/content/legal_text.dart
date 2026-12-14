@@ -49,7 +49,7 @@ DateWise AI ("DateWise AI", "we", "us") provides an AI dating-coaching app with 
 
 # Information stored on your device
 - Your conversations, preferences, weekly plan, progress counts and Coach memory note are stored locally on your device and are not uploaded to us.
-- Natural coach voice (optional, iPhone and iPad): if you choose to download a coach's natural voice, the voice file (about 67 MB, plus a 6 MB word list for English voices) is stored in DateWise's own storage on your device and excluded from device backups. It is a public voice model, not your data. Remove it in You › Natural coach voice; deleting the app also removes it. You › Delete my data does not remove it.
+- Natural coach voice (optional, iPhone and iPad): if you choose to download a coach's natural voice, the voice file (about 67 to 80 MB, plus a 6 MB word list for English voices) is stored in DateWise's own storage on your device and excluded from device backups. It is a public voice model, not your data. Remove it in You › Natural coach voice; deleting the app also removes it. You › Delete my data does not remove it.
 
 # How we use information
 - To provide AI coaching: your messages, your coaching preferences, your device's country setting (only when it is the US, Canada, Mexico or Spain, so the coach gives the right crisis lines) and (only when Coach memory is on) your note are sent to our AI processing provider to generate replies, which are returned to you.
@@ -160,7 +160,7 @@ DateWise AI ("DateWise AI", "nosotros") ofrece una app de coaching de citas con 
 
 # Información guardada en tu dispositivo
 - Tus conversaciones, preferencias, plan semanal, conteos de progreso y la nota de memoria del coach se guardan localmente en tu dispositivo y no se suben a nuestros servidores.
-- Voz natural del coach (opcional, iPhone y iPad): si eliges descargar la voz natural de un coach, el archivo de voz (unos 67 MB, más una lista de palabras de 6 MB para las voces en inglés) se guarda en el almacenamiento propio de DateWise en tu dispositivo y se excluye de las copias de seguridad del dispositivo. Es un modelo de voz público, no tus datos. Quítala en Tú › Voz natural del coach; al borrar la app también se elimina. Tú › Eliminar mis datos no la quita.
+- Voz natural del coach (opcional, iPhone y iPad): si eliges descargar la voz natural de un coach, el archivo de voz (unos 67 a 80 MB, más una lista de palabras de 6 MB para las voces en inglés) se guarda en el almacenamiento propio de DateWise en tu dispositivo y se excluye de las copias de seguridad del dispositivo. Es un modelo de voz público, no tus datos. Quítala en Tú › Voz natural del coach; al borrar la app también se elimina. Tú › Eliminar mis datos no la quita.
 
 # Cómo usamos la información
 - Para darte coaching con IA: tus mensajes, tus preferencias de coaching, el país configurado en tu dispositivo (solo si es Estados Unidos, Canadá, México o España, para que el coach te dé las líneas de crisis correctas) y (solo si la memoria del coach está activada) tu nota se envían a nuestro proveedor de procesamiento de IA para generar las respuestas, que se te devuelven.

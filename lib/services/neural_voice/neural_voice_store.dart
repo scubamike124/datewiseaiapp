@@ -45,13 +45,25 @@ class NeuralVoiceStore extends ChangeNotifier implements NeuralVoiceLibrary {
   @override
   bool isInstalled(NeuralVoice voice) => pathsOf(voice) != null;
 
+  /// A voice folder left by an earlier catalog entry (another model under the same voice id) is not this voice: it is
+  /// offered for download again, so a coach never keeps speaking with a replaced model.
+  static bool _isThisPack(File ready, NeuralVoice voice) {
+    if (!ready.existsSync()) return false;
+    try {
+      final sha = (jsonDecode(ready.readAsStringSync()) as Map)['archiveSha256'];
+      return sha == null || sha == voice.archiveSha256;
+    } catch (_) {
+      return false;
+    }
+  }
+
   @override
   NeuralVoicePaths? pathsOf(NeuralVoice voice) {
     final dir = p.join(root.path, voice.id);
     final model = p.join(dir, 'model.onnx');
     final tokens = p.join(dir, 'tokens.txt');
     final lexicon = voice.lexicon == null ? null : p.join(root.path, voice.lexicon!.fileName);
-    final ok = File(p.join(dir, 'ready.json')).existsSync() &&
+    final ok = _isThisPack(File(p.join(dir, 'ready.json')), voice) &&
         File(model).existsSync() &&
         File(tokens).existsSync() &&
         (lexicon == null || File('$lexicon.ok').existsSync() && File(lexicon).existsSync());

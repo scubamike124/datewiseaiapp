@@ -9,16 +9,25 @@ Status: built and tested on a host (Linux x86-64), **not heard or timed on an iP
 
 | Coach | Voice | Language | License of the training data | Pack |
 |---|---|---|---|---|
-| Ava (English female) | `en_US-kristin-medium` | English | Public domain (LibriVox) | 67.3 MB |
-| Ethan (English male) | `en_US-joe-medium` | English | CC0 (OHF-Voice voice-datasets) | 67.2 MB |
-| Sofía (Spanish female) | `es_MX-claude-high` | Mexican Spanish | Apache-2.0 (HirCoir Piper-TTS-Spanish) | 67.2 MB |
-| Diego (Spanish male) | `es_MX-ald-medium` | Mexican Spanish | Unlicense / public domain | 67.2 MB |
+| Ava (English female) | `en_US-arctic-medium`, speaker `clb` (sid 4) | American English | CMU ARCTIC licence (any use, commercial included); model fine-tuned from Hi-Fi TTS reader 92 (CC BY 4.0) | 80.3 MB |
+| Ethan (English male) | `en_US-arctic-medium`, speaker `rms` (sid 1) | American English | same | 80.3 MB |
+| Sofía (Spanish female) | `es_MX-claude-high` | Mexican Spanish (es-419) | Apache-2.0 (HirCoir Piper-TTS-Spanish), lineage undocumented: INTERNAL TESTFLIGHT ONLY | 67.2 MB |
+| Diego (Spanish male) | `es_MX-ald-medium` | Mexican Spanish (es-419) | Unlicense / public domain (speaker "Aldo", Mexican) | 67.2 MB |
+
+**Changed 2026-12-14 (owner: both English coaches sounded British).** Ava and Ethan were `en_US-kristin-medium` and `en_US-joe-medium`.
+They are now two speakers of one multi-speaker model, `en_US-arctic-medium` (the Piper catalog's 18-speaker CMU ARCTIC voice, trained
+with the `en-us` espeak voice), selected by the speaker id `NeuralVoice.speakerId` (passed to sherpa-onnx as `sid`). Each coach still
+installs on their own (80 MB each; only the selected coach's voice downloads); the shared pack is not de-duplicated between the two.
+A device that has the old Kristin or Joe install under the same voice id offers the new download again (`ready.json` records the pack's
+SHA-256 and a mismatch means "not installed").
 
 Ava reading Spanish uses Sofía's voice, Ethan reading Spanish uses Diego's (same rule as the Apple voices). Four coaches,
 four different voices in their own language. English adds `lexicon-en-us.txt` (6.3 MB, shared by both English voices).
-Licenses were read from each voice's `MODEL_CARD` in `rhasspy/piper-voices` on 2026-12-13. **Not used because they are
+Licenses were read from each voice's `MODEL_CARD` in `rhasspy/piper-voices` on 2026-12-13 and again on 2026-12-14. **Not used because they are
 non-commercial (CC BY-NC):** `en_US-ryan`, `en_US-hfc_female`, `en_US-hfc_male`, `en_US-l2arctic`. `en_US-amy` and
-`en_US-kusal` say only "see URL" and were left out. `en_US-lessac` is under the Blizzard 2013 license and was left out.
+`en_US-kusal` say only "see URL" and were left out. `en_US-lessac` is under the Blizzard 2013 license and was left out, and so is every
+voice fine-tuned from it: `en_US-joe` (its MODEL_CARD says "Finetuned from U.S. English lessac"; the earlier note here saying `rdh` was wrong),
+`en_US-libritts_r`, `en_US-reza_ibrahim`.
 Swapping a voice is one entry in `lib/services/neural_voice/neural_voices.dart` (id, URL, SHA-256, size, license, speed).
 
 Components and licenses: Piper voices/models as above; sherpa-onnx 2.0.4 and its Flutter packages (Apache-2.0);
@@ -99,8 +108,10 @@ Linux x86-64 CPU, 2 threads, sherpa-onnx 2.0.4 through the app's own isolate/FFI
 
 | Voice | load | warm RTF | first-sentence render | long sentence (7-8 s of speech) |
 |---|---|---|---|---|
-| en_US-kristin-medium | 2.2 s | 0.065 | 161 ms (2.0 s of speech) | 518 ms |
-| en_US-joe-medium | 2.2 s | 0.075 | 219 ms (1.8 s) | 475 ms |
+| en_US-arctic-medium, `clb` (Ava), 2026-12-14 | n/a (Python run: 0.05-0.06) | 0.05 | 145 ms (2.4 s) | 374 ms (7.8 s) |
+| en_US-arctic-medium, `rms` (Ethan), 2026-12-14 | n/a | 0.05-0.07 | 128 ms (2.2 s) | 530 ms (8.1 s) |
+| (replaced) en_US-kristin-medium | 2.2 s | 0.065 | 161 ms (2.0 s of speech) | 518 ms |
+| (replaced) en_US-joe-medium | 2.2 s | 0.075 | 219 ms (1.8 s) | 475 ms |
 | es_MX-claude-high | 1.2 s | 0.06-0.07 | 207 ms (2.2 s) | 554 ms |
 | es_MX-ald-medium | 1.2 s | 0.07 | 198 ms (2.2 s) | 572 ms |
 
@@ -116,16 +127,81 @@ Intelligibility check (a proxy, not a quality score): the synthesized sentences 
 sound natural is for the owner's ear. WAVs can be regenerated with `NEURAL_VOICE_OUT=<folder> flutter test
 test/neural_voice_host_test.dart` (see the file header).
 
+## Accent evidence (2026-12-14): why Ava and Ethan sounded British, and what was verified
+
+**What the owner heard (build 55384) cannot be pinned to one path from the repository alone** (the app does not log which path spoke). Two real causes were found,
+one per path; both are fixed here.
+
+1. **Neural path, Ava.** `en_US-kristin-medium` was trained with espeak-ng's plain **`en`** voice (`espeak.voice: "en"` in its `.onnx.json`), which is espeak's
+   British RP default, not `en-us`. The app feeds that model the **en-us** lexicon. Measured on the host, Kristin is almost non-rhotic: with the app's own
+   lexicon path, in the post-vocalic-r sentences ("The car is parked near the farm...", "Her sister heard that the bird flew...") only 3.2 % of voiced frames have a
+   third formant below 2.1 kHz (r-coloured), against 25-40 % for the American voices below. (`john`, `norman`, `ljspeech`, `bryce` use the same `en` voice; john is
+   as non-rhotic as Kristin at 1.7 %, the others garble words once fed en-us phonemes: word error 15-31 %.)
+2. **Apple fallback, both coaches.** `CoachVoiceProfile` tried `en-US, en-GB, en-AU, en` in that order, listed the British voices Daniel, Arthur and Oliver as
+   preferred male names, and `en` matched every English locale. A test pinned the result: on a stock iPhone (no en-US male voice installed besides the Eloquence
+   robots) **Ethan was `com.apple.voice.compact.en-GB.Daniel`** (`test/voice_quality_test.dart`, "a real male voice in another English locale beats Eloquence Reed").
+   Spanish tried `es-ES` and bare `es` (Spain) after es-MX, es-US, es-419.
+
+`en_US-joe-medium` was NOT British on the neural path (rhotic; trained with `en-us`; 31.9 % low-F3 frames) but is fine-tuned from the excluded lessac voice, so it was replaced.
+
+**Fix.** Ava and Ethan are CMU ARCTIC speakers `clb` and `rms` of `en_US-arctic-medium` (trained with `en-us`). The Apple fallback now tries **en-US only**
+(`['en-US']`; no en-GB, en-AU or bare `en`) and Spanish **es-MX, es-US, es-419 only** (no es-ES, no bare `es`); Daniel, Arthur and Oliver are no longer preferred names.
+Without an en-US voice of the coach's gender the system default for en-US is used (on a stock iPhone Ethan is then an American Eloquence voice such as Eddy, robotic
+but not British; the chat already suggests downloading an Enhanced or Premium en-US voice). `test/neural_voice_test.dart` ("accent pins") pins the table: model, speaker,
+locale, espeak voice, licence text; it fails if a `en_GB`/`en_AU`/`es_ES`/`es_AR` model, a `kristin/john/norman/ljspeech/joe/lessac` model, or an `en` espeak voice returns.
+
+**How it was measured (Linux, CPU; no human listening).** Each candidate was run through the same sherpa-onnx code the app uses with the app's lexicon
+(`lexicon-en-us.txt` plus the supplement), and through Piper's own phonemizer. Acoustic rhoticity was measured with Praat (parselmouth): third formant (F3) at the end
+of "car, her, four, bird, star, door, sir, far" and its minimum in "park, water, farm, hurt, morning" (American /r/ pulls F3 down to about 1.5-2.1 kHz; British non-rhotic
+vowels stay about 2.4-2.9 kHz), and the second formant (F2) of the vowel in "bath, dance, ask, class, after" (American /ae/ about 1.5-2.0 kHz; British back /a:/ about 1.1 kHz).
+British reference voices (`en_GB-alba` female, `en_GB-alan` male) were measured the same way as a calibration.
+
+| Voice (app path) | median F3, end of r-words (Hz) | min F3 (Hz) | BATH-vowel F2 (Hz) | low-F3 frames in r-sentences | verdict |
+|---|---|---|---|---|---|
+| reference `en_GB-alba` (British F) | 2343 | 2160 | n/a | n/a | non-rhotic |
+| reference `en_GB-alan` (British M) | 2805 | 2231 | 1098 | n/a | non-rhotic, back vowel |
+| old Ava `kristin` | 2370 | 2713 | 1912 | 3.2 % | non-rhotic (matches British F) |
+| old Ethan `joe` | 1755 | 1649 | 1613 | 31.9 % | rhotic American |
+| `john` (M, `en` voice) | 2030 | 2203 | 1598 | 1.7 % | weakly rhotic, word error 15 % |
+| `norman` (M, `en` voice) | 2583 | 2030 | 1541 | 28 % | garbled with en-us phonemes (word error 31 %) |
+| **new Ava `clb`** | 2069 | 1801 | 1928 | 23.7 % | rhotic American |
+| **new Ethan `rms`** | 1663 | 1583 | 1595 | 24.0 % | rhotic American |
+| `bdl` (M, alt) | 1706 | 1673 | 1628 | 12.0 % | rhotic American |
+| `slt` (F, alt) | 2103 | 1902 | 1887 | 17.3 % | rhotic American |
+
+Spanish: the Spanish text front end is the app's own (`spanish_phonemizer.dart`), which produces seseo and yeismo-style phonemes the es-419 voices were trained on, checked on
+the test words: "zapatos" -> `sapatos` (s, not the Spain theta), "gracias" -> `ɣɾasjas`, "calle" -> `kajje`, "ciudad" -> `sjuðad`, "cena" -> `sena`. Both Spanish models declare
+`espeak.voice: "es-419"` in their `.onnx.json` and `es_MX` in the MODEL_CARD; the Ald dataset is Mexican Spanish ("Speaker: Aldo"). `es_MX-claude-high` has no dataset
+description, so its speaker's origin is the contributor's label only.
+
+**Intelligibility (a proxy, not an accent test).** The synthesized audio was transcribed with Whisper-tiny (sherpa-onnx int8; English `tiny.en`, Spanish `tiny`), word error: new Ava `clb`
+1.1 %, new Ethan `rms` 2.2 % (`bdl` 12.4 %, `slt` 4.5 %) on the 7 English test sentences (89 words); `claude` 1.6 %, `ald` 14.1 % on the 6 Spanish sentences. Whisper-tiny is a weak recognizer and cannot hear accent.
+
+**Could NOT be verified without a human ear:** that the voices sound natural, that clb is "female but not robotic", how Ava and Ethan compare in warmth, and the accent by
+ear (a free, small accent-ID model for synthesized speech was not found within the disk limit; the F3/F2 measurements above are a proxy for "rhotic, American vowels", not a
+dialect classifier). Fine-tuned ARCTIC voices carry about 1 hour of each speaker (about 1,100 prompts), which may sound less rich than the old 11-hour Kristin. The owner judges
+by ear on an iPhone. WAV samples: see the PR description (host scratch folder, not in the repository).
+
+**Better Spanish female: none found.** A fresh search of `rhasspy/piper-voices` and Hugging Face found no Latin American Spanish female voice with a clean, documented licence
+and lineage (community `HirCoir/*` voices have no dataset documentation; `es_AR-daniela` is fine-tuned from lessac; `es_ES-sharvard` is Spain-accented). `es_MX-claude-high` stays,
+INTERNAL TESTFLIGHT ONLY, as before.
+
 ## Licenses: what was verified (2026-12-13)
 
 From each voice's `MODEL_CARD` in `rhasspy/piper-voices` (read through Hugging Face) and the sherpa-onnx release:
 
-- `en_US-kristin-medium`: trained from scratch on LibriVox recordings (public domain). Not fine-tuned from any other model.
-- `en_US-joe-medium`: fine-tuned from the `rdh` base model (Flemish, CC0) on OHF-Voice data (CC0).
-- `es_MX-ald-medium`: fine-tuned from `rdh` (CC0) on the Ald dataset (Unlicense).
+- `en_US-arctic-medium` (Ava, Ethan): MODEL_CARD "Finetuned from the U.S. English hifi_tts_92 base model" (Hi-Fi TTS reader 92, Cori Samuel,
+  trained from scratch on the Hi-Fi Multi-Speaker English TTS Dataset, NVIDIA, CC BY 4.0, LibriVox public-domain audiobooks: **attribution
+  is in NOTICE and the in-app licenses page**). Speakers `clb` and `rms` are two of the seven original CMU ARCTIC speakers (awb, bdl, clb, jmk,
+  ksp, rms, slt) whose CMU licence says "free for use for any purpose (commercial or otherwise)" if the notice is kept (it is, in NOTICE).
+  The other eleven speakers in the model have no licence statement and are not used. `rms` is, as far as the CMU ARCTIC page is understood, a real, publicly known person's recorded voice (licence as above, but the owner may prefer a less
+  recognisable voice); `en-m` can move to `bdl` (sid 7, also an original ARCTIC speaker) by changing `speakerId`.
+- Former `en_US-kristin-medium` (trained from scratch on LibriVox, public domain) and `en_US-john-medium` / `norman` / `ljspeech`: all trained
+  with espeak's plain `en` voice (British RP default), see "Accent evidence". Not used.
+- `es_MX-ald-medium`: fine-tuned from `rdh` (CC0) on the Ald dataset (Unlicense; dataset card: "Speaker: Aldo", Mexican Spanish, 535 clips).
 - **RELEASE BLOCKER (owner decision 2026-12-14): Sofía's current voice `es_MX-claude-high` is INTERNAL-TESTFLIGHT-ONLY.** The repository has no external-release build flag, so nothing in code enforces this; check before any external TestFlight or public submission.
 - **A lineage answer or a swap for `es_MX-claude-high` is required before any external TestFlight or public release.** `es_MX-claude-high`: license Apache-2.0 as declared by the contributor (HirCoir). **Its MODEL_CARD says only "See URL"; the base checkpoint it was trained from is not documented**, so it cannot be shown that it was not fine-tuned from a restricted checkpoint (such as lessac). This is the one open licensing question. If the owner wants certainty, the replacement with a verified lineage is `es_ES-davefx-medium` (CC0, from `rdh`, male, Spain accent) or a Spanish female voice with documented terms once one exists; the swap is one catalog entry.
-- None of the four is fine-tuned from `lessac` or from a CC BY-NC checkpoint, except that `claude-high`'s lineage is unknown (above).
+- None of the four is fine-tuned from `lessac` or from a CC BY-NC checkpoint, except that `claude-high`'s lineage is unknown (above). (Before 2026-12-14 this was wrong for `joe`.)
 - English lexicon: the sherpa-onnx generator script states it is built from the Misaki word lists (hexgrad/misaki, repository licensed Apache-2.0) plus pronunciations phonemized with espeak-ng; the file's own header says "CMUDict + en_list + compounds". The Misaki README does not say where its dictionary entries come from, so the origin of those entries is not verified. Misaki is the text front end made for Kokoro; **no Kokoro model, voice, weights or code is used here, only that word list as data**. The CMU Pronouncing Dictionary has a BSD-style notice; the full CMU text is not reproduced in `NOTICE` (a link is given); add it if counsel requires.
 - `NOTICE` (repository root) and the app's licenses page carry: sherpa-onnx (Apache-2.0), ONNX Runtime (MIT), Piper (MIT), the word list sources, and each voice's data license. A test keeps them identical. The sherpa_onnx package's own Apache-2.0 text is collected by Flutter automatically.
 
@@ -160,4 +236,4 @@ Piper's other Spanish voices in `voices.json` (carlfm, davefx, ald, claude, dani
 - The Xcode/CocoaPods build of `dw_pcm_player` and the sherpa_onnx_ios pod (CI builds it).
 - Android behaviour (guarded off; not run).
 - Whether the four voices are pleasant; whether Ava and Ethan (both English) and Sofía and Diego are easy to tell apart
-  by ear (they are four different recordings, so they should be).
+  by ear (clb mean pitch about 181 Hz, rms about 96 Hz, claude about 186 Hz, ald about 153 Hz on the test sentences: the English pair is clearly apart, the Spanish pair less so).

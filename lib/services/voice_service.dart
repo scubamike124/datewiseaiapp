@@ -101,14 +101,19 @@ class CoachVoiceProfile {
 
   static const _enFemale = ['Ava', 'Zoe', 'Samantha', 'Allison', 'Susan', 'Nicky', 'Joelle', 'Noelle'];
   // Real voices only: the Eloquence (Reed, Eddy, Flo…) and novelty (Fred) voices are ranked last by quality.
-  static const _enMale = ['Evan', 'Nathan', 'Tom', 'Aaron', 'Alex', 'Daniel', 'Arthur', 'Oliver'];
+  static const _enMale = ['Evan', 'Nathan', 'Tom', 'Aaron', 'Alex'];
   static const _esFemale = ['Paulina', 'Mónica', 'Monica', 'Angélica', 'Angelica', 'Marisol', 'Isabela', 'Soledad'];
   static const _esMale = ['Juan', 'Jorge', 'Diego', 'Carlos'];
 
-  static const _enLocales = ['en-US', 'en-GB', 'en-AU', 'en'];
-  /// Mexican Spanish first (the owner's choice), then US and Latin-American
-  /// Spanish; Spain's es-ES only as a last resort.
-  static const _esLocales = ['es-MX', 'es-US', 'es-419', 'es-ES', 'es'];
+  /// American English only. The en-GB / en-AU voices (Daniel, Arthur, Oliver, Karen...) and the bare `en` (which
+  /// matches every English locale) are not tried: the owner requires American English coaches. Without an en-US voice
+  /// of the coach's gender the system default for en-US is used.
+  static const _enLocales = ['en-US'];
+
+  /// Latin American Spanish only: Mexican first (the owner's choice), then US and Latin-American Spanish. Spain's es-ES
+  /// and the bare `es` (which matches es-ES) are not tried; without a voice in these locales the system default for
+  /// es-MX is used.
+  static const _esLocales = ['es-MX', 'es-US', 'es-419'];
 
   // Rates (flutter_tts: iOS AVSpeechUtterance.rate, Android rate*2; 0.5 is the
   // platform default of about 170 words a minute, see SpeechPace). The owner
@@ -657,7 +662,7 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
   /// identifier). Order of preference:
   ///  1. a voice of the coach's gender (from the metadata, or else a known
   ///     voice name), trying the coach's locales in order (en-US; es-MX,
-  ///     es-US, es-ES); within a locale, Premium > Enhanced > default
+  ///     es-US, es-419); within a locale, Premium > Enhanced > default
   ///     quality, then known names;
   ///  2. any voice in those locales not known to be the other gender;
   ///  3. any conversational voice in those locales. Never select a novelty voice.
@@ -726,11 +731,7 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
     bool conversational(Map<String, String> v) => quality(v) > qualityEloquence;
     bool anyVoice(Map<String, String> v) => quality(v) > qualityNovelty;
     // A downloaded voice in a compatible accent beats a compact voice.
-    // Keep Latin American Spanish ahead of es-ES in this preference pass.
-    bool preferredQuality(Map<String, String> v) {
-      if (quality(v) < qualityEnhanced) return false;
-      return profile.locales.first.startsWith('en') || !inLocale(v, 'es-ES');
-    }
+    bool preferredQuality(Map<String, String> v) => quality(v) >= qualityEnhanced;
 
     return best((v) => genderMatch(v) == true && preferredQuality(v) && free(v)) ??
         best((v) => genderMatch(v) == true && conversational(v) && free(v)) ??

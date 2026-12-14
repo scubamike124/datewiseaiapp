@@ -55,11 +55,11 @@ void main() {
       expect(Coaches.all.map(d).toList(), [
         // Slower and calmer than build 203 (docs/avatar/SPEECH_PACING.md);
         // pitch at most ~1.4 semitones from natural so system voices do not
-        // sound synthetic. Spanish: es-MX, es-US, es-419, es-ES last.
-        'ava:en-US>en-GB>en-AU>en:1.0:0.45',
-        'ethan:en-US>en-GB>en-AU>en:0.97:0.44',
-        'sofia:es-MX>es-US>es-419>es-ES>es:1.05:0.455',
-        'diego:es-MX>es-US>es-419>es-ES>es:0.92:0.445',
+        // sound synthetic. American English only (en-US) and Latin American Spanish only (es-MX, es-US, es-419).
+        'ava:en-US:1.0:0.45',
+        'ethan:en-US:0.97:0.44',
+        'sofia:es-MX>es-US>es-419:1.05:0.455',
+        'diego:es-MX>es-US>es-419:0.92:0.445',
       ]);
     });
 

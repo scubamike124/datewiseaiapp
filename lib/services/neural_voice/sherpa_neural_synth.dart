@@ -71,7 +71,7 @@ class SherpaNeuralSynth implements NeuralSynth {
   @override
   Future<NeuralAudio?> synthesize(NeuralVoice voice, {required String text, List<List<int>>? phonemes}) async {
     try {
-      final r = await _ask(['synth', voice.id, text, phonemes, voice.speed]);
+      final r = await _ask(['synth', voice.id, text, phonemes, voice.speed, voice.speakerId]);
       if (r is! List || r.length != 2) return null;
       final samples = (r[0] as TransferableTypedData).materialize().asFloat32List();
       return NeuralAudio(samples, r[1] as int);
@@ -152,6 +152,7 @@ class SherpaNeuralSynth implements NeuralSynth {
               text: phonemes == null ? msg[3] as String : '',
               config: sherpa.OfflineTtsGenerationConfig(
                 speed: (msg[5] as num).toDouble(),
+                sid: msg[6] as int,
                 silenceScale: 0.1,
                 phonemeCodepoints: phonemes == null ? null : [for (final s in phonemes) (s as List).cast<int>()],
               ),

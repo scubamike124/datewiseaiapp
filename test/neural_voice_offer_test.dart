@@ -80,7 +80,7 @@ void main() {
     final (library, _) = await pump(tester, Coaches.ava);
     expect(find.text('Ava can sound more natural'), findsOneWidget);
     expect(find.textContaining('Wi-Fi recommended'), findsOneWidget);
-    expect(find.textContaining('74 MB'), findsOneWidget, reason: 'voice 67 MB + shared English list 6 MB');
+    expect(find.textContaining('87 MB'), findsOneWidget, reason: 'voice 80 MB + shared English list 6 MB');
     expect(library.installs, isEmpty, reason: 'nothing downloads without the tap');
     await tester.tap(find.byKey(const ValueKey('neural-offer-download')));
     await tester.pump();

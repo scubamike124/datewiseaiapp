@@ -100,7 +100,7 @@ void main() {
         }
         if (out != null) {
           Directory(out).createSync(recursive: true);
-          File('$out/${v.name}-$i.wav').writeAsBytesSync(wavBytes(audio.samples, audio.sampleRate));
+          File('$out/${v.id}-${v.name}-$i.wav').writeAsBytesSync(wavBytes(audio.samples, audio.sampleRate));
         }
       }
       report
