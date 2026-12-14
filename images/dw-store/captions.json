@@ -1,0 +1,54 @@
+{
+  "en": {
+    "voice": {
+      "headline": "Just talk with your coach",
+      "subline": "Hands-free voice conversations with your coach, in English and Spanish."
+    },
+    "coaches": {
+      "headline": "Choose your AI dating coach",
+      "subline": "Four coaches: Ava, Ethan, Sofía and Diego. English and Spanish."
+    },
+    "chat": {
+      "headline": "Know what to say next",
+      "subline": "Get message ideas from your coach and copy the one you like."
+    },
+    "plan": {
+      "headline": "A simple plan for your week",
+      "subline": "Practice a conversation, improve your profile, prepare for a date."
+    },
+    "progress": {
+      "headline": "See your progress",
+      "subline": "Counted on your device from what you actually did."
+    },
+    "privacy": {
+      "headline": "Your data, your controls",
+      "subline": "Coach memory is off unless you turn it on."
+    }
+  },
+  "es": {
+    "voice": {
+      "headline": "Habla con tu coach",
+      "subline": "Conversaciones por voz, manos libres, con tu coach en español e inglés."
+    },
+    "coaches": {
+      "headline": "Elige tu coach de citas con IA",
+      "subline": "Cuatro coaches: Ava, Ethan, Sofía y Diego. En inglés y en español."
+    },
+    "chat": {
+      "headline": "Sabrás qué escribir",
+      "subline": "Ideas para tus primeros mensajes, con una coach que te escucha."
+    },
+    "plan": {
+      "headline": "Un plan sencillo para tu semana",
+      "subline": "Practica una conversación, mejora tu perfil, prepara una cita."
+    },
+    "progress": {
+      "headline": "Mira tu progreso",
+      "subline": "Calculado en tu dispositivo a partir de lo que realmente hiciste."
+    },
+    "privacy": {
+      "headline": "Tus datos, tu control",
+      "subline": "La memoria del coach está apagada salvo que la actives."
+    }
+  }
+}
