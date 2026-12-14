@@ -62,7 +62,7 @@ DateWise AI ("DateWise AI", "we", "us") provides an AI dating-coaching app with 
 - Photo coaching sends the photo you select to Cloudflare Workers AI when you tap Send for AI review. The app sends the image pixels, strips file metadata, and keeps new photo reviews only on the open photo-coach screen.
 
 # Voice
-- Voice mode uses Apple’s speech recognition on your iPhone to turn what you say into text during a voice conversation you start by tapping the talk button, while it is your turn to speak. Apple may process your audio when needed for your language; DateWise never receives or stores the audio, and only the resulting text is sent to your coach. To speak the coach’s reply, the reply text (not your audio) is sent to DateWise’s speech service, hosted on Railway, which renders it as audio and returns it to your device.
+- Voice mode uses Apple’s speech recognition on your iPhone to turn what you say into text during a voice conversation you start by tapping the talk button, while it is your turn to speak. Apple may process your audio when needed for your language; DateWise never receives or stores the audio, and only the resulting text is sent to your coach. The coach’s voice is generated on your device (by the natural voice built into the app, or by your phone’s own voice), so the reply text is not sent to any speech service. Only your message text, with your permission, goes to the AI model provider named under “Service providers”.
 - The microphone is used only during a voice conversation you start with a tap, while it is your turn to speak: never while the coach speaks, and it stops when you end the conversation, type instead or leave the app. Voice features need your permission and can be turned off in your device settings.
 - Natural coach voice: the coach's reply is turned into speech on your device by the coach's natural voice. The reply text and the audio stay on your device for this and are not sent anywhere for it; if the natural voice cannot speak a sentence, your phone's own voice speaks it.
 
@@ -80,7 +80,6 @@ DateWise AI ("DateWise AI", "we", "us") provides an AI dating-coaching app with 
 # Service providers
 - Cloudflare (Workers AI, running Meta's Llama model) generates the AI coaching replies, only after you agree; inputs are processed to return a reply and are not used to train models.
 - Apple processes subscriptions and provides speech recognition. On iPhone, Apple may process voice audio when needed for your language.
-- Railway hosts DateWise’s speech service. To speak a coach’s reply, the reply text is sent to it so it can render the audio; it receives the reply text and Apple’s signed subscription proof (which it checks and does not store), but no audio from you and no account or identity details.
 - Find a table (on first-date plans, iPhone and iPad) opens Apple Maps only when you tap it, with a general search for restaurants. DateWise sends no conversation content and no location; Apple Maps uses your device's own location settings. There is no booking inside the app. Apple Maps' own privacy policy applies to your search.
 - These providers process data only to provide their service to us.
 
@@ -172,7 +171,7 @@ DateWise AI ("DateWise AI", "nosotros") ofrece una app de coaching de citas con 
 - El coach de fotos envía la foto que eliges a Cloudflare Workers AI cuando tocas Enviar para revisión con IA. La app envía los píxeles de la imagen, elimina los metadatos del archivo y conserva las nuevas revisiones solo en la pantalla del coach de fotos mientras está abierta.
 
 # Voz
-- El modo de voz usa el reconocimiento de voz de Apple en tu iPhone para convertir en texto lo que dices durante una conversación de voz que inicias tocando el botón para hablar, mientras es tu turno de hablar. Apple puede procesar tu audio cuando tu idioma lo necesita; DateWise nunca recibe ni guarda el audio, y solo el texto resultante se envía a tu coach. Para decir en voz alta la respuesta del coach, el texto de la respuesta (no tu audio) se envía al servicio de voz de DateWise, alojado en Railway, que lo convierte en audio y lo devuelve a tu dispositivo.
+- El modo de voz usa el reconocimiento de voz de Apple en tu iPhone para convertir en texto lo que dices durante una conversación de voz que inicias tocando el botón para hablar, mientras es tu turno de hablar. Apple puede procesar tu audio cuando tu idioma lo necesita; DateWise nunca recibe ni guarda el audio, y solo el texto resultante se envía a tu coach. La voz del coach se genera en tu dispositivo (con la voz natural incluida en la app o con la voz de tu teléfono), así que el texto de la respuesta no se envía a ningún servicio de voz. Solo el texto de tu mensaje, con tu permiso, va al proveedor del modelo de IA indicado en «Proveedores de servicios».
 - El micrófono solo se usa durante una conversación de voz que inicias con un toque, mientras es tu turno de hablar: nunca mientras habla el coach, y se detiene cuando terminas la conversación, eliges escribir o sales de la app. Las funciones de voz necesitan tu permiso y puedes desactivarlas en la configuración de tu dispositivo.
 - Voz natural del coach: la respuesta del coach se convierte en voz en tu dispositivo con la voz natural del coach. Para esto, el texto de la respuesta y el audio permanecen en tu dispositivo y no se envían a ningún lado; si la voz natural no puede decir una frase, la dice la voz de tu teléfono.
 
@@ -190,7 +189,6 @@ DateWise AI ("DateWise AI", "nosotros") ofrece una app de coaching de citas con 
 # Proveedores de servicios
 - Cloudflare (Workers AI, que ejecuta el modelo Llama de Meta) genera las respuestas de coaching con IA, solo después de que aceptes; los datos se procesan para devolver una respuesta y no se usan para entrenar modelos.
 - Apple procesa las suscripciones y ofrece el reconocimiento de voz. En el iPhone, Apple puede procesar el audio cuando tu idioma lo necesita.
-- Railway aloja el servicio de voz de DateWise. Para decir en voz alta la respuesta de un coach, el texto de la respuesta se envía a ese servicio para generar el audio; recibe el texto de la respuesta y la prueba de suscripción firmada por Apple (que verifica y no guarda), pero no tu audio ni datos de tu cuenta o identidad.
 - Buscar mesa (en los planes de primera cita, iPhone y iPad) abre Apple Maps solo cuando lo tocas, con una búsqueda general de restaurantes. DateWise no envía contenido de tus conversaciones ni tu ubicación; Apple Maps usa la configuración de ubicación de tu dispositivo. No hay reservas dentro de la app. La política de privacidad de Apple Maps se aplica a tu búsqueda.
 - Estos proveedores procesan datos solo para prestarnos su servicio.
 
