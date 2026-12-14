@@ -35,6 +35,7 @@ class ChatMessage {
     this.failure,
     this.turnId,
     this.spoken = false,
+    this.truncated = false,
   });
 
   final String id;
@@ -84,6 +85,9 @@ class ChatMessage {
   /// Not persisted (only the newest turn's request needs it).
   final bool spoken;
 
+  /// The reply ran into the backend's output cap and stops mid-thought: the chat offers "Continue".
+  bool truncated;
+
   bool get isUser => role == MessageRole.user;
 
   /// A complete coach reply or a user message (what the model may see).
@@ -105,6 +109,7 @@ class ChatMessage {
       'text': text,
       'createdAt': createdAt.toIso8601String(),
       if (hadPhoto) 'hadPhoto': true,
+      if (truncated) 'truncated': true,
       if (saved != MessageStatus.ok) 'status': saved.name,
       if (saved == MessageStatus.failed && failedStatus != null) 'failedStatus': failedStatus,
       if (saved == MessageStatus.failed && failedCode != null) 'failedCode': failedCode,
@@ -121,6 +126,7 @@ class ChatMessage {
         ),
         text: json['text'] as String? ?? '',
         createdAt: DateTime.tryParse(json['createdAt'] as String? ?? '') ?? DateTime(2026),
+        truncated: json['truncated'] == true,
         hadPhoto: json['hadPhoto'] == true ||
             json['imageBase64'] != null ||
             (json['imageBase64s'] is List && (json['imageBase64s'] as List).isNotEmpty) ||

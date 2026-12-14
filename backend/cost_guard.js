@@ -908,13 +908,14 @@ export async function ownerRoute(request, env, cors, path) {
   return handleOwner(request, env, cors, { path, ipHash: netKey.slice(5, 37), now, attempt });
 }
 
-export function meterStream(stream, onEnd) {
+export function meterStream(stream, capTokens, onEnd) {
   const decoder = new TextDecoder();
   const reader = stream.getReader();
   let tail = '';
   let outBytes = 0;
   let usage = null;
   let ended = false;
+  let lengthStop = false;
   const scanLine = (line) => {
     const t = line.trim();
     if (!t.startsWith('data:')) return;
@@ -925,6 +926,7 @@ export function meterStream(stream, onEnd) {
       const tok = typeof obj.response === 'string' ? obj.response : obj?.choices?.[0]?.delta?.content;
       if (typeof tok === 'string') outBytes += bytes(tok);
       if (obj.usage && typeof obj.usage === 'object') usage = obj.usage;
+      if (obj?.choices?.[0]?.finish_reason === 'length') lengthStop = true;
     } catch {
       /* not JSON: ignored for metering, still forwarded */
     }
@@ -960,7 +962,18 @@ export function meterStream(stream, onEnd) {
         controller.close();
         return;
       }
-      scan(decoder.decode(r.value, { stream: true }));
+      const text = decoder.decode(r.value, { stream: true });
+      scan(text);
+      // A reply that ran into the output cap would otherwise end like a finished one, cut mid-sentence. Just before
+      // [DONE], say so (the app offers "Continue"): the model reported finish_reason "length", or its usage shows
+      // the cap was reached.
+      const cut = lengthStop || (capTokens > 0 && Number(usage?.completion_tokens) >= capTokens);
+      const doneAt = text.indexOf('data: [DONE]');
+      if (cut && doneAt >= 0) {
+        const marked = `${text.slice(0, doneAt)}data: {"truncated":true}\n\n${text.slice(doneAt)}`;
+        controller.enqueue(new TextEncoder().encode(marked));
+        return;
+      }
       controller.enqueue(r.value);
     },
     cancel(reason) {

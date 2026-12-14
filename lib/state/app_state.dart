@@ -11,7 +11,7 @@ import '../models/tier.dart';
 import '../models/user_profile.dart';
 import '../models/weekly_plan.dart';
 import '../services/ai_service.dart';
-import '../services/backend_ai_service.dart' show CoachUnavailableException;
+import '../services/backend_ai_service.dart' show BackendAIService, CoachUnavailableException;
 import '../services/coach_intents.dart';
 import '../services/coach_usage.dart' show CoachLimitCode;
 import '../services/persona.dart';
@@ -633,7 +633,11 @@ class AppState extends ChangeNotifier {
         _replySub = _replyStream(thread, coachMsg)
             .listen(
               (chunk) {
-                coachMsg.text += chunk;
+                if (chunk == BackendAIService.truncatedMark) {
+                  coachMsg.truncated = true;
+                } else {
+                  coachMsg.text += chunk;
+                }
                 notifyListeners();
               },
               onError: (Object e) {

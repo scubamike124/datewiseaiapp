@@ -52,6 +52,21 @@ void main() {
       expect(parseReply('Send it.\n\nOPTIONS').body, 'Send it.');
     });
 
+    test('lower-case or listed "options" in a plan are never taken for the marker', () {
+      for (final t in ['- Options: coffee or a walk', '**Options:** coffee or a walk', '# Options\nCoffee or a walk', 'Options: a hike, a museum']) {
+        expect(parseReply(t).body, t, reason: t);
+        expect(parseReply(t).options, isEmpty);
+      }
+    });
+
+    test('a short draft is quoted only where it stands alone, never inside a word or sentence', () {
+      final r = parseReply('This is a great idea, hi there friend.\nOPTIONS: Draft | "Hi"');
+      expect(r.body, 'This is a great idea, hi there friend.');
+      expect(r.options.single.text, 'Hi');
+      expect(parseReply('Here you go: Hey, how was the climb?\nOPTIONS: Draft | "Hey, how was the climb?"').body,
+          'Here you go:\n\n> Hey, how was the climb?');
+    });
+
     test('ordinary words are left alone', () {
       const t = 'You have a few options: texting first, or waiting for her.';
       expect(parseReply(t).body, t);
@@ -119,12 +134,12 @@ void main() {
       for (final coach in Coaches.all) {
         final p = CoachPersona.systemPrompt(SubscriptionTier.magnet, coach: coach);
         expect(p, contains('first ask 3 to 5 short questions'));
-        expect(p, contains('no [placeholders]'));
-        expect(p, contains('Never say "we discussed"'));
-        expect(p, contains('Hinge is relationship-oriented'));
-        expect(p, contains('the woman usually sends the first message within 24 hours'));
+        expect(p, contains('no [placeholders], nothing invented'));
+        expect(p, contains('Never say "we discussed" or "earlier"'));
+        expect(p, contains('Hinge: relationship-oriented'));
+        expect(p, contains('the woman usually messages first within 24 hours'));
         expect(p, contains('Tinder: photos first'));
-        expect(p, contains('Match: a longer profile'));
+        expect(p, contains('Match: longer profile'));
         expect(p, isNot(contains('repeating the draft exactly')));
       }
     });
@@ -186,6 +201,23 @@ void main() {
       final sent = ai.calls.last;
       final svcMessages = svc.buildMessages(sent, SubscriptionTier.magnet, null, Coaches.ava);
       expect(svcMessages.last['content'], contains('your previous reply was cut off'));
+    });
+  });
+
+  group('a reply that ran into the output cap', () {
+    test('the Worker\'s truncated event is a mark, not text, and AppState keeps the reply and offers Continue', () async {
+      expect(BackendAIService.tokenFrom('{"truncated":true}'), BackendAIService.truncatedMark);
+      final ai = ScriptedAI([ScriptedAI.ok(['Here is the bio. ', 'Teacher by', BackendAIService.truncatedMark])]);
+      SharedPreferences.setMockInitialValues({'dw_ai_consent': true, 'dw_ai_consent_version': StorageService.aiConsentVersion});
+      final state = AppState(storage: await StorageService.create(), ai: ai, store: FakeStoreService(entitled: true));
+      await state.selectCoach('ava');
+      await state.createThread();
+      await state.sendMessage('write my bio');
+      final last = state.activeThread!.messages.last;
+      expect(last.text, 'Here is the bio. Teacher by');
+      expect(last.truncated, isTrue);
+      expect(ChatMessage.fromJson(last.toJson()).truncated, isTrue);
+      expect(last.status, MessageStatus.ok);
     });
   });
 

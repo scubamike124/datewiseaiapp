@@ -177,7 +177,7 @@ test('workflow check: a broken staging section fails (on staging and production 
     [broken('namespace_id = "740221"', 'namespace_id = "740219"'), /production's; staging needs its own/],
     [broken('namespace_id = "740221"', 'namespace_id = "REPLACE_ME"'), /namespace_id must be a positive integer/],
     [broken('[env.staging.ai]\nbinding = "AI"', '[env.staging.ai]\nbinding = "X"'), /binding = "AI" is missing/],
-    [broken('MAX_OUTPUT_TOKENS = "300"', 'MAX_OUTPUT_TOKENS = "800"'), /bounded staging QA/],
+    [broken('MAX_OUTPUT_TOKENS = "800"', 'MAX_OUTPUT_TOKENS = "300"'), /bounded staging QA/],
     [broken('DAILY_NEURON_BUDGET = "3000"', 'DAILY_NEURON_BUDGET = "0"'), /DAILY_NEURON_BUDGET must be above 0/],
     [broken('DAILY_NEURON_BUDGET = "3000"', 'DAILY_NEURON_BUDGET = "3001"'), /at most 3000/],
     [broken('DAILY_NEURON_BUDGET = "3000"', 'DAILY_NEURON_BUDGET = "TODO"'), /placeholder/],

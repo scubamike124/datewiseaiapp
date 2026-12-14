@@ -297,6 +297,9 @@ class BackendAIService implements AIService {
     return null;
   }
 
+  /// What [parseSse] yields when the Worker says the reply ran into the output cap (never shown as text).
+  static const String truncatedMark = '\u0001truncated';
+
   /// The text in one SSE `data:` payload, or null for keep-alives and
   /// non-JSON lines.
   @visibleForTesting
@@ -308,6 +311,7 @@ class BackendAIService implements AIService {
       return null;
     }
     if (obj is! Map) return null;
+    if (obj['truncated'] == true) return truncatedMark;
     if (obj['error'] != null) throw CoachUnavailableException('stream error: ${obj['error']}');
     final r = obj['response'];
     if (r is String) return r;
@@ -405,7 +409,7 @@ class BackendAIService implements AIService {
 
   /// How a spoken turn is answered (the app asks for it; the Worker's prompt knows nothing of voice).
   static const String spokenNote =
-      '(App note, not from the user, never mention it: this is a spoken conversation, so answer in one to three short plain sentences with no lists or markdown. If I ask for a profile, bio or message, ask me one or two questions at a time; once you have enough, give a short draft, under 40 words, on a line starting with "> ".)';
+      '(App note, not from the user, never mention it: this is a spoken conversation, so answer in one to three short plain sentences with no lists or markdown. For a profile, bio or message request still ask the 3 to 5 short questions first in one message; then give the full draft on lines starting with "> ", after one or two short sentences summarizing it. The draft is shown on screen, so only the summary is spoken.)';
 
   /// Longest tail of a cut-off reply the model is shown.
   static const int cutOffTailChars = 160;

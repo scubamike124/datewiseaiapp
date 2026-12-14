@@ -104,22 +104,20 @@ class CoachText extends StatelessWidget {
           if (copy != null)
             Align(
               alignment: AlignmentDirectional.centerEnd,
-              child: Semantics(
-                button: true,
-                label: context.l10n.copyDraftHint,
-                excludeSemantics: true,
+              child: Tooltip(
+                message: context.l10n.copyDraftHint,
                 child: TextButton.icon(
-                  key: const ValueKey('copy-draft'),
-                  onPressed: () => copy(content.replaceAll('**', '')),
-                  icon: const Icon(Icons.copy_rounded, size: 16),
-                  label: Text(context.l10n.copyDraft),
-                  style: TextButton.styleFrom(
-                    foregroundColor: AppColors.accent,
-                    minimumSize: const Size(48, 44),
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                    tapTargetSize: MaterialTapTargetSize.padded,
-                  ),
+                key: const ValueKey('copy-draft'),
+                onPressed: () => copy(content.replaceAll('**', '')),
+                icon: const Icon(Icons.copy_rounded, size: 16),
+                label: Text(context.l10n.copyDraft),
+                style: TextButton.styleFrom(
+                  foregroundColor: AppColors.accent,
+                  minimumSize: const Size(48, 44),
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  tapTargetSize: MaterialTapTargetSize.padded,
                 ),
+              ),
               ),
             ),
         ],

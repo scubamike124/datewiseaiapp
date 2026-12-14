@@ -17,6 +17,7 @@ import '../services/store_service.dart';
 import '../services/voice_diagnostics.dart';
 import '../services/voice_service.dart';
 import '../services/voice_timing.dart';
+import '../services/coach_intents.dart';
 import '../services/voice_turns.dart';
 import '../state/app_state.dart';
 import '../avatar/neural_voice_offer.dart';
@@ -298,7 +299,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         VoiceTiming.mark('ai_first_text');
         // Sentence by sentence as the reply arrives: the coach starts talking after its first sentence instead of
         // after the whole reply (build 55319 waited for the whole reply before the first sound).
-        _voice.speakStreaming(last.text, _state.selectedCoach, done: false, key: last.id);
+        _voice.speakStreaming(CoachIntents.spoken(last.text, messages), _state.selectedCoach, done: false, key: last.id);
         final turn = _duplexTurn;
         if (turn != null && !_duplexStarted && _duplex != null) {
           _duplexStarted = true;
@@ -318,7 +319,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       // Only a complete reply is read to the end, never a failed or stopped one.
       if (last != null && !last.isUser && last.status == MessageStatus.ok && last.text.trim().isNotEmpty) {
         VoiceTiming.mark('ai_reply_ready');
-        _voice.speakStreaming(parseReply(last.text).body, _state.selectedCoach, done: true, key: last.id);
+        _voice.speakStreaming(CoachIntents.spoken(parseReply(last.text).body, _state.activeThread?.messages ?? const []), _state.selectedCoach,
+            done: true, key: last.id);
         _listenAfterSpeaking(_voice.whenDone());
       } else if (last != null && !last.isUser && last.status == MessageStatus.failed && mounted) {
         // A limit, guard, service or network notice is said aloud, exactly as shown under the reply. A used-up
@@ -1364,6 +1366,9 @@ class _MessageList extends StatelessWidget {
           showPaywallAction: i == messages.length - 1,
           showFindTable: datePlan && i == messages.length - 1,
           onRetry: !readOnly && i == messages.length - 1 && state.canRetry ? onRetry : null,
+          onContinue: !readOnly && i == messages.length - 1 && !state.isResponding
+              ? () => onStarter(coach.language == CoachLanguage.es ? 'Continúa' : 'Please continue')
+              : null,
         ),
       if (showIntro && !hasUser && !readOnly) _Starters(coach: coach, onTap: onStarter),
     ];
@@ -1442,6 +1447,7 @@ class _Bubble extends StatelessWidget {
     this.showFindTable = false,
     this.showPaywallAction = false,
     this.onRetry,
+    this.onContinue,
   });
   final ChatMessage message;
   final Coach coach;
@@ -1450,6 +1456,9 @@ class _Bubble extends StatelessWidget {
   final bool showPaywallAction;
   final bool showFindTable;
   final VoidCallback? onRetry;
+
+  /// "Continue" under a reply that ran into the output cap (see [ChatMessage.truncated]).
+  final VoidCallback? onContinue;
 
   @override
   Widget build(BuildContext context) {
@@ -1536,6 +1545,17 @@ class _Bubble extends StatelessWidget {
               ),
             ],
           ),
+          if (onContinue != null && message.truncated && !message.isStreaming && !failed)
+            Padding(
+              padding: const EdgeInsets.only(left: 38, top: 4),
+              child: TextButton.icon(
+                key: const ValueKey('continue-reply'),
+                onPressed: onContinue,
+                icon: const Icon(Icons.more_horiz_rounded, size: 18),
+                label: Text(l.continueAction),
+                style: TextButton.styleFrom(foregroundColor: AppColors.accent, minimumSize: const Size(48, 44)),
+              ),
+            ),
           if (showOptions && !message.isStreaming && !failed && parsed.options.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(left: 38, top: 8),

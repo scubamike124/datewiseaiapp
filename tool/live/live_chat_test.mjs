@@ -34,7 +34,7 @@ export const TEST_DAY_VARS = { SANDBOX_DAILY_LIMIT: '40', SANDBOX_NEURON_BUDGET:
 // The staging Worker's normal (non-test-day) daily budget in backend/wrangler.toml.
 export const STAGING_NORMAL_DAILY_NEURONS = 3000;
 export const STAGING_MAX_INPUT_TOKENS = 4000;
-export const STAGING_MAX_OUTPUT_TOKENS = 300;
+export const STAGING_MAX_OUTPUT_TOKENS = 800;
 // Output tokens assumed per full reply for the estimate (AI_COST_MODEL.md uses 250 to 300).
 const EST_OUT_TOKENS = 300;
 const EST_CANCELED_OUT_TOKENS = 20;

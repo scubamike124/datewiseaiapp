@@ -18,7 +18,7 @@ class ParsedReply {
 /// The start of the OPTIONS line (shared with the streaming speech, which must never read it aloud). Tolerates what
 /// models do to it: markdown around the word (`**OPTIONS:**`, `> OPTIONS:`) and the line following text on the same
 /// line (then only the upper-case word counts, so a sentence with "options:" in it is left alone).
-final RegExp replyOptionsMarker = RegExp(r'(^|\n)[ \t>*_#\-]*\**[Oo][Pp][Tt][Ii][Oo][Nn][Ss]\**[ \t]*[:：]|(?<=\s)OPTIONS[ \t]*:');
+final RegExp replyOptionsMarker = RegExp(r'(^|\n)[ \t>]*\**OPTIONS\**[ \t]*[:：]|(?<=\s)OPTIONS[ \t]*:');
 
 /// A reply cut while its OPTIONS word was still arriving ("...\nOPT"), which must not flash in the bubble.
 final RegExp _partialMarker = RegExp(r'(^|\n)[ \t>*_#\-]*\**(?:OPT|OPTI|OPTIO|OPTION|OPTIONS)\**[ \t]*$');
@@ -100,7 +100,19 @@ bool _same(String a, String b) {
 
 /// [body] with [draft] (found word for word) set on its own quote line, or null when [draft] is not in [body].
 String? _quoteOnce(String body, String draft) {
-  final at = body.indexOf(draft);
+  // Only a whole line, or the end of a line after a lead-in ("Here you go: ..."): never a word inside a sentence.
+  var at = -1;
+  for (var from = body.indexOf(draft); from >= 0; from = body.indexOf(draft, from + 1)) {
+    final lineStart = from == 0 ? 0 : body.lastIndexOf('\n', from - 1) + 1;
+    var lineEnd = body.indexOf('\n', from);
+    if (lineEnd < 0) lineEnd = body.length;
+    final lead = body.substring(lineStart, from).trim();
+    final tail = body.substring(from + draft.length, lineEnd).replaceAll(RegExp(r'["“”«»]'), '').trim();
+    if (tail.isEmpty && (lead.isEmpty || lead == '>' || RegExp(r'[:：]["“«]?$').hasMatch(lead))) {
+      at = from;
+      break;
+    }
+  }
   if (at < 0) return null;
   final lineStart = at == 0 ? 0 : body.lastIndexOf('\n', at - 1) + 1;
   if (body.substring(lineStart, at).trimLeft().startsWith('>')) return body; // already a quote line

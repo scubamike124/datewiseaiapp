@@ -17,11 +17,11 @@ class CoachIntents {
   static final RegExp _en = RegExp(
     '^$_startEn(?:'
     r'(?:(?:can|could|would|will) you )?(?:please )?(?:repeat|say) (?:that|it|what you said|the last part)(?: again)?'
-    r'|(?:say|repeat) again|once more|come again|pardon(?: me)?|huh|what|sorry what'
-    r"|what(?: did you| was that| did you just| were you)(?: just)? ?(?:say|said|saying)?"
+    r'|(?:say|repeat) again|once more|come again|pardon(?: me)?'
+    r'|what did you (?:just )?(?:say|said)|what was that|what were you saying'
     r'|(?:you|youre|it|the call|the line|the audio|you guys)(?: just| kept| keep)? (?:broke|cut|breaking|cutting|froze|freezing)(?: up| out| off)?'
     r'|(?:you )?(?:sound|sounded|are|were) (?:cut off|choppy|garbled|breaking up|cutting out)'
-    r'|i (?:couldnt|cannot|cant|did not|didnt|could not|can not) (?:hear|catch|understand|make out)(?: you| that| what you said| anything| the last part)?'
+    r'|i (?:couldnt|cannot|cant|did not|didnt|could not|can not) (?:hear|catch|make out)(?: you| that| what you said| anything| the last part)?'
     r'|i (?:missed|didnt get|did not get) (?:that|you|the last part)'
     ')$_endEn\$',
   );
@@ -35,8 +35,8 @@ class CoachIntents {
     r'|como|mande|otra vez|de nuevo'
     r'|(?:se )?(?:te |me )?(?:corto|cortaba|corta|cortan|cortaste|perdio)(?: la llamada| la linea| el audio| la voz| eso| lo ultimo)?'
     r'|(?:se )?(?:te )?(?:escuchaba|escucha|oye|oia|oyes|escuchas) (?:muy )?(?:cortado|entrecortado|mal)'
-    r'|no (?:te )?(?:pude |puedo )?(?:escuche|escucho|escuchar|escucharte|oi|oigo|oir|oirte|entendi|entiendo|entender|entenderte)(?: bien| nada| eso| lo ultimo)?'
-    r'|no (?:escuche|entendi|oi)(?: bien| nada| eso| lo ultimo)?'
+    r'|no (?:te )?(?:pude |puedo )?(?:escuche|escucho|escuchar|escucharte|oi|oigo|oir|oirte)(?: bien| nada| eso| lo ultimo)?'
+    r'|no (?:escuche|oi)(?: bien| nada| eso| lo ultimo)?'
     ')$_endEs\$',
   );
 
@@ -73,6 +73,32 @@ class CoachIntents {
     if (es && !en) return CoachLanguage.es;
     if (en) return CoachLanguage.en;
     return null;
+  }
+
+  static final RegExp _readAllEn = RegExp(
+    r'\bread (?:it|that|this|them) to me\b|\bread (?:me )?(?:the |my |your |that |it )?(?:whole|entire|full|all|everything)\b'
+    r'|\bread (?:it|that|this|(?:the|my) (?:profile|bio|draft|message))(?: \w+){0,3} (?:aloud|out loud|all|entire|whole)\b',
+  );
+  static final RegExp _readAllEs = RegExp(
+    r'\blee(?:lo|melo|me|r)? (?:todo|completo|entero|en voz alta)\b|\bleeme(?:lo)? (?:el|la) (?:perfil|bio|mensaje)\b|\blee (?:el|la) (?:perfil|bio|mensaje) (?:completo|entero)\b',
+  );
+
+  /// Whether [userText] asks to hear the whole draft read aloud ("read it to me", "read the whole thing", "léelo
+  /// completo", "léemelo todo", "lee todo el perfil").
+  static bool readAllRequest(String userText) {
+    if (userText.length > 120) return false;
+    final t = _normalize(userText);
+    return _readAllEn.hasMatch(t) || _readAllEs.hasMatch(t);
+  }
+
+  /// What the coach says aloud of [reply]: everything the user can read on screen except the quote blocks (a bio, a
+  /// prompt answer, an opener: the coach says the short summary instead), unless the user's newest message in
+  /// [thread] asks to hear it all. Works on a reply still streaming in.
+  static String spoken(String reply, List<ChatMessage> thread) {
+    final user = thread.lastIndexWhere((m) => m.isUser);
+    if (user >= 0 && readAllRequest(thread[user].text)) return reply;
+    final kept = [for (final line in reply.split('\n')) if (!line.trimLeft().startsWith('>')) line];
+    return kept.join('\n').replaceAll(RegExp(r'\n{3,}'), '\n\n');
   }
 
   static const _leadIn = {

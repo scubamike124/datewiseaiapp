@@ -45,7 +45,6 @@ void main() {
       'no te escuché',
       'No te escuché bien',
       'no te oí',
-      'no te entendí',
       '¿qué dijiste?',
       'perdón, ¿qué dijiste?',
       '¿cómo?',
@@ -69,7 +68,12 @@ void main() {
       'what should I message her',
       'I broke up with my ex last week',
       'my phone call with her broke up, how do I follow up?',
-      'what',  // handled below separately
+      'what',
+      'huh',
+      'so what',
+      "I didn't understand",
+      'no te entendí',
+      'cómo funciona Bumble',
       'repite el mensaje pero más corto y divertido',
       'se cortó la llamada con mi cita, ¿qué le digo?',
       'no te escuché pero quiero que me ayudes con mi bio',
@@ -79,9 +83,37 @@ void main() {
       'Hello',
       '',
     ];
-    for (final p in other.where((p) => p != 'what')) {
+    for (final p in other) {
       test(p.isEmpty ? '(empty)' : p, () => expect(CoachIntents.repeatRequest(p), isNull));
     }
+  });
+
+  group('"read it to me" asks to hear the whole draft', () {
+    for (final p in ['read it to me', 'Read the whole thing', 'read the entire profile', 'read me the whole thing', 'read it all', 'read my profile out loud',
+      'léelo completo', 'léemelo todo', 'lee todo el perfil', 'léelo en voz alta', 'léeme el perfil', 'lee el perfil completo']) {
+      test(p, () => expect(CoachIntents.readAllRequest(p), isTrue));
+    }
+    for (final p in ['read my profile', 'I read your tip', 'write my profile', 'lee mi perfil y dime qué opinas', 'what should I read', 'hola']) {
+      test('not: $p', () => expect(CoachIntents.readAllRequest(p), isFalse));
+    }
+  });
+
+  group('what is spoken of a reply with a draft', () {
+    final summary = _m(MessageRole.coach, 'x');
+    test('quote blocks are skipped; the summary around them is spoken', () {
+      final thread = [_m(MessageRole.user, 'write my bio')];
+      const reply = 'Here is a short bio for Hinge.\n\n> Teacher by day.\n> Ask me about my worst fall.\n\nWant a prompt answer too?';
+      expect(CoachIntents.spoken(reply, thread), 'Here is a short bio for Hinge.\n\nWant a prompt answer too?');
+      // A reply still streaming: the half-written quote line is not spoken either.
+      expect(CoachIntents.spoken('Here it is.\n\n> Teach', thread), 'Here it is.\n');
+      expect(summary.text, 'x');
+    });
+    test('read-all in English and Spanish speaks everything, quote blocks included', () {
+      const reply = 'Here it is.\n\n> Teacher by day.';
+      expect(CoachIntents.spoken(reply, [_m(MessageRole.user, 'read it to me')]), reply);
+      expect(CoachIntents.spoken(reply, [_m(MessageRole.user, 'léelo completo')]), reply);
+      expect(CoachIntents.spoken(reply, [_m(MessageRole.user, 'léemelo todo')]), reply);
+    });
   });
 
   group('the repeat itself', () {

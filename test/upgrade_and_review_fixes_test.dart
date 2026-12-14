@@ -32,7 +32,7 @@ import 'helpers.dart';
 
 /// What a v1.0.2 user has on the device.
 const _v1Profile =
-    '{"gender":"male","age":34,"interestedIn":"women","goal":"serious","app":"hinge","city":"Austin"}';
+    '{"gender":"male","age":34,"interestedIn":"women","goal":"serious","app":"zoosk","city":"Austin"}';
 
 const _v1Thread = '[{"id":"t1","title":"Photo review","createdAt":"2025-05-01T10:00:00.000",'
     '"updatedAt":"2025-05-01T10:00:00.000","messages":['
@@ -52,7 +52,7 @@ Map<String, Object> v1Prefs() => {
     };
 
 /// Legacy values that must never reach a prompt or a request.
-const _legacyMarkers = ['Austin', '34', 'hinge', 'Hinge', '"gender"', '"age"', '"city"', '"interestedIn"',
+const _legacyMarkers = ['Austin', '34', 'zoosk', 'Zoosk', '"gender"', '"age"', '"city"', '"interestedIn"',
     '"goal"', '"app"', 'interested in', 'Something serious', 'years old', 'looking for'];
 
 /// A coach stream driven by the test.

@@ -79,7 +79,7 @@ class _SpyingSpeech extends NoSpeechService {
   }
 }
 
-const _secret = 'I am 31 and shy, on Hinge';
+const _secret = 'I am 31 and shy, on Zoosk';
 
 /// The only files allowed to touch the file system: the natural voice's pack download/unpack and its folder lookup.
 /// Voice packs are public model files; nothing the person says or types is ever written to a file.
@@ -177,7 +177,7 @@ void main() {
       await state.saveMemory(_secret);
       await state.sendMessage('hi');
       await Future<void>.delayed(const Duration(milliseconds: 5));
-      expect(ai.lastJson.contains('Hinge'), isFalse);
+      expect(ai.lastJson.contains('Zoosk'), isFalse);
       expect((ai.payloads.last['profile'] as Map).containsKey('memory'), isFalse);
     });
 
@@ -197,7 +197,7 @@ void main() {
       await state.setMemoryEnabled(false);
       await state.sendMessage('hi');
       await Future<void>.delayed(const Duration(milliseconds: 5));
-      expect(ai.lastJson.contains('Hinge'), isFalse);
+      expect(ai.lastJson.contains('Zoosk'), isFalse);
     });
 
     test('the app never writes to memory by itself (only the user does)', () async {
