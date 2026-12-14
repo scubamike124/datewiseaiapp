@@ -623,6 +623,27 @@ void main() {
     expect(find.text(_en.voiceLanguageUnsupported), findsNothing);
   });
 
+  testWidgets('a native start that was canceled (stop came first) is an interruption and leaves nothing running',
+      (t) async {
+    const channel = MethodChannel('datewise/continuous_dictation');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final native = <String>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      native.add(call.method);
+      return call.method == 'start' ? 'canceled' : null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final voice = ScriptedVoice();
+    await _pump(t, speech: DeviceSpeechService.continuousForTesting(_Stt()), voice: voice);
+    await _talk(t);
+    await t.pump();
+    await t.pump();
+    expect(native, contains('start'));
+    expect(native, contains('cancel'), reason: 'the microphone is released');
+    expect(voice.spoken, [_en.voiceListeningInterrupted]);
+    expect(find.text(_en.voiceLanguageUnsupported), findsNothing);
+  });
+
   testWidgets('a recognizer failure is spoken once the microphone is released', (t) async {
     final mic = _Mic()..startResult = SpeechStart.unsupported;
     final voice = ScriptedVoice();

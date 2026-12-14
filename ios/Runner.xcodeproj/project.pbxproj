@@ -17,6 +17,8 @@
 		D1A700000000000000000008 /* AmberDuplexListener.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1A700000000000000000007 /* AmberDuplexListener.swift */; };
 		D1A70000000000000000000A /* AmberHandsFreeConversation.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1A700000000000000000009 /* AmberHandsFreeConversation.swift */; };
 		D1A700000000000000000064 /* AmberAILiveTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1A700000000000000000063 /* AmberAILiveTests.swift */; };
+		D1A700000000000000000066 /* AmberCaptureLifecycle.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1A700000000000000000065 /* AmberCaptureLifecycle.swift */; };
+		D1A700000000000000000068 /* AmberCaptureLifecycleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1A700000000000000000067 /* AmberCaptureLifecycleTests.swift */; };
 		78A318202AECB46A00862997 /* FlutterGeneratedPluginSwiftPackage in Frameworks */ = {isa = PBXBuildFile; productRef = 78A3181F2AECB46A00862997 /* FlutterGeneratedPluginSwiftPackage */; };
 		94EDD4F4FE66CF41E09DA215 /* Pods_Runner.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = BCB2F46028D165776AC26976 /* Pods_Runner.framework */; };
 		97C146FC1CF9000F007C117D /* Main.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FA1CF9000F007C117D /* Main.storyboard */; };
@@ -67,6 +69,8 @@
 		D1A700000000000000000007 /* AmberDuplexListener.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = AmberDuplexListener.swift; sourceTree = "<group>"; };
 		D1A700000000000000000009 /* AmberHandsFreeConversation.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = AmberHandsFreeConversation.swift; sourceTree = "<group>"; };
 		D1A700000000000000000063 /* AmberAILiveTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AmberAILiveTests.swift; sourceTree = "<group>"; };
+		D1A700000000000000000065 /* AmberCaptureLifecycle.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = AmberCaptureLifecycle.swift; sourceTree = "<group>"; };
+		D1A700000000000000000067 /* AmberCaptureLifecycleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AmberCaptureLifecycleTests.swift; sourceTree = "<group>"; };
 		78E0A7A72DC9AD7400C4905E /* FlutterGeneratedPluginSwiftPackage */ = {isa = PBXFileReference; lastKnownFileType = wrapper; name = FlutterGeneratedPluginSwiftPackage; path = Flutter/ephemeral/Packages/FlutterGeneratedPluginSwiftPackage; sourceTree = "<group>"; };
 		7AFA3C8E1D35360C0083082E /* Release.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = Release.xcconfig; path = Flutter/Release.xcconfig; sourceTree = "<group>"; };
 		86099B5FEA0909F6D8886B57 /* Pods-RunnerTests.profile.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-RunnerTests.profile.xcconfig"; path = "Target Support Files/Pods-RunnerTests/Pods-RunnerTests.profile.xcconfig"; sourceTree = "<group>"; };
@@ -114,6 +118,7 @@
 			children = (
 				331C807B294A618700263BE5 /* RunnerTests.swift */,
 				D1A700000000000000000063 /* AmberAILiveTests.swift */,
+				D1A700000000000000000067 /* AmberCaptureLifecycleTests.swift */,
 			);
 			path = RunnerTests;
 			sourceTree = "<group>";
@@ -169,6 +174,7 @@
 				D1A700000000000000000003 /* AmberTurnTaking.swift */,
 				D1A700000000000000000005 /* AmberSpeechQueue.swift */,
 				D1A700000000000000000007 /* AmberDuplexListener.swift */,
+				D1A700000000000000000065 /* AmberCaptureLifecycle.swift */,
 				D1A700000000000000000009 /* AmberHandsFreeConversation.swift */,
 				74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */,
 			);
@@ -395,6 +401,7 @@
 			files = (
 				331C808B294A63AB00263BE5 /* RunnerTests.swift in Sources */,
 				D1A700000000000000000064 /* AmberAILiveTests.swift in Sources */,
+				D1A700000000000000000068 /* AmberCaptureLifecycleTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -407,6 +414,7 @@
 				D1A700000000000000000004 /* AmberTurnTaking.swift in Sources */,
 				D1A700000000000000000006 /* AmberSpeechQueue.swift in Sources */,
 				D1A700000000000000000008 /* AmberDuplexListener.swift in Sources */,
+				D1A700000000000000000066 /* AmberCaptureLifecycle.swift in Sources */,
 				D1A70000000000000000000A /* AmberHandsFreeConversation.swift in Sources */,
 				1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */,
 			);

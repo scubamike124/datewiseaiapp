@@ -216,7 +216,19 @@ final class AmberDuplexListener {
         case speechPermission
         case unsupported
         case interrupted
+        /// A stop (cancel, background, screen lock, interruption) came before the start finished, or the app was not
+        /// active when it was asked to start. Nothing is left running.
+        case cancelled
     }
+
+    /// Thrown inside a start when a checkpoint finds that a stop happened since the start began.
+    private struct StartCancelled: Error { let tearDown: Bool }
+
+    /// Decides whether a start may begin and whether each of its steps is still wanted (see AmberCaptureLifecycle).
+    private var lifecycle = AmberCaptureLifecycle()
+    /// Whether the operating system says the app is active with protected data available, read at the moment of the
+    /// start. Set by the channel; defaults to true so the listener can be used without UIKit.
+    var isAppActive: @MainActor () -> Bool = { true }
 
     private(set) var isListening = false
     private(set) var isPreparing = false
@@ -292,43 +304,79 @@ final class AmberDuplexListener {
     /// Starts capture for [localeIdentifier]. Speech permission is already asked for by DateWise (speech_to_text);
     /// it is only checked here.
     func start(localeIdentifier: String) async {
-        guard activeID == nil else { return }
+        let generation: Int
+        switch lifecycle.requestStart(appActive: isAppActive()) {
+        case .alreadyRunning:
+            return
+        case .refusedInactive:
+            diag("start refused: the app is not active (backgrounded, locked or just left the foreground)")
+            failure = .cancelled
+            return
+        case let .begin(token):
+            generation = token
+        }
         let id = UUID()
         activeID = id
         isPreparing = true
         failure = nil
 
-        let authorization = SFSpeechRecognizer.authorizationStatus()
-        diag("start locale=\(localeIdentifier) speechAuthorization=\(authorization.rawValue) (3 = authorized)")
-        guard authorization == .authorized else {
-            diag("start refused: speech recognition is not authorized")
-            teardown()
-            failure = .speechPermission
-            return
-        }
-
-        guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: localeIdentifier)),
-              recognizer.isAvailable else {
-            diag("start refused: no available recognizer for \(localeIdentifier)")
-            teardown()
-            failure = .unsupported
-            return
-        }
-        diag("recognizer ok onDevice=\(recognizer.supportsOnDeviceRecognition)")
-
         do {
-            try beginCapture(recognizer: recognizer, id: id)
+            let authorization = SFSpeechRecognizer.authorizationStatus()
+            diag("start locale=\(localeIdentifier) speechAuthorization=\(authorization.rawValue) (3 = authorized)")
+            guard authorization == .authorized else {
+                diag("start refused: speech recognition is not authorized")
+                finishFailedStart(generation, .speechPermission)
+                return
+            }
+
+            guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: localeIdentifier)),
+                  recognizer.isAvailable else {
+                diag("start refused: no available recognizer for \(localeIdentifier)")
+                finishFailedStart(generation, .unsupported)
+                return
+            }
+            diag("recognizer ok onDevice=\(recognizer.supportsOnDeviceRecognition)")
+            try checkpoint(generation)
+            try beginCapture(recognizer: recognizer, id: id, generation: generation)
+        } catch let cancelled as StartCancelled {
+            diag("start cancelled: a stop came first (tearDown=\(cancelled.tearDown))")
+            if cancelled.tearDown {
+                teardown()
+                failure = .cancelled
+            }
         } catch {
             diag("start failed: \(error.localizedDescription) (\((error as NSError).domain) \((error as NSError).code))")
+            finishFailedStart(generation, .interrupted)
+        }
+    }
+
+    /// A start ended without listening. If a stop already happened the result is "cancelled", whatever the cause.
+    private func finishFailedStart(_ generation: Int, _ reason: Failure) {
+        if lifecycle.startFailed(generation: generation) {
             teardown()
-            failure = .interrupted
+            failure = reason
+        } else if lifecycle.phase == .idle {
+            teardown()
+            failure = .cancelled
+        }
+    }
+
+    /// Throws when a stop happened since this start began. Call after every step that can take time or wait.
+    private func checkpoint(_ generation: Int) throws {
+        switch lifecycle.checkpoint(generation: generation) {
+        case .proceed: return
+        case .cancelledTearDown: throw StartCancelled(tearDown: true)
+        case .cancelledSuperseded: throw StartCancelled(tearDown: false)
         }
     }
 
     func stop() {
-        guard activeID != nil else { return }
+        guard lifecycle.stop(.requested) == .tearDown else { return }
         teardown()
     }
+
+    /// The app became active again (and protected data is available): a new start is accepted. Nothing starts by itself.
+    func appBecameActive() { lifecycle.appBecameActive() }
 
     /// Tells the listener whether the companion is speaking, which selects the stricter barge-in rule and starts
     /// a fresh recognition segment so the companion's own words are not part of the next transcript.
@@ -372,8 +420,9 @@ final class AmberDuplexListener {
         diag("engine running=\(engine.isRunning)")
     }
 
-    private func beginCapture(recognizer: SFSpeechRecognizer, id: UUID) throws {
+    private func beginCapture(recognizer: SFSpeechRecognizer, id: UUID, generation: Int) throws {
         try configureSession()
+        try checkpoint(generation)
         diag(Self.sessionSummary())
 
         usedInput = true
@@ -392,6 +441,7 @@ final class AmberDuplexListener {
                 enableAdvancedDucking: false, duckingLevel: .min
             )
         }
+        try checkpoint(generation)
         echoCancellationActive = processed
 
         self.recognizer = recognizer
@@ -404,6 +454,10 @@ final class AmberDuplexListener {
 
         beginSegment()
         try startEngine(state: state)
+        // A stop that came while the engine was starting must not leave it running: the checkpoint throws and the
+        // caller tears the engine, tap and audio session down.
+        try checkpoint(generation)
+        _ = lifecycle.startSucceeded(generation: generation)
         isListening = true
         isPreparing = false
         recovery.reset()
@@ -447,6 +501,7 @@ final class AmberDuplexListener {
             return
         case .giveUp:
             diag("capture could not be recovered: ending")
+            lifecycle.stop(.failure)
             teardown()
             failure = .interrupted
             onFailure?()
@@ -627,6 +682,7 @@ final class AmberDuplexListener {
             // A recognizer that keeps failing straight away would otherwise restart in a tight loop.
             if ProcessInfo.processInfo.systemUptime - segmentStartedAt < 1 { rapidFailures += 1 } else { rapidFailures = 0 }
             if rapidFailures >= Self.rapidFailureLimit {
+                lifecycle.stop(.failure)
                 teardown()
                 failure = .interrupted
                 onFailure?()
@@ -648,9 +704,11 @@ final class AmberDuplexListener {
     }
 
     /// The audio route or session was lost (call, Siri, unplugged headphones, background): stop and say so.
-    func interruptCapture() {
-        guard activeID != nil else { return }
-        diag("capture interrupted (route lost, call, Siri or background)")
+    func interruptCapture(reason: AmberCaptureLifecycle.StopReason = .interruption) {
+        // Always recorded, even when nothing is running: it invalidates a start that is in flight or queued, and the
+        // screen-lock / background reasons refuse new starts until the app is active again.
+        guard lifecycle.stop(reason) == .tearDown else { return }
+        diag("capture interrupted (\(reason): route lost, call, Siri, lock or background)")
         teardown()
         failure = .interrupted
         onFailure?()

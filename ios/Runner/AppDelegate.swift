@@ -386,12 +386,18 @@ private final class ContinuousDictationChannel {
   private let conversation: AmberHandsFreeConversation
   private var observers: [NSObjectProtocol] = []
   private var starting = false
+  /// The native result of `start` when a stop came first or the app was not active. Dart treats it as an interruption.
+  private static let cancelledResult = "canceled"
 
   private init(_ channel: FlutterMethodChannel) {
     self.channel = channel
     let duplex = AmberDuplexListener()
     listener = duplex
     conversation = AmberHandsFreeConversation(listener: duplex)
+    duplex.isAppActive = {
+      let app = UIApplication.shared
+      return app.applicationState == .active && app.isProtectedDataAvailable
+    }
     // The on-device diagnostic log (Dart shows it from the chat menu, Voice diagnostics; nothing leaves the device).
     duplex.onDiag = { [weak self] line in self?.channel.invokeMethod("diag", arguments: line) }
     duplex.diagContext = { [weak self] in self?.conversation.statusText ?? "" }
@@ -409,9 +415,11 @@ private final class ContinuousDictationChannel {
     }
     conversation.onFailure = { [weak self] in
       self?.diag("capture lost: telling Dart (interrupted)")
-      self?.stopObserving()
       self?.channel.invokeMethod("interrupted", arguments: nil)
     }
+    // Installed once, for the life of the app and BEFORE any start: a notification that arrives while a start is queued
+    // or in progress must not be missed (they used to be installed only after a successful start).
+    observeLifecycle()
   }
 
   private func diag(_ line: String) {
@@ -430,9 +438,15 @@ private final class ContinuousDictationChannel {
       Task { @MainActor in
         let started = await self.conversation.begin(localeIdentifier: locale)
         self.starting = false
-        if started { self.observe() }
         self.diag("start result=\(started) failure=\(String(describing: self.listener.failure)) \(self.conversation.statusText)")
-        reply(started)
+        if started {
+          reply(true)
+        } else if self.listener.failure == nil || self.listener.failure == .cancelled {
+          // A stop (cancel, background, lock, interruption) came first, or the app was not active: nothing is running.
+          reply(Self.cancelledResult)
+        } else {
+          reply(false)
+        }
       }
     case "stop":
       let text = conversation.currentText
@@ -459,33 +473,42 @@ private final class ContinuousDictationChannel {
   }
 
   private func finish() {
-    stopObserving()
     conversation.end()
+    // Also when the turn machine was already off: a stop must invalidate a start that is still in progress.
+    listener.stop()
   }
 
-  /// A call, Siri, unplugged headphones or the app leaving the foreground ends capture and says so.
-  private func observe() {
-    stopObserving()
+  /// Everything that must shut the microphone down, synchronously on the main thread (not through a queued Task, so
+  /// no start that was queued earlier can run after it): the app leaving the foreground or going inactive, the screen
+  /// locking, a call, Siri, an alarm, unplugged headphones. Coming back to the foreground only allows a new start.
+  private func observeLifecycle() {
     let center = NotificationCenter.default
-    for name in [
-      UIApplication.didEnterBackgroundNotification,
-      AVAudioSession.interruptionNotification,
-      AVAudioSession.routeChangeNotification
-    ] {
+    func add(_ name: Notification.Name, _ handler: @escaping @MainActor (ContinuousDictationChannel, Notification) -> Void) {
       observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] notice in
-        let began = AVAudioSession.InterruptionType.began.rawValue
-        let lost = AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue
-        if notice.name == AVAudioSession.interruptionNotification,
-           notice.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt != began { return }
-        if notice.name == AVAudioSession.routeChangeNotification,
-           notice.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt != lost { return }
-        Task { @MainActor in self?.listener.interruptCapture() }
+        MainActor.assumeIsolated { if let self { handler(self, notice) } }
       })
+    }
+    add(UIApplication.didEnterBackgroundNotification) { me, _ in me.listener.interruptCapture(reason: .background) }
+    add(UIApplication.willResignActiveNotification) { me, _ in me.listener.interruptCapture(reason: .resignActive) }
+    add(UIApplication.protectedDataWillBecomeUnavailableNotification) { me, _ in me.listener.interruptCapture(reason: .screenLock) }
+    add(UIApplication.didBecomeActiveNotification) { me, _ in me.resumeIfActive() }
+    add(UIApplication.protectedDataDidBecomeAvailableNotification) { me, _ in me.resumeIfActive() }
+    add(AVAudioSession.interruptionNotification) { me, notice in
+      let began = AVAudioSession.InterruptionType.began.rawValue
+      if notice.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt == began {
+        me.listener.interruptCapture(reason: .interruption)
+      }
+    }
+    add(AVAudioSession.routeChangeNotification) { me, notice in
+      let lost = AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue
+      if notice.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt == lost {
+        me.listener.interruptCapture(reason: .routeLoss)
+      }
     }
   }
 
-  private func stopObserving() {
-    for observer in observers { NotificationCenter.default.removeObserver(observer) }
-    observers.removeAll()
+  private func resumeIfActive() {
+    let app = UIApplication.shared
+    if app.applicationState == .active, app.isProtectedDataAvailable { listener.appBecameActive() }
   }
 }
