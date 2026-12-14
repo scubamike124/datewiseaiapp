@@ -55,8 +55,9 @@ class _NeuralVoiceOfferState extends State<NeuralVoiceOffer> {
     final voice = Provider.of<VoiceService?>(context, listen: false);
     final backend = voice is DeviceVoiceService ? voice.neural : null;
     final v = NeuralVoices.ownVoice(widget.coach);
-    if (backend != null && backend.library.isInstalled(v))
+    if (backend != null && backend.library.isInstalled(v)) {
       backend.warmInBackground(v.id);
+    }
   }
 
   @override
@@ -64,8 +65,9 @@ class _NeuralVoiceOfferState extends State<NeuralVoiceOffer> {
     final voice = Provider.of<VoiceService?>(context, listen: false);
     final backend = voice is DeviceVoiceService ? voice.neural : null;
     // With the keyboard open the room is for typing: the card comes back when it closes.
-    if (backend == null || MediaQuery.viewInsetsOf(context).bottom > 0)
+    if (backend == null || MediaQuery.viewInsetsOf(context).bottom > 0) {
       return const SizedBox.shrink();
+    }
     final library = backend.library;
     final neuralVoice = NeuralVoices.ownVoice(widget.coach);
     final app = context.watch<AppState>();
@@ -73,11 +75,13 @@ class _NeuralVoiceOfferState extends State<NeuralVoiceOffer> {
       listenable: library,
       builder: (context, _) {
         final state = library.stateOf(neuralVoice.id);
-        if (library.isInstalled(neuralVoice) || _dismissed)
+        if (library.isInstalled(neuralVoice) || _dismissed) {
           return const SizedBox.shrink();
+        }
         final failed = state.phase == NeuralInstallPhase.failed && _startedHere;
-        if (!state.busy && !failed && app.neuralVoiceDeclined)
+        if (!state.busy && !failed && app.neuralVoiceDeclined) {
           return const SizedBox.shrink();
+        }
         return _card(
           context,
           library,
