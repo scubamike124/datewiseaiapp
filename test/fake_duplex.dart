@@ -11,6 +11,7 @@ class DuplexFake implements SpeechService, DuplexSpeech {
   void Function(bool)? _turnStart;
   void Function(String, int, bool)? _final;
   void Function(String)? _words;
+  void Function()? _unsupported;
 
   @override
   bool get duplexActive => true;
@@ -47,6 +48,7 @@ class DuplexFake implements SpeechService, DuplexSpeech {
   }) async {
     starts++;
     _words = onWords;
+    _unsupported = onUnsupported;
     return startResult;
   }
 
@@ -66,6 +68,8 @@ class DuplexFake implements SpeechService, DuplexSpeech {
   @override
   Future<void> replyFailed(int turn) async => events.add('failed $turn');
 
+  /// The native capture is lost (a call, a route change): the screen's start callback reports it.
+  void lose() => _unsupported?.call();
   void partial(String words) => _words?.call(words);
   void turnStart({bool interrupted = false}) => _turnStart?.call(interrupted);
   void say(String text, int turn, {bool interrupted = false}) => _final?.call(text, turn, interrupted);

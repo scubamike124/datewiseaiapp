@@ -47,6 +47,18 @@ abstract class VoiceService {
   Future<bool> whenDone();
 
   Future<void> stop();
+
+  /// Silences the coach at once but keeps the reply, so [resume] can go on with it (barge-in: the user may have made
+  /// a noise, not spoken). The reply stays unfinished ([whenDone] waits) and text that streams in meanwhile is queued.
+  /// False when no reply is being spoken (nothing was paused).
+  Future<bool> pause();
+
+  /// The sentence being spoken now and the next queued one (empty when nothing is spoken): what her own voice sounds
+  /// like in the microphone, so a short leaked word of it is not taken for the user.
+  String get speakingNow;
+
+  /// Goes on with the reply that [pause] silenced, from the sentence that was cut off. No-op after a [stop].
+  Future<void> resume();
 }
 
 /// No text-to-speech (web, tests, unsupported platforms).
@@ -67,6 +79,12 @@ class NoVoiceService implements VoiceService {
   Future<bool> whenDone() async => true;
   @override
   Future<void> stop() async {}
+  @override
+  Future<bool> pause() async => false;
+  @override
+  String get speakingNow => '';
+  @override
+  Future<void> resume() async {}
 }
 
 /// How a coach sounds: the system-voice locales to try in order, the voice
@@ -922,6 +940,12 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
   @override
   Future<void> speakStreaming(String text, Coach coach, {required bool done, required Object key}) async {
     var reply = _reply;
+    if (reply != null && identical(reply, _held) && reply.key == key && !reply.done) {
+      // Paused by a possible barge-in: the text is queued; [resume] speaks it.
+      _addText(reply, text, done: done);
+      if (reply.resumePending && (reply.chunks.length > reply.heldAt || reply.done)) await resume();
+      return;
+    }
     if (reply != null && reply.key == key && (reply.gen != _generation || reply.done)) {
       // Stopped, replaced or already complete: never restarted from its first sentence.
       return;
@@ -993,11 +1017,13 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
 
   Future<void> _startReply(_ReplySpeech reply) async {
     var continued = false;
+    final owner = reply.gen;
     try {
       continued = await _beginReply(reply);
     } finally {
-      // Ended before its sentence loop started (nothing to speak, stopped, or an engine error).
-      if (!continued) reply.end(reply.gen == _generation);
+      // Ended before its sentence loop started (nothing to speak, stopped, or an engine error). A pause (and a resume
+      // under a new generation) that landed while this start was still awaiting took the reply over: it is not over.
+      if (!continued && reply.gen == owner && !identical(reply, _held)) reply.end(owner == _generation);
     }
   }
 
@@ -1029,7 +1055,10 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
     final firstDone = _chunkDone;
     await started;
     unawaited(_continueChunks(gen, reply, coach, profile, voice, language, firstDone)
-        .whenComplete(() => reply.end(gen == _generation)));
+        .whenComplete(() {
+      // A paused reply is not over: it goes on under a new generation ([resume]).
+      if (reply.gen == gen) reply.end(gen == _generation);
+    }));
     return true;
   }
 
@@ -1247,9 +1276,68 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
         Future<void>(() => _tts.stop()),
       ].map((f) => f.timeout(engineStopWait, onTimeout: () {}).catchError((_) {})));
 
+  /// The reply [pause] silenced (null when none), and where it goes on.
+  _ReplySpeech? _held;
+
+  @override
+  String get speakingNow {
+    final reply = _reply;
+    if (reply == null || reply.isOver) return '';
+    final i = identical(reply, _held) ? reply.heldAt : (reply.playing ?? 0);
+    return [for (var k = i; k <= i + 1 && k < reply.chunks.length; k++) reply.chunks[k].text].join(' ');
+  }
+
+  @override
+  Future<bool> pause() async {
+    final reply = _reply;
+    if (reply == null || reply.isOver || reply.canceled || reply.gen != _generation) return false;
+    _held = reply;
+    // The sentence is said again from its start only when it was cut off mid-speech; between two sentences the next one
+    // is where she goes on.
+    final playing = reply.playing;
+    final midSpeech = _chunkDone != null && !_chunkDone!.isCompleted;
+    reply.heldAt = playing == null ? 0 : (midSpeech ? playing : playing + 1);
+    reply.gen = -1; // the running sequencer no longer owns the reply and must not end it
+    _generation++; // silences it: every late audio event and chunk of the old generation is ignored
+    resetKokoroPrefetch();
+    _releaseChunk();
+    _fallback = null;
+    _audioWatchdog?.cancel();
+    _audioEndWatchdog?.cancel();
+    _speaking.value = false;
+    lipSync.end();
+    await _stopEngines();
+    return true;
+  }
+
+  @override
+  Future<void> resume() async {
+    final reply = _held;
+    _held = null;
+    if (reply == null || reply.canceled || !identical(reply, _reply)) return;
+    if (reply.chunks.length <= reply.heldAt) {
+      // Everything queued was already said. The rest of a streamed reply is spoken when it arrives.
+      if (reply.done) {
+        reply.end(true);
+      } else {
+        reply.resumePending = true;
+        _held = reply;
+      }
+      return;
+    }
+    reply.resumePending = false;
+    // The sentence that was cut off is spoken again from its start; the queued ones follow.
+    reply.chunks.removeRange(0, reply.heldAt);
+    reply.playing = null;
+    reply.prefetched = 1;
+    reply.gen = ++_generation;
+    await _startReply(reply);
+  }
+
   @override
   Future<void> stop() async {
     _generation++;
+    _held = null;
     _trialLimitPending = false;
     _reply?.cancel(); // wakes a sequencer waiting for more of a streamed reply
     resetKokoroPrefetch();
@@ -1269,7 +1357,16 @@ class _ReplySpeech {
   _ReplySpeech(this.coach, this.gen, this.key);
 
   final Coach coach;
-  final int gen;
+
+  /// The generation that owns this reply; -1 while it is paused.
+  int gen;
+
+  /// The chunk that was playing when the reply was paused.
+  int heldAt = 0;
+
+  /// Resumed with nothing queued yet: speaks as soon as the next chunk of the streamed reply arrives.
+  bool resumePending = false;
+  bool get isOver => _finished.isCompleted;
 
   /// The message being read ([DeviceVoiceService.speakStreaming]); null for [DeviceVoiceService.speak].
   final Object? key;
