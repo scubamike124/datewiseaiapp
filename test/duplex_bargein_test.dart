@@ -162,7 +162,50 @@ void main() {
     expect(voice.speaking.value, isFalse);
     await t.pump(BargeIn.window + BargeIn.cooldown);
     expect(voice.speaking.value, isFalse, reason: 'nothing resumes while the app is away');
+    expect(voice.resumes, 0, reason: 'a pause is dropped, never resumed, when listening ends');
   });
+
+  testWidgets('a lost microphone while she is paused ends the pause without resuming her', (t) async {
+    final (app, speech, voice) = await open(t);
+    await speaking(t, app, speech, voice);
+    speech.turnStart(interrupted: true);
+    await t.pump(const Duration(milliseconds: 20));
+    expect(voice.paused, isTrue);
+    speech.lose();
+    await t.pump(BargeIn.window + BargeIn.cooldown);
+    expect(voice.resumes, 0);
+    expect(voice.paused, isFalse, reason: 'the paused reply was dropped');
+  });
+
+  testWidgets('deleting all conversations while she is paused drops the pause without resuming her', (t) async {
+    final (app, speech, voice) = await open(t);
+    await speaking(t, app, speech, voice);
+    speech.turnStart(interrupted: true);
+    await t.pump(const Duration(milliseconds: 20));
+    expect(voice.paused, isTrue);
+    await app.state.deleteAllConversations();
+    await t.pump(BargeIn.window + BargeIn.cooldown);
+    expect(voice.resumes, 0);
+    expect(voice.speaking.value, isFalse);
+    expect(voice.paused, isFalse);
+  });
+
+  for (final word in ['wait', 'no', 'stop', 'para', 'espera', 'no espera', 'hold on']) {
+    testWidgets('a short real interruption "$word" stops her even when her reply contains that word', (t) async {
+      final (app, speech, voice) = await open(t);
+      await speaking(t, app, speech, voice);
+      speech.turnStart(interrupted: true);
+      speech.partial(word);
+      await t.pump(const Duration(milliseconds: 20));
+      expect(voice.speaking.value, isFalse);
+      expect(voice.resumes, 0);
+      speech.say(word, 2, interrupted: true);
+      await settleReply(t, app.state);
+      expect(users(app), ['First question', word], reason: 'the final is sent, not dropped as an echo');
+      voice.finish();
+      await t.pump(const Duration(seconds: 4));
+    });
+  }
 
   testWidgets('Stop while a reply is streaming and the voice detector fired cancels at once and she stays silent', (t) async {
     final (app, speech, voice) = await open(t);
@@ -201,13 +244,35 @@ void main() {
       expect(BargeIn.hasWords('espera un momento'), isTrue);
     });
 
+    test('short real interruptions are never taken for her voice, even when her text contains the word', () {
+      const en = 'Wait for them to answer. Do not stop listening; no rush, hold on to the topic.';
+      const es = 'Espera su respuesta. No espera mucho, para ellos es normal; para y escucha.';
+      for (final w in ['wait', 'no', 'stop', 'hold on', 'no rush']) {
+        expect(BargeIn.confirms(w, en), isTrue, reason: w);
+      }
+      for (final w in ['para', 'espera', 'no espera', 'para y']) {
+        expect(BargeIn.confirms(w, es), isTrue, reason: w);
+      }
+    });
+
+    test('echo with one misheard word is still her voice', () {
+      const coach = 'Start with a simple question about their weekend, then listen and follow up.';
+      expect(BargeIn.isEcho('start with a simple question', coach), isTrue);
+      expect(BargeIn.isEcho('start with a simple answer', coach), isTrue, reason: '5 words, one wrong');
+      expect(BargeIn.isEcho('start with the simple question about', coach), isTrue, reason: '6 words, one wrong');
+      expect(BargeIn.isEcho('about their weekend', coach), isTrue);
+      expect(BargeIn.isEcho('about her weekend then', coach), isTrue, reason: '4 words, one wrong');
+      expect(BargeIn.isEcho('can we talk about something', coach), isFalse);
+      expect(BargeIn.isEcho('a simple question', 'Ask a simple question first. A simple question works.'), isTrue);
+    });
+
     test('echo: a run of the coach\'s words, or most of its word pairs', () {
       const coach = 'Start with a simple question about their weekend, then listen and follow up.';
       expect(BargeIn.isEcho('about their weekend then listen', coach), isTrue);
       expect(BargeIn.isEcho('start with a simple question about the weekend then listen', coach), isTrue, reason: 'one misheard word');
       expect(BargeIn.isEcho('can we talk about something else', coach), isFalse);
       expect(BargeIn.confirms('hold on I disagree', coach), isTrue);
-      expect(BargeIn.confirms('simple question', coach), isFalse);
+      expect(BargeIn.confirms('simple question', coach), isTrue, reason: 'two words are never taken for her voice');
     });
   });
 }

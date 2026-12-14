@@ -93,6 +93,54 @@ void main() {
     expect(await s.whenDone(), isTrue);
   });
 
+  test('pause between two sentences continues with the next one instead of repeating the one already heard', () async {
+    final s = DeviceVoiceService.forTesting(FlutterTts(), voices);
+    await s.speakStreaming('First sentence here. Second', Coaches.ava, done: false, key: 'm1');
+    await native('speak.onStart');
+    await native('speak.onComplete'); // first sentence heard; the next has not arrived
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(await s.pause(), isTrue);
+    await s.resume();
+    expect(spoken, ['First sentence here.'], reason: 'nothing to say yet');
+    var done = false;
+    unawaited(s.whenDone().then((_) => done = true));
+    await s.speakStreaming('First sentence here. Second one follows.', Coaches.ava, done: false, key: 'm1');
+    await s.speakStreaming('First sentence here. Second one follows.', Coaches.ava, done: true, key: 'm1');
+    expect(spoken, ['First sentence here.', 'Second one follows.']);
+    await native('speak.onStart');
+    await native('speak.onComplete');
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(done, isTrue);
+  });
+
+  test('pause and resume while the first start is still awaiting do not end the reply early', () async {
+    final s = DeviceVoiceService.forTesting(FlutterTts(), voices);
+    final gate = Completer<void>();
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'speak') spoken.add('${call.arguments}');
+      if (call.method == 'stop') await gate.future; // the engine is slow to stop: the start is mid-await
+      return 1;
+    });
+    unawaited(s.speak('First sentence here. Second one follows.', Coaches.ava));
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+    var done = false;
+    unawaited(s.whenDone().then((_) => done = true));
+    unawaited(s.pause());
+    unawaited(s.resume());
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+    gate.complete();
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(done, isFalse, reason: 'the stale start must not end the resumed reply');
+    expect(spoken, ['First sentence here.'], reason: 'spoken once, by the resumed start');
+    await native('speak.onStart');
+    await native('speak.onComplete');
+    await native('speak.onStart');
+    await native('speak.onComplete');
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(spoken, ['First sentence here.', 'Second one follows.']);
+    expect(done, isTrue, reason: 'over only when the speech really ended');
+  });
+
   test('stop after pause ends the reply for good: resume does nothing', () async {
     final s = DeviceVoiceService.forTesting(FlutterTts(), voices);
     await s.speak('First sentence here. Second one follows.', Coaches.ava);

@@ -937,6 +937,7 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
     if (reply != null && identical(reply, _held) && reply.key == key && !reply.done) {
       // Paused by a possible barge-in: the text is queued; [resume] speaks it.
       _addText(reply, text, done: done);
+      if (reply.resumePending && (reply.chunks.length > reply.heldAt || reply.done)) await resume();
       return;
     }
     if (reply != null && reply.key == key && (reply.gen != _generation || reply.done)) {
@@ -1010,11 +1011,13 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
 
   Future<void> _startReply(_ReplySpeech reply) async {
     var continued = false;
+    final owner = reply.gen;
     try {
       continued = await _beginReply(reply);
     } finally {
-      // Ended before its sentence loop started (nothing to speak, stopped, or an engine error).
-      if (!continued && !identical(reply, _held)) reply.end(reply.gen == _generation);
+      // Ended before its sentence loop started (nothing to speak, stopped, or an engine error). A pause (and a resume
+      // under a new generation) that landed while this start was still awaiting took the reply over: it is not over.
+      if (!continued && reply.gen == owner && !identical(reply, _held)) reply.end(owner == _generation);
     }
   }
 
@@ -1275,7 +1278,11 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
     final reply = _reply;
     if (reply == null || reply.isOver || reply.canceled || reply.gen != _generation) return false;
     _held = reply;
-    reply.heldAt = reply.playing ?? 0;
+    // The sentence is said again from its start only when it was cut off mid-speech; between two sentences the next one
+    // is where she goes on.
+    final playing = reply.playing;
+    final midSpeech = _chunkDone != null && !_chunkDone!.isCompleted;
+    reply.heldAt = playing == null ? 0 : (midSpeech ? playing : playing + 1);
     reply.gen = -1; // the running sequencer no longer owns the reply and must not end it
     _generation++; // silences it: every late audio event and chunk of the old generation is ignored
     resetKokoroPrefetch();
@@ -1294,8 +1301,19 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
     final reply = _held;
     _held = null;
     if (reply == null || reply.canceled || !identical(reply, _reply)) return;
+    if (reply.chunks.length <= reply.heldAt) {
+      // Everything queued was already said. The rest of a streamed reply is spoken when it arrives.
+      if (reply.done) {
+        reply.end(true);
+      } else {
+        reply.resumePending = true;
+        _held = reply;
+      }
+      return;
+    }
+    reply.resumePending = false;
     // The sentence that was cut off is spoken again from its start; the queued ones follow.
-    if (reply.chunks.isNotEmpty) reply.chunks.removeRange(0, reply.heldAt.clamp(0, reply.chunks.length - 1));
+    reply.chunks.removeRange(0, reply.heldAt);
     reply.playing = null;
     reply.prefetched = 1;
     reply.gen = ++_generation;
@@ -1331,6 +1349,9 @@ class _ReplySpeech {
 
   /// The chunk that was playing when the reply was paused.
   int heldAt = 0;
+
+  /// Resumed with nothing queued yet: speaks as soon as the next chunk of the streamed reply arrives.
+  bool resumePending = false;
   bool get isOver => _finished.isCompleted;
 
   /// The message being read ([DeviceVoiceService.speakStreaming]); null for [DeviceVoiceService.speak].

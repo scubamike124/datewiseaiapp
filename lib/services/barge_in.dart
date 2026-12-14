@@ -25,20 +25,23 @@ class BargeIn {
   static bool hasWords(String heard) =>
       words(heard).where((w) => !_fillers.contains(w)).join().length >= 2;
 
-  /// True when [heard] is the coach's own voice coming back: its words are a run of [coachText], or most of its word
-  /// pairs are (the recognizer may get a word wrong).
+  /// True when [heard] is the coach's own voice coming back: three or more words that line up, in order, with a run of
+  /// [coachText] (at least 75%, so one misheard word does not hide it). One or two words are never taken for her voice:
+  /// a short real interruption ("no", "wait", "stop", "espera") often appears in what she just said.
   static bool isEcho(String heard, String coachText) {
     final h = words(heard);
     final c = words(coachText);
-    if (h.isEmpty || c.isEmpty) return false;
-    if (' ${c.join(' ')} '.contains(' ${h.join(' ')} ')) return true;
-    if (h.length < 4) return false;
-    final pairs = {for (var i = 0; i + 1 < c.length; i++) '${c[i]} ${c[i + 1]}'};
-    var hits = 0;
-    for (var i = 0; i + 1 < h.length; i++) {
-      if (pairs.contains('${h[i]} ${h[i + 1]}')) hits++;
+    if (h.length < 3 || c.length < h.length - 1) return false;
+    final needed = (0.75 * h.length).ceil();
+    for (var offset = -1; offset + h.length <= c.length; offset++) {
+      var hits = 0;
+      for (var i = 0; i < h.length; i++) {
+        final j = offset + i;
+        if (j >= 0 && c[j] == h[i]) hits++;
+      }
+      if (hits >= needed) return true;
     }
-    return hits >= 0.7 * (h.length - 1);
+    return false;
   }
 
   /// [heard] is the user talking over the coach: real words that are not the coach's own.
