@@ -363,9 +363,11 @@ void main() {
       // The recognizer is scripted. AVSpeechSynthesizer and playback are real.
       _audio.reset();
       await _settle(t, const Duration(milliseconds: 900));
+      await _shot(t, 'voice-$id-0-ready');
       final clock = Stopwatch()..start();
       await t.tap(mic);
       await _until(t, () => _audio.starts > 0, 'first native audio', timeout: const Duration(seconds: 40));
+      await _shot(t, 'voice-$id-1-replying');
       r['firstNativeAudioMs'] = clock.elapsedMilliseconds;
       await _until(t, () => !app.state.isResponding, 'reply completed');
       _expectFullReply(t, app, prompt);
@@ -389,10 +391,12 @@ void main() {
       });
 
       await _until(t, () => _speech.starts > startsBefore, 'microphone re-opened after the reply');
+      await _shot(t, 'voice-$id-3-listening');
       await _until(t, () => _userCount(app) == 2, 'follow-up sent on the pause');
       await _until(t, () => !app.state.isResponding && _voice.speaking.value, 'follow-up playback');
       _expectFullReply(t, app, followUp);
       expect(_userCount(app), 2);
+      await _shot(t, 'voice-$id-4-second-reply');
       await _tap(t, const ValueKey('voice-stop'));
       await _until(t, () => !_voice.speaking.value, 'Stop silenced the follow-up');
       expect(_userCount(app), 2);
