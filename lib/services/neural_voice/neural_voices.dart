@@ -124,6 +124,10 @@ ghosting || ɡˈ o ʊ s t ɪ ŋ
     lexicon: englishLexicon,
   );
 
+  /// RELEASE BLOCKER: es_MX-claude-high is INTERNAL-TESTFLIGHT-ONLY until its license lineage is cleared (its MODEL_CARD
+  /// says only "See URL"; the base checkpoint is not documented). It must NOT ship in an external TestFlight, App Store
+  /// or any public build: swap this entry (or get a written lineage answer) first. There is no build flag for external
+  /// releases in this repository to enforce it, so this comment and docs/voice/NEURAL_VOICE.md are the guard.
   /// Lineage undocumented: internal TestFlight only. The license-clean candidate and the swap steps are in
   /// docs/voice/NEURAL_VOICE.md ("Sofía's voice: license-clean female replacement research").
   static const esFemale = NeuralVoice(

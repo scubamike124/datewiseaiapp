@@ -737,7 +737,9 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     _starting = false;
     VoiceDiagnostics.log('dart: speech start result=$result');
     if (result != SpeechStart.started) {
-      _listenFailed(result);
+      final speech = _speech;
+      // A native start that was canceled (a stop came first) is an interruption, not an unsupported language.
+      _listenFailed(result, interrupted: speech is DeviceSpeechService && speech.interrupted);
       return;
     }
     if (!_keepListening) {

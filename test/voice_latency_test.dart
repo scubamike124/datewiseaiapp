@@ -509,7 +509,7 @@ void main() {
 
     test('iOS continuous dictation preserves locale and Apple recognition availability', () {
       final speech = File('lib/services/speech_service.dart').readAsStringSync();
-      expect(speech, contains("invokeMethod<bool>('start', locale.replaceAll('_', '-'))"));
+      expect(speech, contains("invokeMethod<Object?>('start', locale.replaceAll('_', '-'))"));
       // The recognition loop is AI LIVE's duplex listener; the locale comes from Dart and on-device mode is used only
       // where the device supports it for that locale.
       final swift = File('ios/Runner/AmberDuplexListener.swift').readAsStringSync();

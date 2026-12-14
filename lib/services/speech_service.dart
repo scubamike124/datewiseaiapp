@@ -370,11 +370,19 @@ class DeviceSpeechService implements SpeechService, DuplexSpeech {
       try {
         // The native listener owns the audio session before the first sound, so the coach shares it from here.
         audioSessionShared = true;
-        if (await _dictation.invokeMethod<bool>('start', locale.replaceAll('_', '-')) == true) {
+        final started = await _dictation.invokeMethod<Object?>('start', locale.replaceAll('_', '-'));
+        if (started == true) {
           VoiceDiagnostics.log('native start: ok');
           return SpeechStart.started;
         }
-        VoiceDiagnostics.log('native start: returned false');
+        if (started == 'canceled') {
+          // A cancel, the app leaving the foreground, a screen lock or an interruption came before the microphone was
+          // up (or the app was not active): native tore down whatever it had begun. Same as a lost route: one tap resumes.
+          VoiceDiagnostics.log('native start: canceled (nothing is running)');
+          _interrupted = true;
+        } else {
+          VoiceDiagnostics.log('native start: returned false');
+        }
       } on PlatformException catch (e) {
         VoiceDiagnostics.log('native start: PlatformException ${e.code} ${e.message}');
         // The input route disappeared or Apple speech could not start.
