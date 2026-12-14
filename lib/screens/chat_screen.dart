@@ -9,6 +9,7 @@ import '../models/coach.dart';
 import '../models/reply_options.dart';
 import '../services/coach_limit_messages.dart';
 import '../services/ai_config.dart';
+import '../services/barge_in.dart';
 import '../services/backend_ai_service.dart' show BackendAIService;
 import '../services/coach_usage.dart';
 import '../services/reply_language.dart';
@@ -122,12 +123,77 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   /// The last native turn number that was sent: the same turn delivered twice is sent once.
   int _lastDuplexTurn = -1;
 
-  /// The user began to speak ([interrupted]: over the coach). Barge-in stops the coach and the reply at once.
+  /// The coach is paused because the user may have started to speak: the reply is kept until words confirm it.
+  bool _bargeHeld = false;
+
+  /// Words confirmed the interruption: the old reply is gone and the next final is the user's new turn.
+  bool _bargeConfirmed = false;
+
+  /// Ends the pause (the coach goes on) when no words came within [BargeIn.window].
+  Timer? _bargeTimer;
+
+  /// A pause found no words: the native listener now takes the coach for silent and reports a loud moment as a plain
+  /// turn start, not as a barge-in. Until the next final those count too.
+  bool _bargeRejected = false;
+
+  /// Active for [BargeIn.cooldown] after a pause that found no words: the same noise does not pause her again.
+  Timer? _bargeQuiet;
+
+  /// A reply is being fetched, spoken or paused (so what the microphone hears may be her own voice).
+  bool get _coachActive =>
+      !_bargeConfirmed && (_state.isResponding || _voice.speaking.value || _duplexTurn != null || _bargeHeld);
+
+  /// What the coach is saying (her latest message), to tell her own voice coming back from the user.
+  String get _coachText {
+    final messages = _state.activeThread?.messages ?? const <ChatMessage>[];
+    for (var i = messages.length - 1; i >= 0; i--) {
+      if (!messages[i].isUser) return messages[i].text;
+    }
+    return '';
+  }
+
+  /// The user's voice began ([interrupted]: over the coach). The loudness alone cannot tell the user from a cough,
+  /// room noise or the coach's own voice, so the coach is only PAUSED at once (she is silent the moment the user
+  /// really speaks) and the reply is kept. Recognized words confirm the interruption ([_bargeWords]); with none within
+  /// [BargeIn.window] she goes on by herself from the sentence she was saying.
   void _onDuplexTurnStart(bool interrupted) {
     VoiceDiagnostics.log('dart: turnStart interrupted=$interrupted ${_diagState()}');
-    if (!mounted || !_listening || _duplex == null) return;
-    if (!interrupted) return;
+    if (!mounted || !_listening || _duplex == null || !_coachActive || _bargeTimer != null) return;
+    // After a pause that found no words, the native listener no longer treats the coach as speaking and reports every
+    // loud moment as a plain turn start: those count as one, after a cool-down (words always stop her).
+    if (!interrupted && (!_bargeRejected || (_bargeQuiet?.isActive ?? false))) return;
+    VoiceTiming.mark('barge_in_pause');
+    _bargeHeld = true;
+    unawaited(_voice.pause());
+    _bargeTimer = Timer(BargeIn.window, () {
+      _bargeTimer = null;
+      _bargeEnd();
+    });
+  }
+
+  /// No words came: the coach goes on from where she stopped, the microphone never closed.
+  void _bargeEnd() {
+    _bargeTimer?.cancel();
+    _bargeTimer = null;
+    if (!_bargeHeld) return;
+    _bargeHeld = false;
+    _bargeRejected = true;
+    VoiceDiagnostics.log('dart: no words after the pause, the coach goes on ${_diagState()}');
+    _bargeQuiet?.cancel();
+    _bargeQuiet = Timer(BargeIn.cooldown, () {});
+    unawaited(_voice.resume());
+  }
+
+  /// Words heard while the coach is active (partial transcript): when they are the user's, not noise or her own voice,
+  /// the coach stops for good and the old reply is canceled.
+  void _bargeWords(String heard) {
+    if (!mounted || _duplex == null || !_coachActive || !BargeIn.confirms(heard, _coachText)) return;
     VoiceTiming.mark('barge_in');
+    VoiceDiagnostics.log('dart: words confirm the interruption: stop the coach, cancel the reply ${_diagState()}');
+    _bargeTimer?.cancel();
+    _bargeTimer = null;
+    _bargeHeld = false;
+    _bargeConfirmed = true;
     unawaited(_stopVoice());
     unawaited(_state.cancelReply());
   }
@@ -139,7 +205,30 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     final words = text.trim();
     if (words.isEmpty || turn == _lastDuplexTurn) return;
     _lastDuplexTurn = turn;
+    _bargeRejected = false;
+    final duplex = _duplex!;
+    if (_coachActive && !BargeIn.confirms(words, _coachText)) {
+      // The coach's own voice (or a stray sound) recognized as a turn: not sent. She goes on, and the listener hears
+      // that she is speaking again, so its stricter rule for her voice applies.
+      VoiceDiagnostics.log('dart: final is the coach\'s own voice or noise, ignored ${_diagState()}');
+      _bargeEnd();
+      _duplexTurn = turn;
+      if (_state.isResponding) {
+        _duplexStarted = false;
+      } else {
+        _duplexStarted = true;
+        unawaited(duplex.replyStarted(turn));
+        _duplexReplyEnded(spoken: _voice.whenDone());
+      }
+      return;
+    }
     VoiceTiming.mark('end_of_turn');
+    final stopCoach = _coachActive;
+    _bargeTimer?.cancel();
+    _bargeTimer = null;
+    _bargeHeld = false;
+    _bargeConfirmed = false;
+    if (stopCoach) unawaited(_stopVoice());
     // The interrupted reply is stopped first, so its end is not taken for the end of this turn's reply.
     if (_state.isResponding) await _state.cancelReply();
     if (!mounted || !_listening) return;
@@ -361,6 +450,11 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   }
 
   void _clearTurnTimers() {
+    _bargeEnd(); // a paused coach never stays paused when listening ends (a caller that stops her does so after)
+    _bargeQuiet?.cancel();
+    _bargeQuiet = null;
+    _bargeConfirmed = false;
+    _bargeRejected = false;
     _endOfTurnTimer?.cancel();
     _endOfTurnTimer = null;
     _idleTimer?.cancel();
@@ -704,6 +798,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       fallbackLocales: locales.sublist(1),
       onWords: (w) {
         if (w.isNotEmpty && gen == _listenGen) VoiceTiming.mark('transcription_first_partial');
+        if (gen == _listenGen) _bargeWords(w);
         if (mounted && gen == _listenGen && !ended.isCompleted) {
           setState(() => _partial = w);
           _armEndOfTurn(gen);

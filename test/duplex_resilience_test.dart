@@ -169,7 +169,9 @@ void main() {
     expect(voice.speaking.value, isTrue);
 
     speech.turnStart(); // not flagged as over the coach: not a barge-in
-    speech.partial('tell me something');
+    // What the microphone hears of her own voice is her own words (a recognized run of her reply).
+    final reply = app.state.activeThread!.messages.lastWhere((m) => !m.isUser).text;
+    speech.partial(reply.split(RegExp(r'\s+')).take(6).join(' '));
     await t.pump(const Duration(milliseconds: 200));
     expect(voice.speaking.value, isTrue, reason: 'her own voice coming back is not an interruption');
     expect(app.state.activeThread!.messages.where((m) => m.isUser), hasLength(1));
@@ -180,7 +182,7 @@ void main() {
     await t.pump(const Duration(seconds: 1));
   });
 
-  testWidgets('a noise-only interruption stops the coach, sends nothing, and the listener is told she is done (it listens again)',
+  testWidgets('a noise-only interruption pauses the coach, sends nothing, cancels nothing; she goes on and the listener hears she is done',
       (t) async {
     final speech = DuplexFake();
     final voice = ScriptedVoice();
@@ -193,11 +195,16 @@ void main() {
 
     speech.turnStart(interrupted: true); // a cough, a door
     await t.pump(const Duration(milliseconds: 50));
+    expect(voice.speaking.value, isFalse, reason: 'silent at once');
     speech.say('', 2, interrupted: true); // no words came out of it
-    await t.pump(const Duration(milliseconds: 100));
-    expect(voice.speaking.value, isFalse);
+    await t.pump(const Duration(milliseconds: 1500));
+    expect(voice.speaking.value, isTrue, reason: 'no words: she goes on by herself');
     expect(app.state.activeThread!.messages.where((m) => m.isUser), hasLength(1), reason: 'nothing new was sent');
-    expect(speech.events, contains('finished 1'), reason: 'the cut reply is closed, so the listener is not left waiting for her');
+    expect(app.state.activeThread!.messages.last.status, MessageStatus.ok, reason: 'the reply was never canceled');
+    expect(speech.events, isNot(contains('finished 1')), reason: 'still speaking');
+    voice.finish();
+    await t.pump(const Duration(milliseconds: 50));
+    expect(speech.events, contains('finished 1'), reason: 'the listener is told when she is done');
 
     // The conversation goes on with the next real turn, on the same microphone start.
     speech.say('Sorry, as I was saying', 3);
@@ -205,7 +212,7 @@ void main() {
     expect(app.state.activeThread!.messages.where((m) => m.isUser).map((m) => m.text), ['Tell me something', 'Sorry, as I was saying']);
     expect(speech.starts, 1);
     voice.finish();
-    await t.pump(const Duration(seconds: 1));
+    await t.pump(const Duration(seconds: 4));
   });
 
   for (final c in const [('ava', 'en'), ('ethan', 'en'), ('sofia', 'es'), ('diego', 'es')]) {

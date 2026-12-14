@@ -369,6 +369,10 @@ class _RecordingVoice implements VoiceService, LipSyncSource {
   Future<bool> whenDone() => _inner.whenDone();
   @override
   Future<void> stop() => _inner.stop();
+  @override
+  Future<bool> pause() => _inner.pause();
+  @override
+  Future<void> resume() => _inner.resume();
 }
 
 /// Recognition stand-in: one utterance per listening session, heard at once (the simulator has no microphone).

@@ -79,8 +79,31 @@ class ScriptedVoice implements VoiceService, LipSyncSource {
     _end(true);
   }
 
+  /// Paused by a possible barge-in, and how often it went on / was paused.
+  bool paused = false;
+  int pauses = 0;
+  int resumes = 0;
+
+  @override
+  Future<bool> pause() async {
+    if (!_speaking.value) return false;
+    paused = true;
+    pauses++;
+    _speaking.value = false;
+    return true;
+  }
+
+  @override
+  Future<void> resume() async {
+    if (!paused) return;
+    paused = false;
+    resumes++;
+    _speaking.value = true;
+  }
+
   @override
   Future<void> stop() async {
+    paused = false;
     lipSync.end();
     _speaking.value = false;
     _end(false);
