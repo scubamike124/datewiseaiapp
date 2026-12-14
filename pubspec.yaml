@@ -145,6 +145,12 @@ flutter:
     - assets/voice_clips/ethan/
     - assets/voice_clips/sofia/
     - assets/voice_clips/diego/
+    # Natural coach voices (Piper models run by sherpa-onnx, ~250 MB), fetched at build time by
+    # tool/voices/fetch_voices.py and never committed. Without them the Apple voice speaks.
+    - assets/voices/en_US-arctic-medium/
+    - assets/voices/es_MX-claude-high/
+    - assets/voices/es_MX-ald-medium/
+    - assets/voices/lexicon/
 
   # Bundled OFL fonts (licenses in assets/fonts/OFL-*.txt).
   fonts:

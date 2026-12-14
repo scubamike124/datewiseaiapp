@@ -44,7 +44,7 @@ class NeuralSpeechAudioBackend with WidgetsBindingObserver implements SpeechAudi
     } catch (_) {} // no binding (a plain Dart run)
   }
 
-  /// The voice packs on this device (the Settings card downloads into it).
+  /// The voice models inside the app.
   final NeuralVoiceLibrary library;
   final NeuralSynth _synth;
   final PcmPlayer _player;

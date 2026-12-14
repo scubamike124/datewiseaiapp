@@ -224,7 +224,7 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
   /// True once repeated render/play failures switched the neural voice off until the app restarts (Settings says so).
   bool get neuralSwitchedOff => _neural && _audioFailed;
 
-  /// The on-device neural voice, when this device has one (iPhone); the Settings card downloads its voice packs.
+  /// The on-device neural voice, when this device has one (iPhone).
   NeuralSpeechAudioBackend? get neural {
     final audio = _audio;
     return audio is NeuralSpeechAudioBackend ? audio : null;
@@ -588,7 +588,7 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
       // engine next to the hands-free microphone (AmberDuplexListener). The Kokoro and native-audio backends stay in the
       // code (and their tests) but are never created here.
       if (defaultTargetPlatform == TargetPlatform.iOS) debugPrint('DateWise voice path: device voice (native Apple TTS)');
-      // The on-device neural voice (iPhone, once its voice pack is downloaded) goes behind the same audio-path contract;
+      // The on-device neural voice (iPhone; its voices are inside the app) goes behind the same audio-path contract;
       // null elsewhere, so every sentence is spoken by the Apple voice as before.
       NeuralVoiceNotices.register();
       final neural = await createNeuralBackend(keepSession: () => DeviceSpeechService.audioSessionShared);
@@ -839,7 +839,7 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
     if (n != null) {
       b.writeln('\nNatural voice (on this phone)');
       for (final v in NeuralVoices.all) {
-        b.writeln('${v.id} ${v.name}: ${n.library.isInstalled(v) ? 'installed' : 'not downloaded'}');
+        b.writeln('${v.id} ${v.name}: ${n.library.isInstalled(v) ? 'bundled' : 'MISSING from the app'}');
       }
       b.writeln(neuralSwitchedOff
           ? 'Switched off for this session after repeated problems (the phone voice is used).'

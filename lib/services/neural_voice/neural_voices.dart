@@ -2,9 +2,10 @@ import 'package:flutter/foundation.dart';
 
 import '../../models/coach.dart';
 
-/// One on-device neural voice: a Piper model (MIT-licensed engine, sherpa-onnx runtime, Apache-2.0) and where its
-/// voice pack is downloaded from. The app bundles none of them: a pack is fetched once, over HTTPS, and checked
-/// against the pinned SHA-256 before it is unpacked.
+/// One on-device neural voice: a Piper model (MIT-licensed engine, sherpa-onnx runtime, Apache-2.0) and the pinned archive it
+/// is built from. The models are bundled inside the app (`assets/voices`): `tool/voices/fetch_voices.py` fetches the
+/// archive over HTTPS at build time and checks it against the pinned SHA-256 and size below; nothing is downloaded on the
+/// phone.
 ///
 /// Licenses were read from each voice's MODEL_CARD in rhasspy/piper-voices; only voices whose training data allows
 /// commercial use are listed (Piper's popular `ryan`, `hfc_*` and `l2arctic` voices are CC BY-NC and are NOT used).
@@ -65,9 +66,6 @@ class NeuralVoice {
 
   /// English only: the word-to-phoneme list sherpa-onnx uses instead of the (GPL) espeak-ng phonemizer.
   final NeuralDownload? lexicon;
-
-  /// Bytes to download for this voice (pack, plus the lexicon the first time).
-  int get downloadBytes => archiveBytes + (lexicon?.bytes ?? 0);
 
   Uri get uri => Uri.parse(archiveUrl);
 }
@@ -155,8 +153,9 @@ ghosting || ɡˈ o ʊ s t ɪ ŋ
 
   /// RELEASE BLOCKER: es_MX-claude-high is INTERNAL-TESTFLIGHT-ONLY until its license lineage is cleared (its MODEL_CARD
   /// says only "See URL"; the base checkpoint is not documented). It must NOT ship in an external TestFlight, App Store
-  /// or any public build: swap this entry (or get a written lineage answer) first. There is no build flag for external
-  /// releases in this repository to enforce it, so this comment and docs/voice/NEURAL_VOICE.md are the guard.
+  /// or any public build: swap this entry (or get a written lineage answer) first. The model is inside the app binary now;
+  /// the signed workflow (.github/workflows/ios-build.yml) fails a production build and labels every signed build "INTERNAL
+  /// TESTFLIGHT ONLY", and docs/voice/NEURAL_VOICE.md has the release checklist.
   /// Lineage undocumented: internal TestFlight only. The license-clean candidate and the swap steps are in
   /// docs/voice/NEURAL_VOICE.md ("Sofía's voice: license-clean female replacement research").
   static const esFemale = NeuralVoice(
@@ -202,6 +201,6 @@ ghosting || ɡˈ o ʊ s t ɪ ŋ
   static NeuralVoice forCoach(Coach coach, CoachLanguage language) =>
       all.firstWhere((v) => v.language == language && v.gender == coach.gender);
 
-  /// The voice a coach uses in their own language (the one the download card offers first).
+  /// The voice a coach uses in their own language .
   static NeuralVoice ownVoice(Coach coach) => forCoach(coach, coach.language);
 }

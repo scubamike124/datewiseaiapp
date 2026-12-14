@@ -1,7 +1,8 @@
 # On-device neural coach voice
 
 On the phone, no server. Piper voices (MIT engine) run by sherpa-onnx (Apache-2.0) behind the app's existing
-speech path. Until a voice is downloaded, or if it fails, every sentence is spoken by the Apple voice exactly as before.
+speech path. The four voices are **inside the app** (no download, no consent card, no prompt): ready from the first launch, offline.
+If a bundled model fails to load or to speak, the sentence is spoken by the Apple voice exactly as before.
 
 Status: built and tested on a host (Linux x86-64), **not heard or timed on an iPhone**. The owner judges the sound.
 
@@ -17,9 +18,7 @@ Status: built and tested on a host (Linux x86-64), **not heard or timed on an iP
 **Changed 2026-12-14 (owner: both English coaches sounded British).** Ava and Ethan were `en_US-kristin-medium` and `en_US-joe-medium`.
 They are now two speakers of one multi-speaker model, `en_US-arctic-medium` (the Piper catalog's 18-speaker CMU ARCTIC voice, trained
 with the `en-us` espeak voice), selected by the speaker id `NeuralVoice.speakerId` (passed to sherpa-onnx as `sid`). Each coach still
-installs on their own (80 MB each; only the selected coach's voice downloads); the shared pack is not de-duplicated between the two.
-A device that has the old Kristin or Joe install under the same voice id offers the new download again (`ready.json` records the pack's
-SHA-256 and a mismatch means "not installed").
+share ONE bundled copy of the pack (a speaker id picks the voice).
 
 Ava reading Spanish uses Sofía's voice, Ethan reading Spanish uses Diego's (same rule as the Apple voices). Four coaches,
 four different voices in their own language. English adds `lexicon-en-us.txt` (6.3 MB, shared by both English voices).
@@ -54,34 +53,59 @@ The lexicon is published with `overwrite: true` in the sherpa-onnx release; if i
 SHA-256 no longer matches, the download fails closed, and the Apple voice is used. Re-pin or copy it to the app's own
 release assets when that happens.
 
-## Download, checking, install
+## Bundled in the app (owner directive 2026-12-14: no customer download)
 
-**Default experience (chat).** When a person is in a conversation with a coach whose voice (in the coach's language) is not on the
-phone, a consent card appears above the composer (`lib/avatar/neural_voice_offer.dart`, English and Spanish): what it is, the size,
-Wi-Fi advice, a mobile-data warning when iOS reports an expensive connection, and Download / Not now. Nothing downloads without the
-tap. Only that coach's voice is fetched (never all four; the shared English word list only with an English voice). The conversation
-is never held up: until the pack is installed every sentence is spoken by the Apple voice, then the neural voice takes over from
-the next sentence (never mid-sentence). Progress and Cancel show on the card. "Not now" is remembered (`dw_neural_voice_declined`);
-the card then appears only in Settings. The card is hidden while the keyboard is open.
+`assets/voices/` is part of the Flutter assets (`pubspec.yaml`) and holds, per model, `model.onnx` and `tokens.txt`, plus
+`lexicon/lexicon-en-us.txt` (the English word list with the five added words appended). Ava and Ethan share
+`en_US-arctic-medium` (one copy, two speaker ids), so there are three models:
 
-Settings › "Natural coach voice (on your phone)" opens a card: what it is, about 70 MB per coach voice, Wi-Fi advised, one
-row per coach with Download / progress / Cancel / Ready / Remove (English and Spanish text). Nothing downloads without a tap.
+| File | Size |
+|---|---|
+| `en_US-arctic-medium/model.onnx` (Ava, Ethan) | 76.7 MB |
+| `es_MX-claude-high/model.onnx` (Sofía) | 62.9 MB |
+| `es_MX-ald-medium/model.onnx` (Diego) | 63.1 MB |
+| `lexicon/lexicon-en-us.txt` | 6.3 MB |
+| total in the app | about 209 MB uncompressed |
 
-- HTTPS only, from the GitHub release assets of `k2-fsa/sherpa-onnx` (`tts-models`), SHA-256 pinned per file; a mismatch
-  deletes the file and installs nothing; a download larger than pinned is stopped; a stalled connection times out.
-- Redirects are followed by hand and every hop must be HTTPS. Unpacked in a background isolate (bzip2 to a temporary tar on disk, then entries streamed out, so the 63 MB model is never held whole) into a temporary folder, renamed into place only when complete. A pack with an absolute path or a `..` segment is refused whole; links are skipped. Only `model.onnx`,
-  `tokens.txt` and `MODEL_CARD` are kept (the GPL `espeak-ng-data` folder in each pack is dropped).
-- Stored in Application Support, marked "exclude from backup" (re-downloadable). About 64 MB on disk per voice.
-- Not bundled (each pack is far above the 30 MB limit). The iOS binary grows by the sherpa-onnx framework (28 MB arm64,
-  before App Store compression). On Android the sherpa-onnx native libraries are in the build (arm64 30 MB uncompressed,
-  other ABIs more) but the voice is switched off there (see below).
+- **Not in git.** The blobs are ignored (`.gitignore`). `python3 tool/voices/fetch_voices.py` fetches them from the same host as before
+  (the `k2-fsa/sherpa-onnx` `tts-models` release assets), checks each archive's URL-pinned size and SHA-256 against
+  `lib/services/neural_voice/neural_voices.dart` (the one source of truth; any mismatch stops the build), keeps only `model.onnx`,
+  `tokens.txt` and `MODEL_CARD` (the GPL `espeak-ng-data` folder is not shipped), rejects archive paths with `..`, and writes the files. Standard
+  library Python only, $0. Locally: run it once, then `flutter run` or `flutter test` (assets are bundled).
+- **CI.** `ios-build.yml` (unsigned and signed jobs) and the new `bundled-voices` job of `ios-sim-release-e2e.yml` run it before the build, then
+  `fetch_voices.py --check-app <built .app>` proves each file inside the app is byte-identical to the verified fetch.
+  A build without the fetch has empty folders and speaks with the Apple voice only (it does not crash).
+- **How the app reads them.** `BundledVoices` (`lib/services/neural_voice/bundled_voices.dart`) points at
+  `Runner.app/Frameworks/App.framework/flutter_assets/assets/voices` (next to `Platform.resolvedExecutable`): real files, so sherpa-onnx opens them
+  by path with no copy. A voice is installed when its model, tokens and (English) word list exist and are not empty.
+- **Old downloads.** Earlier TestFlight builds downloaded voices into Application Support `neural_voices/`; the app deletes that folder at launch
+  (best effort, in the background), so a cached copy can never shadow the bundled one (there is no download code left to read it).
+- **No consent UI.** The chat card ("Download / Not now"), the Settings card, the `dw_neural_voice_declined` flag, the store (download, unpack, SHA check) and
+  their English and Spanish strings were removed. `test/neural_voice_test.dart` fails if any of them returns.
+- **Offline.** No file under `lib/services/neural_voice/` imports a network library (tested); the integration test blocks Dart's `HttpClient` while the
+  voices speak.
+
+### App size and Apple limits
+
+Estimate until CI reports it (the `IPA size` step of the signed job and the unsigned job's `App size` row): the .app grows by about 209 MB; ONNX
+files compress little: the same files measured 189 MB with zlib level 6 (model.onnx 71.1 + 58.4 + 58.4 MB, word list 1.3 MB), so the IPA grows by about 190 MB (a zip of the IPA is zlib too) on top of the sherpa-onnx framework (28 MB arm64). Apple's 4 GB limit is not close. The
+200 MB over-the-air cellular limit is a prompt to confirm the download on cellular (not a block); this build is above it. Options if that matters:
+int8 or smaller variants exist for some Piper voices but are NOT the pinned, verified models here and were not adopted; on-demand resources (App Store
+hosted, automatic, no prompt) would shrink the first install but add native code and App Store hosting: not done, to keep this simple. Real numbers belong
+in the PR once the CI build ran.
+
+### Release checklist (internal TestFlight only while Sofía's voice is in the app)
+
+`es_MX-claude-high` is inside the binary now. Before any EXTERNAL TestFlight group, App Review or App Store build: swap it (one catalog entry plus
+`fetch_voices.py`) or get a written lineage answer. The signed workflow fails for `coach_backend=production` (an App Store candidate) with that message, and
+every signed build prints "INTERNAL TESTFLIGHT ONLY" in its summary.
 
 ## How it plugs in (smallest diff)
 
 `NeuralSpeechAudioBackend` implements the existing `SpeechAudioBackend` contract, so `DeviceVoiceService`, the lip-sync
 driver, the sentence sequencer and barge-in are unchanged. `voice_service.dart` changes by about 35 lines: create the
 backend, choose its start budget, pass the neural voice id, count misses. Everything else is new files under
-`lib/services/neural_voice/`, `lib/avatar/neural_voice_sheet.dart`, and the local plugin `packages/dw_pcm_player`.
+`lib/services/neural_voice/` and the local plugin `packages/dw_pcm_player`.
 
 Cold model: a sentence whose model is not in memory is spoken by the Apple voice at once (no wait), and the model loads in the background once; the next sentence is neural. Opening a conversation also loads the coach's installed voice in the background. A render that returns nothing because the model was unloaded meanwhile is not counted as a miss.
 
@@ -115,7 +139,7 @@ Linux x86-64 CPU, 2 threads, sherpa-onnx 2.0.4 through the app's own isolate/FFI
 | es_MX-claude-high | 1.2 s | 0.06-0.07 | 207 ms (2.2 s) | 554 ms |
 | es_MX-ald-medium | 1.2 s | 0.07 | 198 ms (2.2 s) | 572 ms |
 
-Unpacking the 67 MB pack (pure-Dart bzip2 + tar) took 9-12 s on the host, once per voice. An iPhone will differ in both
+Models are read straight from the app bundle (nothing is unpacked on the phone). An iPhone will differ from the host in both
 directions: ARM64 with NEON is fast, but it was not run. The 2.5 s budget applies to warm sentences only; a cold sentence is spoken by the Apple voice immediately.
 
 Speaking pace at speed 1.0 was 150-215 words a minute (Joe the fastest); the per-voice `speed` values bring long
@@ -205,6 +229,20 @@ From each voice's `MODEL_CARD` in `rhasspy/piper-voices` (read through Hugging F
 - English lexicon: the sherpa-onnx generator script states it is built from the Misaki word lists (hexgrad/misaki, repository licensed Apache-2.0) plus pronunciations phonemized with espeak-ng; the file's own header says "CMUDict + en_list + compounds". The Misaki README does not say where its dictionary entries come from, so the origin of those entries is not verified. Misaki is the text front end made for Kokoro; **no Kokoro model, voice, weights or code is used here, only that word list as data**. The CMU Pronouncing Dictionary has a BSD-style notice; the full CMU text is not reproduced in `NOTICE` (a link is given); add it if counsel requires.
 - `NOTICE` (repository root) and the app's licenses page carry: sherpa-onnx (Apache-2.0), ONNX Runtime (MIT), Piper (MIT), the word list sources, and each voice's data license. A test keeps them identical. The sherpa_onnx package's own Apache-2.0 text is collected by Flutter automatically.
 
+### The four bundled voices: license table (re-verified 2026-12-14 for bundling)
+
+| Voice | Data and license | Lineage | Condition | In the app |
+|---|---|---|---|---|
+| `en_US-arctic-medium`, speaker `clb` (Ava) | CMU ARCTIC licence: "free for use for any purpose (commercial or otherwise)" | fine-tuned from Hi-Fi TTS reader 92 (NVIDIA Hi-Fi TTS, CC BY 4.0, LibriVox) | keep the CMU notice and disclaimer; CC BY 4.0 attribution, link and statement of changes | full CMU text and CC BY 4.0 notice in `NOTICE` and the licenses page |
+| same model, speaker `rms` (Ethan) | same | same | same | same |
+| `es_MX-ald-medium` (Diego) | Ald Mexican Spanish speech dataset, Unlicense (dataset card: "Speaker: Aldo", 535 clips, 1 h 33 min; checked 2026-12-14, no other condition) | fine-tuned from `rdh` (CC0, Flemish) | none | listed in `NOTICE` |
+| `es_MX-claude-high` (Sofía) | Apache-2.0 as declared by the contributor (HirCoir) | **undocumented** | none known | listed in `NOTICE`; **INTERNAL TESTFLIGHT ONLY, release blocker** |
+
+Engine and runtime: Piper (MIT), sherpa-onnx (Apache-2.0), ONNX Runtime (MIT), the English word list (Misaki Apache-2.0 plus CMUdict BSD-style), as before.
+**Bundling changes no obligation:** the licences above govern copying and distributing the model files, which now happens inside the app instead of through a download;
+the attribution already sits in the app's licenses page (the same text as `NOTICE`, kept identical by a test), which is the place a person can read it. The models are data
+files, not executable code. The CMU and CC BY notices must stay in that page for as long as the models ship.
+
 ## Sofía's voice: license-clean female replacement research (2026-12-14)
 
 Why: `es_MX-claude-high` has no documented lineage (above, kept unchanged). Sources read: `rhasspy/piper-voices` (`voices.json`, each voice's MODEL_CARD and `.onnx.json`), the `HirCoir/Piper-TTS-Spanish` Space (its README `license: apache-2.0` is the Space's license; it holds model files `es_MX-claude-14947-epoch-high`, `es_MX-cortana-...`, `es_MX-gevy-...`, `en_us-jarvis_ucm-high`, no dataset, no base checkpoint, no data license), the sherpa-onnx `tts-models` release (HTTP HEAD of each asset), Mimic3 voices `LICENSE`. The pinned `claude` pack was re-hashed on 2026-12-14 and still matches `ec33fb68...4721`.
@@ -227,12 +265,12 @@ Piper's other Spanish voices in `voices.json` (carlfm, davefx, ald, claude, dani
 
 ## Privacy manifest
 
-`ios/Runner/PrivacyInfo.xcprivacy` now declares File timestamp C617.1 (stat on the voice packs in the app's own container, and the sherpa-onnx framework, which ships no manifest and whose string table shows `stat`/`fstat`). Not declared because not found in `SherpaOnnxC` 2.0.4 or the app code: system boot time, disk space. The check was a string-table inspection, not a full symbol dump. The policy (in-app and web, English and Spanish) names GitHub as the download host (IP address visible), says speech is made on the device, packs are excluded from backup and removed in Settings; "Delete my data" does not remove them.
+`ios/Runner/PrivacyInfo.xcprivacy` declares File timestamp C617.1 (stat on the bundled voice files inside the app's own container, and the sherpa-onnx framework, which ships no manifest and whose string table shows `stat`/`fstat`). Not declared because not found in `SherpaOnnxC` 2.0.4 or the app code: system boot time, disk space. The check was a string-table inspection, not a full symbol dump. The policy (in-app and web, English and Spanish) names GitHub as the download host (IP address visible), says speech is made on the device, packs are excluded from backup and removed in Settings; "Delete my data" does not remove them.
 
 ## Not verified
 
-- Anything on an iPhone: sound, latency, memory (about 100 MB per loaded model; one model is kept resident and freed on a memory warning; unpacking is streamed),
-  battery, the first-load time, echo cancellation of this audio in hands-free mode, barge-in feel.
+- Anything on an iPhone: sound, latency, memory (about 100 MB per loaded model; one model is kept resident and freed on a memory warning; reading the models from the bundle needs no copy),
+  battery, the first-load time (a cold model loads in the background; that first sentence is spoken by the Apple voice), echo cancellation of this audio in hands-free mode, barge-in feel.
 - The Xcode/CocoaPods build of `dw_pcm_player` and the sherpa_onnx_ios pod (CI builds it).
 - Android behaviour (guarded off; not run).
 - Whether the four voices are pleasant; whether Ava and Ethan (both English) and Sofía and Diego are easy to tell apart

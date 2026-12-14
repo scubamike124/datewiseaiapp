@@ -17,7 +17,6 @@ import 'get_help_screen.dart';
 import 'legal_screen.dart';
 import 'paywall_screen.dart';
 import 'shell.dart';
-import '../avatar/neural_voice_sheet.dart';
 import '../avatar/premium_voice_tip.dart';
 import '../l10n/l10n.dart';
 
@@ -122,13 +121,6 @@ class SettingsScreen extends StatelessWidget {
                 title: l.voiceQualityRow,
                 onTap: () => showPremiumVoiceTip(context),
               ),
-              if (neuralVoiceAvailable(context))
-                _Row(
-                  key: const ValueKey('row-neural-voice'),
-                  icon: Icons.graphic_eq_rounded,
-                  title: l.neuralVoiceRow,
-                  onTap: () => showNeuralVoiceSheet(context),
-                ),
             ]),
             _SectionLabel(l.sectionMemory),
             _Group(children: [

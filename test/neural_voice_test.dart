@@ -1,23 +1,16 @@
 // The on-device neural voice, pieces that need no device: the voice catalog and its licenses, number spelling, the
-// Spanish phonemizer (checked against espeak-ng output saved in test/fixtures), and the download / checksum / unpack
-// of a voice pack (fake HTTP, real files, a real tar.bz2).
+// Spanish phonemizer (checked against espeak-ng output saved in test/fixtures), and the bundling of the voice models
+// inside the app (assets/voices, fetched at build time).
 
-import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
-import 'package:archive/archive.dart';
-import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
 
 import 'package:datewise_ai/models/coach.dart';
+import 'package:datewise_ai/services/neural_voice/bundled_voices.dart';
 import 'package:datewise_ai/services/neural_voice/english_text.dart';
-import 'package:datewise_ai/services/neural_voice/neural_voice_library.dart';
 import 'package:datewise_ai/services/neural_voice/neural_voice_notices.dart';
-import 'package:datewise_ai/services/neural_voice/neural_voice_store.dart';
 import 'package:datewise_ai/services/neural_voice/neural_voices.dart';
 import 'package:datewise_ai/services/neural_voice/spanish_phonemizer.dart';
 import 'package:datewise_ai/services/neural_voice/spoken_numbers.dart';
@@ -103,20 +96,68 @@ void main() {
       expect(f.license, allOf(contains('CMU ARCTIC'), contains('CC BY 4.0'), contains('Hi-Fi TTS')));
     });
 
-    test('a voice folder left by an earlier model under the same id is not "installed" (it is downloaded again)', () {
-      final dir = Directory.systemTemp.createTempSync('neural_stale');
+    test('a bundled voice counts as installed only with its model, tokens and (English) word list inside the app', () {
+      final dir = Directory.systemTemp.createTempSync('bundled_voices');
       addTearDown(() => dir.deleteSync(recursive: true));
-      final v = NeuralVoices.enFemale;
-      File('${dir.path}/${v.id}/model.onnx').createSync(recursive: true);
-      File('${dir.path}/${v.id}/tokens.txt').writeAsStringSync('x');
-      File('${dir.path}/lexicon-en-us.txt').writeAsStringSync('x');
-      File('${dir.path}/lexicon-en-us.txt.ok').writeAsStringSync('x');
-      final ready = File('${dir.path}/${v.id}/ready.json');
-      final store = NeuralVoiceStore(root: dir);
-      ready.writeAsStringSync('{"voice":"en_US-kristin-medium","archiveSha256":"c2206f572df2956c50b1ae3367eebce3853c663e890cba8048cd62b1e4dbe6c7"}');
-      expect(store.isInstalled(v), isFalse, reason: 'the old Kristin pack must not speak as Ava');
-      ready.writeAsStringSync('{"voice":"${v.name}","archiveSha256":"${v.archiveSha256}"}');
-      expect(store.isInstalled(v), isTrue);
+      final library = BundledVoices(dir.path);
+      for (final v in NeuralVoices.all) {
+        expect(library.isInstalled(v), isFalse, reason: '${v.id}: an empty bundle (the Apple voice speaks)');
+      }
+      void put(String rel, [String text = 'x']) => (File('${dir.path}/$rel')..createSync(recursive: true)).writeAsStringSync(text);
+      for (final name in {for (final v in NeuralVoices.all) v.name}) {
+        put('$name/model.onnx');
+        put('$name/tokens.txt');
+      }
+      expect(library.isInstalled(NeuralVoices.esMale), isTrue);
+      expect(library.isInstalled(NeuralVoices.esFemale), isTrue);
+      expect(library.isInstalled(NeuralVoices.enFemale), isFalse, reason: 'English also needs the word list');
+      put('lexicon/${NeuralVoices.englishLexicon.fileName}');
+      for (final v in NeuralVoices.all) {
+        expect(library.isInstalled(v), isTrue, reason: v.id);
+      }
+      final enF = library.pathsOf(NeuralVoices.enFemale)!, enM = library.pathsOf(NeuralVoices.enMale)!;
+      expect(enF.model, enM.model, reason: 'Ava and Ethan share one bundled model (two speaker ids)');
+      expect(enF.model, endsWith('en_US-arctic-medium/model.onnx'));
+      put('es_MX-ald-medium/model.onnx', '');
+      expect(library.isInstalled(NeuralVoices.esMale), isFalse, reason: 'an empty model file is not a voice');
+    });
+
+    test('the build bundles exactly the cataloged voices: pubspec assets, fetch script, ignore rules and every iOS build job', () {
+      final pubspec = File('pubspec.yaml').readAsStringSync();
+      for (final name in {for (final v in NeuralVoices.all) v.name}) {
+        expect(pubspec, contains('- assets/voices/$name/'));
+        expect(File('assets/voices/$name/.gitkeep').existsSync(), isTrue, reason: 'the folder exists even before the voices are fetched');
+      }
+      expect(pubspec, contains('- assets/voices/lexicon/'));
+      expect(File('.gitignore').readAsStringSync(), contains('assets/voices/*/*'), reason: 'the model files are never committed');
+      final fetch = File('tool/voices/fetch_voices.py').readAsStringSync();
+      expect(fetch, contains('neural_voices.dart'), reason: 'one source of truth for URL, SHA-256 and size');
+      for (final name in ['ios-build.yml', 'ios-sim-release-e2e.yml']) {
+        final text = File('.github/workflows/$name').readAsStringSync();
+        expect(text, contains('tool/voices/fetch_voices.py'), reason: '$name builds the iOS app with the voices: it must fetch them first');
+        expect(text, contains('--check-app'), reason: '$name must prove the voices are inside the built app');
+      }
+      final build = File('.github/workflows/ios-build.yml').readAsStringSync();
+      expect(RegExp(r'fetch_voices\.py\n').allMatches(build).length + RegExp(r'fetch_voices\.py --check-app').allMatches(build).length, greaterThanOrEqualTo(4),
+          reason: 'both the unsigned and the signed job fetch and check');
+      expect(build, contains('INTERNAL TESTFLIGHT ONLY'), reason: 'the Sofia voice release guard');
+    });
+
+    test('no download or consent UI is left: the voices are inside the app', () {
+      final banned = ['NeuralVoiceOffer', 'showNeuralVoiceSheet', 'neuralVoiceDownload', 'neuralOfferNotNow', 'dw_neural_voice_declined', 'NeuralVoiceStore'];
+      for (final f in Directory('lib').listSync(recursive: true).whereType<File>().where((f) => f.path.endsWith('.dart') || f.path.endsWith('.arb'))) {
+        final text = f.readAsStringSync();
+        for (final b in banned) {
+          expect(text, isNot(contains(b)), reason: '${f.path} still has $b');
+        }
+      }
+    });
+
+    test('offline: no voice file imports a network library', () {
+      for (final f in Directory('lib/services/neural_voice').listSync().whereType<File>().where((f) => f.path.endsWith('.dart'))) {
+        expect(f.readAsStringSync(), isNot(anyOf(contains('package:http'), contains('HttpClient'), contains('dart:io\' show Socket'), contains('WebSocket'), contains('Uri.https'))),
+            reason: '${f.path} must not touch the network');
+      }
     });
   });
 
@@ -199,239 +240,4 @@ void main() {
     });
   });
 
-  group('voice pack download', () {
-    late Directory dir;
-    late Uint8List archiveBytes;
-    late String archiveSha;
-
-    NeuralVoice voice(String url, {String? sha, int? bytes, NeuralDownload? lexicon}) => NeuralVoice(
-          id: 'es-m',
-          language: CoachLanguage.es,
-          gender: CoachGender.male,
-          name: 'es_MX-test-medium',
-          archiveUrl: url,
-          archiveSha256: sha ?? archiveSha,
-          archiveBytes: bytes ?? archiveBytes.length,
-          modelName: 'es_MX-test-medium.onnx',
-          locale: 'es-MX',
-          espeakVoice: 'es-419',
-          license: 'test',
-          speed: 1.0,
-          lexicon: lexicon,
-        );
-
-    setUp(() {
-      dir = Directory.systemTemp.createTempSync('neural_store_test');
-      final tar = Archive()
-        ..addFile(ArchiveFile('vits-piper-test/es_MX-test-medium.onnx', 11, utf8.encode('onnx-bytes!')))
-        ..addFile(ArchiveFile('vits-piper-test/tokens.txt', 6, utf8.encode('a 1\n b')))
-        ..addFile(ArchiveFile('vits-piper-test/MODEL_CARD', 4, utf8.encode('card')))
-        ..addFile(ArchiveFile('vits-piper-test/espeak-ng-data/es_dict', 5, utf8.encode('gpl!!')));
-      archiveBytes = Uint8List.fromList(BZip2Encoder().encodeBytes(TarEncoder().encodeBytes(tar)));
-      archiveSha = sha256.convert(archiveBytes).toString();
-    });
-
-    tearDown(() => dir.deleteSync(recursive: true));
-
-    MockClient serving(Map<String, List<int>> files, {List<String>? requests, int status = 200}) => MockClient.streaming((req, _) async {
-          requests?.add(req.url.toString());
-          final body = files[req.url.toString()];
-          if (body == null) return http.StreamedResponse(const Stream.empty(), 404);
-          return http.StreamedResponse(Stream.fromIterable([body.sublist(0, body.length ~/ 2), body.sublist(body.length ~/ 2)]), status);
-        });
-
-    test('downloads, checks the pinned checksum, unpacks only the model and tokens, and marks the voice ready', () async {
-      final v = voice('https://voices.example.test/pack.tar.bz2');
-      final store = NeuralVoiceStore(root: dir, client: serving({v.archiveUrl: archiveBytes}));
-      final states = <NeuralInstallPhase>[];
-      store.addListener(() => states.add(store.stateOf(v.id).phase));
-      expect(store.isInstalled(v), isFalse);
-
-      expect(await store.install(v), isTrue);
-      expect(store.isInstalled(v), isTrue);
-      expect(store.stateOf(v.id).ready, isTrue);
-      expect(states, containsAllInOrder([NeuralInstallPhase.downloading, NeuralInstallPhase.installing, NeuralInstallPhase.ready]));
-      final paths = store.pathsOf(v)!;
-      expect(File(paths.model).readAsStringSync(), 'onnx-bytes!');
-      expect(File(paths.tokens).readAsStringSync(), 'a 1\n b');
-      expect(Directory('${dir.path}/es-m/espeak-ng-data').existsSync(), isFalse, reason: 'the GPL espeak data is not kept');
-      expect(File('${dir.path}/es-m.tar.bz2.part').existsSync(), isFalse, reason: 'the archive is deleted after unpacking');
-      expect(Directory('${dir.path}/es-m.installing').existsSync(), isFalse);
-
-      // A new store over the same folder finds it again.
-      final again = NeuralVoiceStore(root: dir);
-      expect(again.isInstalled(v), isTrue);
-    });
-
-    test('a download that does not match the pinned checksum is discarded and nothing is installed', () async {
-      final tampered = Uint8List.fromList(archiveBytes)..[archiveBytes.length ~/ 2] ^= 0xff;
-      final v = voice('https://voices.example.test/pack.tar.bz2');
-      final store = NeuralVoiceStore(root: dir, client: serving({v.archiveUrl: tampered}));
-      expect(await store.install(v), isFalse);
-      final s = store.stateOf(v.id);
-      expect(s.phase, NeuralInstallPhase.failed);
-      expect(s.error, contains('checksum'));
-      expect(s.failure, NeuralFailure.checksum);
-      expect(store.isInstalled(v), isFalse);
-      expect(dir.listSync().where((e) => !e.path.endsWith('.lock')), isEmpty, reason: 'no partial file is left behind');
-    });
-
-    test('plain HTTP is refused before any request is made', () async {
-      final requests = <String>[];
-      final v = voice('http://voices.example.test/pack.tar.bz2');
-      final store = NeuralVoiceStore(root: dir, client: serving({v.archiveUrl: archiveBytes}, requests: requests));
-      expect(await store.install(v), isFalse);
-      expect(requests, isEmpty);
-      expect(store.stateOf(v.id).error, contains('HTTPS'));
-    });
-
-    test('a server error leaves the voice not installed, and a retry works', () async {
-      final v = voice('https://voices.example.test/pack.tar.bz2');
-      final files = <String, List<int>>{};
-      final store = NeuralVoiceStore(root: dir, client: serving(files));
-      expect(await store.install(v), isFalse);
-      expect(store.stateOf(v.id).phase, NeuralInstallPhase.failed);
-      files[v.archiveUrl] = archiveBytes;
-      expect(await store.install(v), isTrue);
-      expect(store.isInstalled(v), isTrue);
-    });
-
-    test('a download far larger than the pinned size is stopped', () async {
-      final v = voice('https://voices.example.test/pack.tar.bz2', bytes: 100);
-      final big = Uint8List(3 << 20);
-      final store = NeuralVoiceStore(root: dir, client: serving({v.archiveUrl: big}));
-      expect(await store.install(v), isFalse);
-      expect(store.stateOf(v.id).error, contains('larger'));
-    });
-
-    test('cancel stops a download and removes the partial file', () async {
-      final v = voice('https://voices.example.test/pack.tar.bz2');
-      final gate = Completer<void>();
-      final client = MockClient.streaming((req, _) async {
-        Stream<List<int>> body() async* {
-          yield archiveBytes.sublist(0, 10);
-          await gate.future;
-          yield archiveBytes.sublist(10);
-        }
-
-        return http.StreamedResponse(body(), 200);
-      });
-      final store = NeuralVoiceStore(root: dir, client: client);
-      final running = store.install(v);
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-      expect(store.stateOf(v.id).phase, NeuralInstallPhase.downloading);
-      store.cancel(v.id);
-      gate.complete();
-      expect(await running, isFalse);
-      expect(store.stateOf(v.id).phase, NeuralInstallPhase.none, reason: 'canceled is not an error');
-      expect(dir.listSync(), isEmpty);
-    });
-
-    test('the English lexicon is fetched and checked once and shared by both English voices', () async {
-      final lexBytes = utf8.encode('hello || h ə l o ʊ\n');
-      final lex = NeuralDownload(
-          url: 'https://voices.example.test/lexicon-en-us.txt',
-          sha256: sha256.convert(lexBytes).toString(),
-          bytes: lexBytes.length,
-          fileName: 'lexicon-en-us.txt');
-      final requests = <String>[];
-      final a = voice('https://voices.example.test/a.tar.bz2', lexicon: lex);
-      final store = NeuralVoiceStore(
-          root: dir, client: serving({a.archiveUrl: archiveBytes, lex.url: lexBytes}, requests: requests));
-      expect(await store.install(a), isTrue);
-      expect(store.pathsOf(a)!.lexicon, '${dir.path}/lexicon-en-us.txt');
-      expect(requests, [lex.url, a.archiveUrl]);
-      final merged = File('${dir.path}/lexicon-en-us.txt').readAsStringSync();
-      expect(merged, startsWith('hello || h ə l o ʊ'));
-      expect(merged, contains('\nor || ɔː ɹ\n'), reason: 'words the shipped lexicon lacks are added after its checksum is verified');
-
-      // The second English voice finds the lexicon already verified: only its own pack is requested.
-      final b = NeuralVoice(
-          id: 'en-m',
-          language: CoachLanguage.en,
-          gender: CoachGender.male,
-          name: 'es_MX-test-medium',
-          archiveUrl: 'https://voices.example.test/b.tar.bz2',
-          archiveSha256: archiveSha,
-          archiveBytes: archiveBytes.length,
-          modelName: 'es_MX-test-medium.onnx',
-          locale: 'en-US',
-          espeakVoice: 'en-us',
-          license: 'test',
-          speed: 1,
-          lexicon: lex);
-      final store2 = NeuralVoiceStore(root: dir, client: serving({b.archiveUrl: archiveBytes}, requests: requests));
-      expect(await store2.install(b), isTrue);
-      expect(requests.where((r) => r == lex.url), hasLength(1));
-    });
-
-    test('redirects are followed only over HTTPS, and not forever', () async {
-      final v = voice('https://voices.example.test/pack.tar.bz2');
-      final hops = <String>[];
-      final client = MockClient.streaming((req, _) async {
-        hops.add(req.url.toString());
-        expect(req.followRedirects, isFalse, reason: 'redirects are handled by hand');
-        if (req.url.host == 'voices.example.test') {
-          return http.StreamedResponse(const Stream.empty(), 302, headers: {'location': 'https://cdn.example.test/blob'});
-        }
-        return http.StreamedResponse(Stream.value(archiveBytes), 200);
-      });
-      final store = NeuralVoiceStore(root: dir, client: client);
-      expect(await store.install(v), isTrue);
-      expect(hops, ['https://voices.example.test/pack.tar.bz2', 'https://cdn.example.test/blob']);
-
-      final down = MockClient.streaming((req, _) async =>
-          http.StreamedResponse(const Stream.empty(), 302, headers: {'location': 'http://cdn.example.test/blob'}));
-      final s2 = NeuralVoiceStore(root: Directory.systemTemp.createTempSync('neural_redirect'), client: down);
-      expect(await s2.install(v), isFalse);
-      expect(s2.stateOf(v.id).error, contains('HTTPS'));
-
-      final loop = MockClient.streaming((req, _) async =>
-          http.StreamedResponse(const Stream.empty(), 302, headers: {'location': 'https://voices.example.test/again'}));
-      final s3 = NeuralVoiceStore(root: Directory.systemTemp.createTempSync('neural_redirect'), client: loop);
-      expect(await s3.install(v), isFalse);
-      expect(s3.stateOf(v.id).error, contains('redirects'));
-    });
-
-    Uint8List packOf(Archive tar) => Uint8List.fromList(BZip2Encoder().encodeBytes(TarEncoder().encodeBytes(tar)));
-
-    test('a hostile pack is refused: a path with .. or an absolute path installs nothing', () async {
-      for (final evil in ['vits/../../model.onnx', '/etc/model.onnx']) {
-        final bytes = packOf(Archive()
-          ..addFile(ArchiveFile(evil, 4, utf8.encode('evil')))
-          ..addFile(ArchiveFile('vits-piper-test/es_MX-test-medium.onnx', 3, utf8.encode('ok!')))
-          ..addFile(ArchiveFile('vits-piper-test/tokens.txt', 3, utf8.encode('a 1'))));
-        final root = Directory.systemTemp.createTempSync('neural_hostile');
-        addTearDown(() => root.deleteSync(recursive: true));
-        final v = voice('https://voices.example.test/pack.tar.bz2', sha: sha256.convert(bytes).toString(), bytes: bytes.length);
-        final store = NeuralVoiceStore(root: root, client: serving({v.archiveUrl: bytes}));
-        expect(await store.install(v), isFalse, reason: evil);
-        expect(store.isInstalled(v), isFalse);
-        expect(File('${root.path}/../model.onnx').existsSync(), isFalse);
-      }
-    });
-
-    test('a symlink named model.onnx is not unpacked as the model', () async {
-      final link = ArchiveFile('vits-piper-test/es_MX-test-medium.onnx', 0, <int>[])..symbolicLink = '/etc/passwd';
-      final bytes = packOf(Archive()
-        ..addFile(link)
-        ..addFile(ArchiveFile('vits-piper-test/tokens.txt', 3, utf8.encode('a 1'))));
-      final root = Directory.systemTemp.createTempSync('neural_link');
-      addTearDown(() => root.deleteSync(recursive: true));
-      final v = voice('https://voices.example.test/pack.tar.bz2', sha: sha256.convert(bytes).toString(), bytes: bytes.length);
-      final store = NeuralVoiceStore(root: root, client: serving({v.archiveUrl: bytes}));
-      expect(await store.install(v), isFalse);
-      expect(store.isInstalled(v), isFalse);
-      expect(store.stateOf(v.id).error, contains('model.onnx'));
-    });
-
-    test('remove deletes a voice', () async {
-      final v = voice('https://voices.example.test/pack.tar.bz2');
-      final store = NeuralVoiceStore(root: dir, client: serving({v.archiveUrl: archiveBytes}));
-      await store.install(v);
-      await store.remove(v);
-      expect(store.isInstalled(v), isFalse);
-      expect(store.stateOf(v.id).phase, NeuralInstallPhase.none);
-    });
-  });
 }

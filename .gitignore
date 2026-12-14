@@ -47,3 +47,7 @@ app.*.map.json
 # DateWise AI — local deploy artifacts
 datewise_web.zip
 .run_web.log
+
+# Natural coach voices: fetched and SHA-256 checked by tool/voices/fetch_voices.py (CI and local), never committed.
+assets/voices/*/*
+!assets/voices/*/.gitkeep

@@ -20,7 +20,6 @@ import '../services/voice_timing.dart';
 import '../services/coach_intents.dart';
 import '../services/voice_turns.dart';
 import '../state/app_state.dart';
-import '../avatar/neural_voice_offer.dart';
 import '../avatar/premium_voice_tip.dart';
 import '../theme/app_theme.dart';
 import '../widgets/coach_text.dart';
@@ -1208,8 +1207,6 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
             if (readOnly) ContentWidth(child: _LockedBar(coach: coach)),
             // With the keyboard up at large text the room is needed for the
             // conversation and the controls; the notice returns with it closed.
-            // The coach's natural voice: a consent card until it is downloaded (nothing downloads without the tap).
-            if (entitled) ContentWidth(child: NeuralVoiceOffer(coach: coach)),
             if (entitled &&
                 MediaQuery.sizeOf(context).height >= 500 &&
                 !(_keyboardOpen(context) && MediaQuery.textScalerOf(context).scale(1) > 1.3))
