@@ -1349,4 +1349,11 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get voiceDetailsCopied => 'Copiado';
+
+  @override
+  String get copyDraft => 'Copiar';
+
+  @override
+  String get copyDraftHint =>
+      'Copiar este texto para pegarlo en tu app de citas';
 }

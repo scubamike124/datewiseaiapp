@@ -5,7 +5,7 @@
 **Status: needs the owner's approval for each live run.** The Cloudflare account is on Workers Paid and its free 10,000
 Workers AI neurons a day are one pool shared by every Worker and by Amber: Amber 2,000, production 4,000, staging 3,000
 (total 9,000, 1,000 margin). Staging's 3,000 is a hard ceiling in the Worker (`STAGING_NEURON_CEILING`), whatever its vars
-say. The full plan below needs about 2,400 neurons in one UTC day (about 3,100 with two in-flight reservations), so it fits
+say. The full plan below needs about 2,600 neurons in one UTC day (about 3,000 with two in-flight reservations), so it fits
 only when the day's other staging use is small. Run it only on a day the owner approves; the kit refuses live mode without
 `--test-day-approved`. The test-day values in the table and sections below are that swap's values.
 
@@ -50,7 +50,7 @@ test-sized:
 | Variable | Production (`[vars]`, unchanged) | Staging (`[env.staging.vars]`) | Why |
 |---|---|---|---|
 | `SANDBOX_DAILY_LIMIT` | 20 | **40** | The full plan has 30 admitted requests per Sandbox subscriber (each counts, also the cancelled ones) |
-| `SANDBOX_NEURON_BUDGET` | 1000 | **3000** | Expected spend is about 2,372 neurons; the 3,000 ceiling stops an unexpectedly long run (section 3) |
+| `SANDBOX_NEURON_BUDGET` | 1000 | **3000** | Expected spend is about 2,557 neurons; the 3,000 ceiling stops an unexpectedly long run (section 3) |
 | `DAILY_NEURON_BUDGET` | 4000 | **3000** | The staging Worker's own breaker, well inside the account's free 10,000 a day |
 | `ANON_NEURON_BUDGET` | 2000 | 0 | No v1 traffic on staging |
 
@@ -142,24 +142,24 @@ The kit refuses `https://datewise-photo-coach.…` (production) unless `--allow-
 The kit reads the token only from `DW_TEST_JWS` and refuses `--jws` on the command line. It prints and stores only
 `sha256:<12 hex>…`. Exit code 0 = no failing check, 1 = a failing check or an early stop, 2 = refused to start.
 
-**Expected cost of the full plan: 36 HTTP requests, 30 admitted, about 2,372 neurons** (worst case 6,456, but the staging
-Worker stops it at `SANDBOX_NEURON_BUDGET` 3,000). That is about 24% of the free 10,000-neuron daily allowance, so **$0**:
+**Expected cost of the full plan: 36 HTTP requests, 30 admitted, about 2,557 neurons** (worst case 6,456, but the staging
+Worker stops it at `SANDBOX_NEURON_BUDGET` 3,000). That is about 26% of the free 10,000-neuron daily allowance, so **$0**:
 on Workers Free, AI calls past the allowance fail rather than bill (about $0.02 at the paid rate, $0.011 per 1,000
 neurons, `docs/business/AI_COST_MODEL.md`). The allowance is per account, so staging and production share it on the test
 day: run on a quiet day, or after the account separation (`CLOUDFLARE_ACCOUNT_SEPARATION_PLAN.md`). The staging Worker
 itself (Workers Free, SQLite Durable Object, rate-limit binding) costs nothing, and its deploy checks use no neurons. How it is estimated
 (`estimatePlan` in the kit, with `neuronsFor` and `estimateTokens` from `backend/cost_guard.js`):
 
-- Input per request: the Worker's own estimate of the server-built coach prompt plus the turns (about 1,600 to 1,900
+- Input per request: the Worker's own estimate of the server-built coach prompt plus the turns (about 1,600 to 2,000
   tokens; it over-counts, UTF-8 bytes / 3). Llama 3.3 70B: 26,668 neurons per million input tokens, 204,805 per million output.
 - Output: 300 tokens per full reply (18 replies, about 105 to 112 neurons each), 20 tokens per request the kit cancels
   after the first token or the headers (2 concurrency + 10 burst, about 44 each). Refused requests cost 0.
 - Worst case: every admitted request at the 800-token output cap. The guard reserves that much per request in flight
-  (about 211 neurons, at most 2 at once), so with the staging `SANDBOX_NEURON_BUDGET=3000` an unexpectedly long run is
+  (about 215 neurons, at most 2 at once), so with the staging `SANDBOX_NEURON_BUDGET=3000` an unexpectedly long run is
   stopped by `SERVICE_BUDGET_EXHAUSTED` before it can pass 3,000 neurons (and `DAILY_NEURON_BUDGET=3000`, the staging
   ceiling, bounds the staging Worker as a whole).
-- Split runs: `--skip concurrency,burst` is 22 requests, 18 admitted, about 2,052 neurons; the limits part alone is
-  15 requests, 12 admitted, about 648 neurons.
+- Split runs: `--skip concurrency,burst` is 22 requests, 18 admitted, about 1,966 neurons; the limits part alone is
+  15 requests, 12 admitted, about 588 neurons.
 
 `--budget` caps HTTP requests (the preflight included); requests past it are listed as "Not sent". It takes about two to
 four minutes: the kit paces itself under `PER_MINUTE_LIMIT` (12) and waits for a fresh minute before the limit tests.

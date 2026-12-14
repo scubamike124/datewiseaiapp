@@ -968,5 +968,9 @@
   "voiceDetailsCopy": "Copy",
   "@voiceDetailsCopy": {"description": "Voice details: copy the list."},
   "voiceDetailsCopied": "Copied",
-  "@voiceDetailsCopied": {"description": "Voice details: copied confirmation."}
+  "@voiceDetailsCopied": {"description": "Voice details: copied confirmation."},
+  "copyDraft": "Copy",
+  "@copyDraft": {"description": "Button under a ready-to-paste profile, message or reply in a coach's answer."},
+  "copyDraftHint": "Copy this text to paste into your dating app",
+  "@copyDraftHint": {"description": "Accessibility label of the Copy button under a ready-to-paste text."}
 }

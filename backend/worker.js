@@ -604,13 +604,15 @@ async function handleBatch(env, images, mode, userNote) {
 // Sanitises the client-supplied chat history: drops malformed turns, caps the
 // length of each message, always keeps a leading system prompt, and trims the
 // oldest turns so the prompt stays within budget (keeping the newest context).
-function sanitizeMessages(messages) {
+// [systemMax]: the v2 path's system prompt is built by the Worker (coach_prompts.js), not the client, so it is
+// not cut at the 6,000-character client-turn cap (the Sofía prompt is longer than that since chat-v9).
+export function sanitizeMessages(messages, systemMax = 6000) {
   if (!Array.isArray(messages) || messages.length === 0) return null;
   const roles = new Set(['system', 'user', 'assistant']);
   const cleaned = [];
   for (const m of messages) {
     if (!m || typeof m.content !== 'string' || !roles.has(m.role)) continue;
-    const content = cleanClientText(m.content.slice(0, 6000)).trim();
+    const content = cleanClientText(m.content.slice(0, m.role === 'system' ? systemMax : 6000)).trim();
     if (content) cleaned.push({ role: m.role, content });
   }
   if (cleaned.length === 0) return null;
@@ -713,7 +715,7 @@ async function handleChat(request, env, ctx, body, stagingProbe = false) {
     const coachId = resolveCoachId(body.coachId);
     if (!coachId) return json({ error: 'Unknown coachId.', code: 'UNKNOWN_COACH' }, 400);
     const built = coachMessages(coachId, body.profile, body.messages);
-    safe = built && sanitizeMessages(built);
+    safe = built && sanitizeMessages(built, 12_000);
   }
   if (!safe) {
     return json({ error: 'Provide at least one user message.' }, 400);
@@ -722,7 +724,7 @@ async function handleChat(request, env, ctx, body, stagingProbe = false) {
   // per-request caps: posing as v1 buys only short prompts and short replies.
   const maxOut =
     Math.min(MAX_CHAT_TOKENS, cfg.MAX_OUTPUT_TOKENS, stagingProbe ? 160 : Infinity, legacy ? cfg.LEGACY_MAX_OUTPUT_TOKENS : Infinity) || MAX_CHAT_TOKENS;
-  const fitted = fitToInputBudget(safe, stagingProbe ? 2000 : legacy ? Math.min(cfg.MAX_INPUT_TOKENS, cfg.LEGACY_MAX_INPUT_TOKENS) : cfg.MAX_INPUT_TOKENS);
+  const fitted = fitToInputBudget(safe, stagingProbe ? 3000 : legacy ? Math.min(cfg.MAX_INPUT_TOKENS, cfg.LEGACY_MAX_INPUT_TOKENS) : cfg.MAX_INPUT_TOKENS);
   const inTokens = estimateTokens(fitted);
   const model = chatModel(env);
   // Turn dedupe key: a salted hash of the subscriber-supplied turn id and the
@@ -764,7 +766,7 @@ async function handleChat(request, env, ctx, body, stagingProbe = false) {
     ctx?.waitUntil?.(ticket.finish(0, { refund: true }));
     return json({ error: 'Workers AI error', detail: upstreamErrorDetail(e) }, 502);
   }
-  const metered = meterStream(stream, (m) => {
+  const metered = meterStream(stream, modelMaxOut, (m) => {
     const actual = neuronsFor(model, m.inTokens || estimateTokens(modelMessages), m.outTokens);
     // A server-side failure (the model stream broke, or ended with no reply)
     // gives the message back; a client that hangs up still uses it.

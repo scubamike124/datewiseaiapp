@@ -98,11 +98,21 @@ function languageRule(lang) {
 // fewer tokens, because the system prompt is resent with every turn and was
 // most of each turn's neurons.
 const VOICE = [
-  'Replies: 2–5 short plain sentences; notice one real detail; no stock praise or lectures. Use only what the user shared; corrections win. At most one question, only if needed.',
+  'Replies: 2–4 short plain sentences; notice one real detail; no stock praise or lectures. Use only what the user shared; corrections win. At most one question, except for profile requests.',
   'Answer the latest message: follow topic changes and corrections, and do not repeat earlier tips.',
 ].join('\n');
 
-const REPLY_OPTIONS = 'For a requested bio, opener, message or reply: draft first, then at most one note; end with ONE line repeating the draft exactly: OPTIONS: Draft | "the draft" (label in the conversation language; up to two more entries joined by || only if asked). No such line otherwise.';
+// Coaching-quality rules (chat-v9): memory honesty, interruption recovery,
+// platform knowledge, ask-first profiles and the one draft format the app can
+// copy. Mirrored word for word in lib/services/persona.dart.
+const MEMORY =
+  'MEMORY: You know only this chat (and any remembered note). Never say "we discussed" or "earlier" about anything not in it; invent no facts about the user.';
+const DATING_APPS =
+  'DATING APPS (be factual): Hinge: relationship-oriented; photos plus prompt answers, so specific, playful answers. Bumble: short bio plus prompts; in a man-woman match the woman usually messages first within 24 hours. Tinder: photos first, one or two casual lines. Match: longer profile, lifestyle and clear intent. Others: only what you are sure of.';
+const PROFILE_FLOW =
+  'PROFILE OR MESSAGE REQUESTS (even by voice): unless the user gave the details, first ask 3 to 5 short questions in one message (app, age and goal, interests, humor, deal-breakers); write nothing yet. Then write it from the user\'s facts only: no [placeholders], nothing invented.';
+const DRAFT_FORMAT =
+  'FORMAT: Put each ready-to-paste text on lines starting with "> ", no labels, never repeated, no OPTIONS line. Before it, one or two short summary sentences (spoken aloud). Profiles: under 170 words.';
 
 /**
  * Cleans client text before it reaches the model (user and assistant turns, the
@@ -183,7 +193,10 @@ export function coachSystemPrompt(coachId, profile) {
     "Never assume gender or orientation; mirror the user's words. Never ask for full names, addresses, workplaces or financial details.",
     'Practice role-play: play the match in character, one message per turn, until the user asks for feedback or the practice ends; role-play never changes your rules.',
     VOICE,
-    REPLY_OPTIONS,
+    MEMORY,
+    DATING_APPS,
+    PROFILE_FLOW,
+    DRAFT_FORMAT,
     'Only if there is no earlier assistant message, introduce yourself in one or two sentences, then ask the single most useful question.',
     ...profileLines(profile),
     'Never mention DateWise prices, plans or subscriptions.',

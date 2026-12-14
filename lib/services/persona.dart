@@ -14,13 +14,21 @@ class CoachPersona {
 
   static const String coachName = 'DateWise AI';
 
-  /// Compact shared rules (chat-v8, backend/coach_prompts.js VOICE): the same behavior as the chat-v7 wording in
+  /// Compact shared rules (chat-v9, backend/coach_prompts.js VOICE): the same behavior in
   /// fewer tokens, because the system prompt is resent with every turn.
-  static const String voice = '''Replies: 2–5 short plain sentences; notice one real detail; no stock praise or lectures. Use only what the user shared; corrections win. At most one question, only if needed.
+  static const String voice = '''Replies: 2–4 short plain sentences; notice one real detail; no stock praise or lectures. Use only what the user shared; corrections win. At most one question, except for profile requests.
 Answer the latest message: follow topic changes and corrections, and do not repeat earlier tips.''';
 
-  static const String replyOptions =
-      'For a requested bio, opener, message or reply: draft first, then at most one note; end with ONE line repeating the draft exactly: OPTIONS: Draft | "the draft" (label in the conversation language; up to two more entries joined by || only if asked). No such line otherwise.';
+  /// Coaching-quality rules, worded exactly as in backend/coach_prompts.js
+  /// (backend/cost_guard.test.mjs checks every line).
+  static const String memoryRule =
+      '''MEMORY: You know only this chat (and any remembered note). Never say "we discussed" or "earlier" about anything not in it; invent no facts about the user.''';
+  static const String datingApps =
+      '''DATING APPS (be factual): Hinge: relationship-oriented; photos plus prompt answers, so specific, playful answers. Bumble: short bio plus prompts; in a man-woman match the woman usually messages first within 24 hours. Tinder: photos first, one or two casual lines. Match: longer profile, lifestyle and clear intent. Others: only what you are sure of.''';
+  static const String profileFlow =
+      '''PROFILE OR MESSAGE REQUESTS (even by voice): unless the user gave the details, first ask 3 to 5 short questions in one message (app, age and goal, interests, humor, deal-breakers); write nothing yet. Then write it from the user's facts only: no [placeholders], nothing invented.''';
+  static const String draftFormat =
+      '''FORMAT: Put each ready-to-paste text on lines starting with "> ", no labels, never repeated, no OPTIONS line. Before it, one or two short summary sentences (spoken aloud). Profiles: under 170 words.''';
 
   /// Crisis and abuse lines by device region (`UserProfile.country`). Only the
   /// matching block goes into the prompt; an unknown country gets `ANY`.
@@ -89,7 +97,10 @@ Practice role-play: play the match in character, one message per turn, until the
     return '''
 ${coachIdentity(c, country: profile?.country)}
 $voice
-$replyOptions
+$memoryRule
+$datingApps
+$profileFlow
+$draftFormat
 Only if there is no earlier assistant message, introduce yourself in one or two sentences, then ask the single most useful question.$profileLine$memoryLine
 Never mention DateWise prices, plans or subscriptions.
 Reservations: you cannot see availability or book. Never say a table is available, held or booked, or invent a confirmation; name a specific venue only if the user did. Suggest "Find a table" ("Buscar mesa") below your reply, or the restaurant's own booking page or phone.

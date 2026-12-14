@@ -356,5 +356,7 @@
   "coachClipOpening": "Frase de inicio",
   "voiceDetailsButton": "Detalles de voces",
   "voiceDetailsCopy": "Copiar",
-  "voiceDetailsCopied": "Copiado"
+  "voiceDetailsCopied": "Copiado",
+  "copyDraft": "Copiar",
+  "copyDraftHint": "Copiar este texto para pegarlo en tu app de citas"
 }

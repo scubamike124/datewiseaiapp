@@ -18,6 +18,7 @@ import '../services/store_service.dart';
 import '../services/voice_diagnostics.dart';
 import '../services/voice_service.dart';
 import '../services/voice_timing.dart';
+import '../services/coach_intents.dart';
 import '../services/voice_turns.dart';
 import '../state/app_state.dart';
 import '../avatar/premium_voice_tip.dart';
@@ -152,7 +153,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     if (saying != null) return saying;
     final messages = _state.activeThread?.messages ?? const <ChatMessage>[];
     for (var i = messages.length - 1; i >= 0; i--) {
-      if (!messages[i].isUser) return parseReply(messages[i].text).body;
+      // Only what is spoken: a quote block (a draft shown on screen) is not, so it is not her voice coming back.
+      if (!messages[i].isUser) return CoachIntents.spoken(parseReply(messages[i].text).body, messages);
     }
     return '';
   }
@@ -406,7 +408,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         VoiceTiming.mark('ai_first_text');
         // Sentence by sentence as the reply arrives: the coach starts talking after its first sentence instead of
         // after the whole reply (build 55319 waited for the whole reply before the first sound).
-        _voice.speakStreaming(last.text, _state.selectedCoach, done: false, key: last.id);
+        _voice.speakStreaming(CoachIntents.spoken(last.text, messages), _state.selectedCoach, done: false, key: last.id);
         final turn = _duplexTurn;
         if (turn != null && !_duplexStarted && _duplex != null) {
           _duplexStarted = true;
@@ -426,7 +428,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       // Only a complete reply is read to the end, never a failed or stopped one.
       if (last != null && !last.isUser && last.status == MessageStatus.ok && last.text.trim().isNotEmpty) {
         VoiceTiming.mark('ai_reply_ready');
-        _voice.speakStreaming(parseReply(last.text).body, _state.selectedCoach, done: true, key: last.id);
+        _voice.speakStreaming(CoachIntents.spoken(parseReply(last.text).body, _state.activeThread?.messages ?? const []), _state.selectedCoach,
+            done: true, key: last.id);
         _listenAfterSpeaking(_voice.whenDone());
       } else if (last != null && !last.isUser && last.status == MessageStatus.failed && mounted) {
         // A limit, guard, service or network notice is said aloud, exactly as shown under the reply. A used-up
@@ -609,7 +612,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     final voice = _voice;
     if (voice is DeviceVoiceService) voice.resetKokoroPrefetch();
     if (fromVoice) VoiceTiming.mark('coach_send');
-    final sent = await _state.sendMessage(text, onAccepted: () {
+    final sent = await _state.sendMessage(text, spoken: fromVoice, onAccepted: () {
       if (fromComposer && mounted && _input.text == text) _input.clear();
       _justSent = true;
       _justSentTimer?.cancel();
@@ -1480,6 +1483,9 @@ class _MessageList extends StatelessWidget {
           showPaywallAction: i == messages.length - 1,
           showFindTable: datePlan && i == messages.length - 1,
           onRetry: !readOnly && i == messages.length - 1 && state.canRetry ? onRetry : null,
+          onContinue: !readOnly && i == messages.length - 1 && !state.isResponding
+              ? () => onStarter(coach.language == CoachLanguage.es ? 'Continúa' : 'Please continue')
+              : null,
         ),
       if (showIntro && !hasUser && !readOnly) _Starters(coach: coach, onTap: onStarter),
     ];
@@ -1558,6 +1564,7 @@ class _Bubble extends StatelessWidget {
     this.showFindTable = false,
     this.showPaywallAction = false,
     this.onRetry,
+    this.onContinue,
   });
   final ChatMessage message;
   final Coach coach;
@@ -1566,6 +1573,9 @@ class _Bubble extends StatelessWidget {
   final bool showPaywallAction;
   final bool showFindTable;
   final VoidCallback? onRetry;
+
+  /// "Continue" under a reply that ran into the output cap (see [ChatMessage.truncated]).
+  final VoidCallback? onContinue;
 
   @override
   Widget build(BuildContext context) {
@@ -1644,11 +1654,25 @@ class _Bubble extends StatelessWidget {
                               ? Text(l.photoNoLongerAvailable,
                                   key: const ValueKey('photo-placeholder'),
                                   style: const TextStyle(fontSize: 14, height: 1.45, fontStyle: FontStyle.italic, color: AppColors.textMuted))
-                              : CoachText(parsed.body),
+                              : CoachText(
+                                  parsed.body,
+                                  onCopy: message.isStreaming ? null : (t) => _ReplyOptions._copy(context, t),
+                                ),
                 ),
               ),
             ],
           ),
+          if (onContinue != null && message.truncated && !message.isStreaming && !failed)
+            Padding(
+              padding: const EdgeInsets.only(left: 38, top: 4),
+              child: TextButton.icon(
+                key: const ValueKey('continue-reply'),
+                onPressed: onContinue,
+                icon: const Icon(Icons.more_horiz_rounded, size: 18),
+                label: Text(l.continueAction),
+                style: TextButton.styleFrom(foregroundColor: AppColors.accent, minimumSize: const Size(48, 44)),
+              ),
+            ),
           if (showOptions && !message.isStreaming && !failed && parsed.options.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(left: 38, top: 8),
@@ -1721,8 +1745,15 @@ class _ReplyOptions extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    if (o.label.isNotEmpty)
-                      Text(o.label.toUpperCase(), style: AppText.eyebrow.copyWith(fontSize: 10.5, letterSpacing: 1.2)),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (o.label.isNotEmpty)
+                          Flexible(child: Text(o.label.toUpperCase(), style: AppText.eyebrow.copyWith(fontSize: 10.5, letterSpacing: 1.2))),
+                        if (o.label.isNotEmpty) const SizedBox(width: 6),
+                        const Icon(Icons.copy_rounded, size: 12, color: AppColors.accent),
+                      ],
+                    ),
                     const SizedBox(height: 2),
                     Text('“${o.text}”', style: const TextStyle(fontSize: 12.5, height: 1.35, color: AppColors.textMuted)),
                   ],
