@@ -1326,7 +1326,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get neuralVoiceBody =>
-      'This voice is made on your phone: it works offline and no voice audio is sent anywhere. Download it once (about 70 MB per coach voice; Wi-Fi recommended). Until a voice is ready, or if it ever fails, the coach uses your phone\'s standard voice, sentence by sentence. Sofía\'s voice also reads Spanish for Ava, and Diego\'s for Ethan.';
+      'This voice is made on your phone: it works offline and no voice audio is sent anywhere. Download it once (about 70 to 80 MB per coach voice; Wi-Fi recommended). Until a voice is ready, or if it ever fails, the coach uses your phone\'s standard voice, sentence by sentence. Sofía\'s voice also reads Spanish for Ava, and Diego\'s for Ethan.';
 
   @override
   String get neuralVoiceDownload => 'Download';

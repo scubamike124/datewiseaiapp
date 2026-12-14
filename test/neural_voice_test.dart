@@ -32,7 +32,7 @@ void main() {
           expect(v.gender, coach.gender, reason: '${coach.id} keeps their gender in ${language.name}');
         }
       }
-      final own = {for (final c in Coaches.all) c.id: NeuralVoices.ownVoice(c).name};
+      final own = {for (final c in Coaches.all) c.id: '${NeuralVoices.ownVoice(c).name}#${NeuralVoices.ownVoice(c).speakerId}'};
       expect(own.values.toSet(), hasLength(4), reason: 'four coaches, four different voices: $own');
       // Ava reads Spanish with Sofía's voice, Ethan with Diego's (as the Apple voices do).
       expect(NeuralVoices.forCoach(Coaches.ava, CoachLanguage.es).id, NeuralVoices.ownVoice(Coaches.sofia).id);
@@ -53,8 +53,70 @@ void main() {
           expect(lex.sha256, matches(RegExp(r'^[0-9a-f]{64}$')));
         }
       }
-      expect(NeuralVoices.byId('en-f')!.name, 'en_US-kristin-medium');
+      expect(NeuralVoices.byId('en-f')!.name, 'en_US-arctic-medium');
       expect(NeuralVoices.byId('nope'), isNull);
+    });
+  });
+
+  group('accent pins (the owner heard British English coaches: keep the table American and Latin American)', () {
+    // The voice table as verified on 2026-12-14 (docs/voice/NEURAL_VOICE.md, "Accent evidence").
+    const table = {
+      'en-f': ('en_US-arctic-medium', 4, 'en-US', 'en-us', 'clb'),
+      'en-m': ('en_US-arctic-medium', 1, 'en-US', 'en-us', 'rms'),
+      'es-f': ('es_MX-claude-high', 0, 'es-MX', 'es-419', ''),
+      'es-m': ('es_MX-ald-medium', 0, 'es-MX', 'es-419', ''),
+    };
+
+    test('each voice is exactly the verified model, speaker, locale and espeak voice', () {
+      expect(NeuralVoices.all.map((v) => v.id), unorderedEquals(table.keys));
+      for (final v in NeuralVoices.all) {
+        final (name, sid, locale, espeak, speaker) = table[v.id]!;
+        expect(v.name, name, reason: v.id);
+        expect(v.speakerId, sid, reason: '${v.id}: the speaker inside the model');
+        expect(v.locale, locale, reason: v.id);
+        expect(v.espeakVoice, espeak, reason: v.id);
+        expect(v.license, contains(speaker), reason: v.id);
+        expect(v.archiveUrl, contains('vits-piper-$name.tar.bz2'));
+        expect(v.modelName, '$name.onnx');
+      }
+    });
+
+    test('no British, Australian or European-Spanish model, and no model trained on espeak\'s British default "en" voice', () {
+      for (final v in NeuralVoices.all) {
+        final lower = '${v.name} ${v.archiveUrl} ${v.locale}'.toLowerCase().replaceAll('-', '_');
+        for (final bad in ['en_gb', 'en_au', 'es_es', 'es_ar', 'cori', 'alba', 'alan', 'northern_english', 'kristin', 'john', 'norman', 'ljspeech', 'joe', 'lessac']) {
+          expect(lower, isNot(contains(bad)), reason: '${v.id} must not use $bad');
+        }
+        expect(v.name, startsWith(v.language == CoachLanguage.en ? 'en_US-' : 'es_MX-'));
+        expect(v.locale, v.language == CoachLanguage.en ? 'en-US' : 'es-MX');
+        expect(v.espeakVoice, v.language == CoachLanguage.en ? 'en-us' : 'es-419',
+            reason: '${v.name}: espeak "en" is British RP; "es" is Spain. The app feeds en-us / es-419 phonemes.');
+      }
+    });
+
+    test('the two English coaches are two speakers of one model; the pack is pinned', () {
+      final f = NeuralVoices.enFemale, m = NeuralVoices.enMale;
+      expect(f.archiveSha256, m.archiveSha256);
+      expect(f.speakerId, isNot(m.speakerId));
+      expect(f.archiveSha256, 'caf83305b2fecc84491e9581f31ef2c81d4e1dacb8b76a4e481ad3fb6d4bf25c');
+      expect(f.archiveBytes, 80255511);
+      expect(f.license, allOf(contains('CMU ARCTIC'), contains('CC BY 4.0'), contains('Hi-Fi TTS')));
+    });
+
+    test('a voice folder left by an earlier model under the same id is not "installed" (it is downloaded again)', () {
+      final dir = Directory.systemTemp.createTempSync('neural_stale');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final v = NeuralVoices.enFemale;
+      File('${dir.path}/${v.id}/model.onnx').createSync(recursive: true);
+      File('${dir.path}/${v.id}/tokens.txt').writeAsStringSync('x');
+      File('${dir.path}/lexicon-en-us.txt').writeAsStringSync('x');
+      File('${dir.path}/lexicon-en-us.txt.ok').writeAsStringSync('x');
+      final ready = File('${dir.path}/${v.id}/ready.json');
+      final store = NeuralVoiceStore(root: dir);
+      ready.writeAsStringSync('{"voice":"en_US-kristin-medium","archiveSha256":"c2206f572df2956c50b1ae3367eebce3853c663e890cba8048cd62b1e4dbe6c7"}');
+      expect(store.isInstalled(v), isFalse, reason: 'the old Kristin pack must not speak as Ava');
+      ready.writeAsStringSync('{"voice":"${v.name}","archiveSha256":"${v.archiveSha256}"}');
+      expect(store.isInstalled(v), isTrue);
     });
   });
 
@@ -151,6 +213,8 @@ void main() {
           archiveSha256: sha ?? archiveSha,
           archiveBytes: bytes ?? archiveBytes.length,
           modelName: 'es_MX-test-medium.onnx',
+          locale: 'es-MX',
+          espeakVoice: 'es-419',
           license: 'test',
           speed: 1.0,
           lexicon: lexicon,
@@ -196,8 +260,7 @@ void main() {
 
       // A new store over the same folder finds it again.
       final again = NeuralVoiceStore(root: dir);
-      await again.refresh();
-      expect(again.stateOf(v.id).ready, isTrue);
+      expect(again.isInstalled(v), isTrue);
     });
 
     test('a download that does not match the pinned checksum is discarded and nothing is installed', () async {
@@ -292,6 +355,8 @@ void main() {
           archiveSha256: archiveSha,
           archiveBytes: archiveBytes.length,
           modelName: 'es_MX-test-medium.onnx',
+          locale: 'en-US',
+          espeakVoice: 'en-us',
           license: 'test',
           speed: 1,
           lexicon: lex);

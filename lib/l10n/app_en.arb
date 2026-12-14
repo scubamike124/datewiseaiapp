@@ -967,7 +967,7 @@
   "@neuralVoiceRow": {"description": "Settings row that opens the on-device neural voice download card."},
   "neuralVoiceTitle": "A more natural coach voice",
   "@neuralVoiceTitle": {"description": "Neural voice card: title."},
-  "neuralVoiceBody": "This voice is made on your phone: it works offline and no voice audio is sent anywhere. Download it once (about 70 MB per coach voice; Wi-Fi recommended). Until a voice is ready, or if it ever fails, the coach uses your phone's standard voice, sentence by sentence. Sofía's voice also reads Spanish for Ava, and Diego's for Ethan.",
+  "neuralVoiceBody": "This voice is made on your phone: it works offline and no voice audio is sent anywhere. Download it once (about 70 to 80 MB per coach voice; Wi-Fi recommended). Until a voice is ready, or if it ever fails, the coach uses your phone's standard voice, sentence by sentence. Sofía's voice also reads Spanish for Ava, and Diego's for Ethan.",
   "@neuralVoiceBody": {"description": "Neural voice card: what it is, the size, and the fallback."},
   "neuralVoiceDownload": "Download",
   "@neuralVoiceDownload": {"description": "Neural voice card: start downloading one coach's voice."},

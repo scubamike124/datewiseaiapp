@@ -40,19 +40,23 @@ void main() {
     expect({for (final c in Coaches.all) pick(iphone, c)}, hasLength(4));
   });
 
-  test('locale order: es-MX, then es-US, then es-ES (and en-US first for English)', () {
+  test('locale order: es-MX, then es-US (and en-US only for English); Spain and Britain are never used', () {
     final noMx = iphone.where((x) => x['locale'] != 'es-MX').toList()..add(v('Paulina', 'es-US', gender: 'female'));
     expect(DeviceVoiceService.pickVoice(noMx, Coaches.sofia)!['locale'], 'es-US');
     final onlySpain = iphone.where((x) => !x['locale']!.startsWith('es-MX')).toList();
-    expect(pick(onlySpain, Coaches.sofia), 'Mónica');
-    expect(pick(onlySpain, Coaches.diego), 'Jorge');
+    expect(pick(onlySpain, Coaches.sofia), isNull, reason: "Spain's es-ES voices are never the Latin American coaches' voice: the system default for es-MX is used");
+    expect(pick(onlySpain, Coaches.diego), isNull);
     expect(DeviceVoiceService.pickVoice(iphone, Coaches.ethan)!['locale'], 'en-US', reason: 'Evan (en-US) over Daniel (en-GB)');
+    final britishOnly = iphone.where((x) => (x['locale'] ?? '').startsWith('en') ? x['locale'] != 'en-US' : true).toList();
+    expect(pick(britishOnly, Coaches.ethan), isNull, reason: 'a British or Australian voice is never an English coach');
+    expect(pick(britishOnly, Coaches.ava), isNull);
   });
 
-  test('gender beats locale order: a female es-ES voice over a male es-MX one for Sofía', () {
-    final voices = [v('Juan', 'es-MX', gender: 'male'), v('Mónica', 'es-ES', gender: 'female')];
-    expect(pick(voices, Coaches.sofia), 'Mónica');
+  test('gender beats quality order inside the allowed locales; es-ES (Spain) is not allowed', () {
+    final voices = [v('Juan', 'es-MX', gender: 'male'), v('Mónica', 'es-ES', gender: 'female'), v('Paulina', 'es-US', gender: 'female')];
+    expect(pick(voices, Coaches.sofia), 'Paulina');
     expect(pick(voices, Coaches.diego), 'Juan');
+    expect(pick([voices[0], voices[1]], Coaches.sofia), isNot('Mónica'), reason: 'Spain accent is not acceptable for Sofía');
   });
 
   test('without gender metadata (Android, older iOS), the curated name lists decide', () {
@@ -124,12 +128,15 @@ void main() {
     expect(pick(const [], Coaches.ava), isNull);
   });
 
-  test('voice profiles: English coaches use en-US first, Spanish coaches es-MX, es-US, es-ES', () {
-    expect(CoachVoiceProfile.of(Coaches.ava).locales.first, 'en-US');
-    expect(CoachVoiceProfile.of(Coaches.sofia).locales.take(4), ['es-MX', 'es-US', 'es-419', 'es-ES']);
+  test('voice profiles: English coaches use en-US only, Spanish coaches es-MX, es-US, es-419 (never en-GB, never es-ES)', () {
+    expect(CoachVoiceProfile.of(Coaches.ava).locales, ['en-US']);
+    expect(CoachVoiceProfile.of(Coaches.ethan).locales, ['en-US']);
+    expect(CoachVoiceProfile.of(Coaches.sofia).locales, ['es-MX', 'es-US', 'es-419']);
+    expect(CoachVoiceProfile.of(Coaches.diego).locales, ['es-MX', 'es-US', 'es-419']);
     expect(CoachVoiceProfile.of(Coaches.sofia).preferredNames, containsAll(['Paulina', 'Mónica']));
     expect(CoachVoiceProfile.of(Coaches.diego).preferredNames, containsAll(['Juan', 'Jorge']));
     expect(CoachVoiceProfile.of(Coaches.ava).preferredNames, containsAll(['Samantha', 'Ava']));
-    expect(CoachVoiceProfile.of(Coaches.ethan).preferredNames, containsAll(['Alex', 'Daniel', 'Evan', 'Nathan']));
+    expect(CoachVoiceProfile.of(Coaches.ethan).preferredNames, containsAll(['Alex', 'Evan', 'Nathan']));
+    expect(CoachVoiceProfile.of(Coaches.ethan).preferredNames, isNot(contains('Daniel')), reason: 'Daniel is a British voice');
   });
 }

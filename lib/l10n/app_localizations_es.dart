@@ -1348,7 +1348,7 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get neuralVoiceBody =>
-      'Esta voz se genera en tu teléfono: funciona sin conexión y no se envía ningún audio de voz a ningún lado. Descárgala una vez (unos 70 MB por voz de coach; mejor con Wi-Fi). Mientras una voz no esté lista, o si alguna vez falla, el coach usa la voz estándar de tu teléfono, frase por frase. La voz de Sofía también lee en español para Ava, y la de Diego para Ethan.';
+      'Esta voz se genera en tu teléfono: funciona sin conexión y no se envía ningún audio de voz a ningún lado. Descárgala una vez (unos 70 a 80 MB por voz de coach; mejor con Wi-Fi). Mientras una voz no esté lista, o si alguna vez falla, el coach usa la voz estándar de tu teléfono, frase por frase. La voz de Sofía también lee en español para Ava, y la de Diego para Ethan.';
 
   @override
   String get neuralVoiceDownload => 'Descargar';

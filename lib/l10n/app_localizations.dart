@@ -2242,7 +2242,7 @@ abstract class AppLocalizations {
   /// Neural voice card: what it is, the size, and the fallback.
   ///
   /// In en, this message translates to:
-  /// **'This voice is made on your phone: it works offline and no voice audio is sent anywhere. Download it once (about 70 MB per coach voice; Wi-Fi recommended). Until a voice is ready, or if it ever fails, the coach uses your phone\'s standard voice, sentence by sentence. Sofía\'s voice also reads Spanish for Ava, and Diego\'s for Ethan.'**
+  /// **'This voice is made on your phone: it works offline and no voice audio is sent anywhere. Download it once (about 70 to 80 MB per coach voice; Wi-Fi recommended). Until a voice is ready, or if it ever fails, the coach uses your phone\'s standard voice, sentence by sentence. Sofía\'s voice also reads Spanish for Ava, and Diego\'s for Ethan.'**
   String get neuralVoiceBody;
 
   /// Neural voice card: start downloading one coach's voice.

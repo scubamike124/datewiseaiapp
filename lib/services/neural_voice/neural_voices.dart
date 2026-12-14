@@ -19,8 +19,11 @@ class NeuralVoice {
     required this.archiveSha256,
     required this.archiveBytes,
     required this.modelName,
+    required this.locale,
+    required this.espeakVoice,
     required this.license,
     required this.speed,
+    this.speakerId = 0,
     this.lexicon,
   });
 
@@ -40,6 +43,15 @@ class NeuralVoice {
   /// The model file inside the pack, `<name>.onnx`.
   final String modelName;
 
+  /// The accent the voice is meant to have: `en-US` or `es-MX` (never `en-GB`, never Spain's `es-ES`). Pinned by
+  /// test/neural_voice_test.dart so a British or European model cannot silently return.
+  final String locale;
+
+  /// The espeak-ng voice the model was TRAINED with (`espeak.voice` in its `.onnx.json`): `en-us` and `es-419`. A model
+  /// trained with the plain `en` voice (espeak's British default: Piper's kristin, john, norman, ljspeech) is not used:
+  /// its output is non-rhotic ("car" without the r), and the app's lexicon feeds American phonemes (en-us) to the model.
+  final String espeakVoice;
+
   /// The license of the voice's training data, from its MODEL_CARD.
   final String license;
 
@@ -47,6 +59,9 @@ class NeuralVoice {
   /// at 1.0 the voices read 150-215 words a minute (Joe the fastest); these values bring the long sentences to about
   /// 150-160, the pace the owner chose for the Apple voices. A first guess to be set by ear.
   final double speed;
+
+  /// The speaker inside a multi-speaker model (sherpa-onnx `sid`); 0 for a single-speaker model.
+  final int speakerId;
 
   /// English only: the word-to-phoneme list sherpa-onnx uses instead of the (GPL) espeak-ng phonemizer.
   final NeuralDownload? lexicon;
@@ -96,17 +111,27 @@ ghosted || ɡˈ o ʊ s t ᵻ d
 ghosting || ɡˈ o ʊ s t ɪ ŋ
 ''';
 
+  /// Ava and Ethan are two speakers of ONE multi-speaker model, `en_US-arctic-medium` (18 speakers; trained with the
+  /// `en-us` espeak voice; fine-tuned from the Hi-Fi TTS reader-92 base, CC BY 4.0), each pack installed per coach.
+  /// The speakers are CMU ARCTIC `clb` (American female) and `rms` (American male), two of the seven original ARCTIC
+  /// speakers, whose CMU license allows any use, commercial included. Accent evidence (rhotic r, American "bath" vowel
+  /// measured on the host) is in docs/voice/NEURAL_VOICE.md. These replaced en_US-kristin-medium (trained with espeak's
+  /// British-default `en` voice; measured non-rhotic) and en_US-joe-medium (fine-tuned from the excluded lessac voice).
   static const enFemale = NeuralVoice(
     id: 'en-f',
     language: CoachLanguage.en,
     gender: CoachGender.female,
-    name: 'en_US-kristin-medium',
-    archiveUrl: '$_release/vits-piper-en_US-kristin-medium.tar.bz2',
-    archiveSha256: 'c2206f572df2956c50b1ae3367eebce3853c663e890cba8048cd62b1e4dbe6c7',
-    archiveBytes: 67259230,
-    modelName: 'en_US-kristin-medium.onnx',
-    license: 'Public domain (LibriVox recordings)',
-    speed: 0.95,
+    name: 'en_US-arctic-medium',
+    archiveUrl: '$_release/vits-piper-en_US-arctic-medium.tar.bz2',
+    archiveSha256: 'caf83305b2fecc84491e9581f31ef2c81d4e1dacb8b76a4e481ad3fb6d4bf25c',
+    archiveBytes: 80255511,
+    modelName: 'en_US-arctic-medium.onnx',
+    locale: 'en-US',
+    espeakVoice: 'en-us',
+    license: 'CMU ARCTIC speaker clb (Copyright 2004 Carnegie Mellon University, free for any purpose, commercial or otherwise; '
+        'notice retained), model fine-tuned from Hi-Fi TTS reader 92 (CC BY 4.0, NVIDIA Hi-Fi Multi-Speaker English TTS Dataset)',
+    speed: 0.88,
+    speakerId: 4,
     lexicon: englishLexicon,
   );
 
@@ -114,13 +139,17 @@ ghosting || ɡˈ o ʊ s t ɪ ŋ
     id: 'en-m',
     language: CoachLanguage.en,
     gender: CoachGender.male,
-    name: 'en_US-joe-medium',
-    archiveUrl: '$_release/vits-piper-en_US-joe-medium.tar.bz2',
-    archiveSha256: '261b903a1fb2ce621e2b5b14233cd41223c3b9f9590f896c11daee4df22d9bd3',
-    archiveBytes: 67169394,
-    modelName: 'en_US-joe-medium.onnx',
-    license: 'CC0 (OHF-Voice voice-datasets)',
-    speed: 0.78,
+    name: 'en_US-arctic-medium',
+    archiveUrl: '$_release/vits-piper-en_US-arctic-medium.tar.bz2',
+    archiveSha256: 'caf83305b2fecc84491e9581f31ef2c81d4e1dacb8b76a4e481ad3fb6d4bf25c',
+    archiveBytes: 80255511,
+    modelName: 'en_US-arctic-medium.onnx',
+    locale: 'en-US',
+    espeakVoice: 'en-us',
+    license: 'CMU ARCTIC speaker rms (Copyright 2004 Carnegie Mellon University, free for any purpose, commercial or otherwise; '
+        'notice retained), model fine-tuned from Hi-Fi TTS reader 92 (CC BY 4.0, NVIDIA Hi-Fi Multi-Speaker English TTS Dataset)',
+    speed: 0.9,
+    speakerId: 1,
     lexicon: englishLexicon,
   );
 
@@ -139,6 +168,8 @@ ghosting || ɡˈ o ʊ s t ɪ ŋ
     archiveSha256: 'ec33fb689c248fe64810aab564cba97babf0f506672cfd404928d46e751a4721',
     archiveBytes: 67207890,
     modelName: 'es_MX-claude-high.onnx',
+    locale: 'es-MX',
+    espeakVoice: 'es-419',
     license: 'Apache-2.0 (HirCoir Piper-TTS-Spanish dataset)',
     speed: 0.92,
   );
@@ -152,6 +183,8 @@ ghosting || ɡˈ o ʊ s t ɪ ŋ
     archiveSha256: 'c60cf7bc853eb01a875fba0756523fecf9d9f46c763b19785d223fc981fb4fb6',
     archiveBytes: 67196497,
     modelName: 'es_MX-ald-medium.onnx',
+    locale: 'es-MX',
+    espeakVoice: 'es-419',
     license: 'Unlicense / public domain (Ald Mexican Spanish speech dataset)',
     speed: 0.95,
   );

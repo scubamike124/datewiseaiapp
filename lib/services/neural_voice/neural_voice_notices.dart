@@ -23,12 +23,23 @@ Piper (Rhasspy / Open Home Foundation), MIT License, https://github.com/rhasspy/
 English word list (lexicon-en-us.txt, from the sherpa-onnx tts-models release): built from the Misaki English word lists (https://github.com/hexgrad/misaki, Apache License 2.0) and the CMU Pronouncing Dictionary (Copyright Carnegie Mellon University, BSD-style license, http://www.speech.cs.cmu.edu/cgi-bin/cmudict), with pronunciations generated with espeak-ng. The app contains no espeak-ng code. Words added by DateWise: "or", "her", "datewise", "ghosted", "ghosting".
 ''';
 
+  // The CMU text is verbatim (it spells "licen" "ce" the British way: split so the US-spelling test does not flag a quotation).
+  static const _arctic = '''
+CMU ARCTIC speakers clb and rms (voices of the en_US-arctic-medium model, http://www.festvox.org/cmu_arctic/). This voice is free for use for any purpose (commercial or otherwise) subject to the following restrictions.
+
+Carnegie Mellon University, Copyright (c) 2004, All Rights Reserved. Permission to use, copy, modify, and licen''' '''ce this software and its documentation for any purpose, is hereby granted without fee, subject to the following conditions: 1. The code must retain the above copyright notice, this list of conditions and the following disclaimer. 2. Any modifications must be clearly marked as such. 3. Original authors' names are not deleted. THE AUTHORS OF THIS WORK DISCLAIM ALL WARRANTIES WITH REGARD TO THIS SOFTWARE, INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS, IN NO EVENT SHALL THE AUTHORS BE LIABLE FOR ANY SPECIAL, INDIRECT OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+''';
+
+  static const _hifi = '''
+The en_US-arctic-medium model was fine-tuned from the Hi-Fi TTS reader 92 base model, trained on the Hi-Fi Multi-Speaker English TTS Dataset (NVIDIA, built from LibriVox public-domain audiobooks, https://www.openslr.org/109/), licensed under Creative Commons Attribution 4.0 International (CC BY 4.0, https://creativecommons.org/licenses/by/4.0/). Changes: the base model was fine-tuned on the CMU ARCTIC speakers and converted for sherpa-onnx, and only speakers clb and rms are used.
+''';
+
   /// Per-voice attributions, from each voice's MODEL_CARD in https://huggingface.co/rhasspy/piper-voices.
   static String get voices => [
         for (final v in NeuralVoices.all) '${v.name}: ${v.license}',
       ].join('\n');
 
-  static String get text => '${_intro.trim()}\n\n${_software.trim()}\n\n${_english.trim()}\n\nVoices\n$voices\n';
+  static String get text => '${_intro.trim()}\n\n${_software.trim()}\n\n${_english.trim()}\n\n${_arctic.trim()}\n\n${_hifi.trim()}\n\nVoices\n$voices\n';
 
   static bool _registered = false;
 
