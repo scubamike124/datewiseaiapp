@@ -82,6 +82,24 @@ class _ScriptedAi implements AIService {
   }
 }
 
+/// MaterialIcons-Regular.otf from the Flutter SDK this test is running on, found without a hardcoded path:
+/// $FLUTTER_ROOT, then the SDK around the running `dart`/`flutter_tester` binary, then `flutter` on the PATH.
+File? _materialIconsFont() {
+  const rel = 'bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf';
+  final roots = <String>[
+    if (Platform.environment['FLUTTER_ROOT'] != null) Platform.environment['FLUTTER_ROOT']!,
+    // <sdk>/bin/cache/dart-sdk/bin/dart and <sdk>/bin/cache/artifacts/engine/<os>/flutter_tester
+    for (var d = File(Platform.resolvedExecutable).parent, i = 0; i < 7; d = d.parent, i++) d.path,
+    for (final dir in (Platform.environment['PATH'] ?? '').split(Platform.isWindows ? ';' : ':'))
+      if (dir.isNotEmpty) Directory(dir).parent.path,
+  ];
+  for (final r in roots) {
+    final f = File('$r/$rel');
+    if (f.existsSync()) return f;
+  }
+  return null;
+}
+
 void main() {
   final out = Platform.environment['CV_OUT'];
   final onlyCoach = Platform.environment['CV_COACH'];
@@ -100,8 +118,14 @@ void main() {
     'ipad820x1180': (Size(820, 1180), 24.0, 20.0),
   };
 
+  final skipReason = _materialIconsFont() == null
+      ? 'MaterialIcons-Regular.otf not found: set FLUTTER_ROOT or run through the flutter tool'
+      : null;
+
   setUpAll(() async {
-    final mi = FontLoader('MaterialIcons')..addFont(Future.value(ByteData.view(File('/root/fl/flutter/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf').readAsBytesSync().buffer)));
+    final icons = _materialIconsFont();
+    if (icons == null) return; // every test below is skipped with the reason
+    final mi = FontLoader('MaterialIcons')..addFont(Future.value(ByteData.view(icons.readAsBytesSync().buffer)));
     await mi.load();
     for (final (fam, files) in [('Inter', ['Regular', 'Medium', 'SemiBold', 'Bold']), ('Newsreader', ['Regular', 'Medium', 'Italic'])]) {
       final l = FontLoader(fam);
@@ -127,7 +151,7 @@ void main() {
       if (devFilter != null && !devFilter.contains(d.key)) continue;
       for (final scale in scales) {
         for (final kb in kbs) {
-          testWidgets('${coach.id} ${d.key} x$scale kb=$kb', (t) async {
+          testWidgets('${coach.id} ${d.key} x$scale kb=$kb', skip: skipReason != null, (t) async {
             if (out == null) return;
             Directory(out).createSync(recursive: true);
             var (size, top, bottom) = d.value;

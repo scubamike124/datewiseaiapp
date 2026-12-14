@@ -124,6 +124,8 @@ ghosting || ɡˈ o ʊ s t ɪ ŋ
     lexicon: englishLexicon,
   );
 
+  /// Lineage undocumented: internal TestFlight only. The license-clean candidate and the swap steps are in
+  /// docs/voice/NEURAL_VOICE.md ("Sofía's voice: license-clean female replacement research").
   static const esFemale = NeuralVoice(
     id: 'es-f',
     language: CoachLanguage.es,
