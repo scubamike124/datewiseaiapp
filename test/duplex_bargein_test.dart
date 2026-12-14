@@ -190,6 +190,24 @@ void main() {
     expect(voice.paused, isFalse);
   });
 
+  testWidgets('the first one or two words of her own current sentence do not cancel the reply', (t) async {
+    final (app, speech, voice) = await open(t);
+    speech.say('First question', 1);
+    await t.pump(const Duration(milliseconds: 40));
+    expect(app.state.isResponding, isTrue);
+    await settleReply(t, app.state);
+    voice.sayingNow = 'Your next step is simple.';
+    speech.turnStart(interrupted: true);
+    speech.partial('your next');
+    await t.pump(const Duration(milliseconds: 20));
+    expect(lastReply(app).status, MessageStatus.ok, reason: 'her own leaked words never cancel');
+    expect(voice.paused, isTrue);
+    await t.pump(BargeIn.window + const Duration(milliseconds: 100));
+    expect(voice.resumes, 1);
+    voice.finish();
+    await t.pump(const Duration(seconds: 4));
+  });
+
   for (final word in ['wait', 'no', 'stop', 'para', 'espera', 'no espera', 'hold on']) {
     testWidgets('a short real interruption "$word" stops her even when her reply contains that word', (t) async {
       final (app, speech, voice) = await open(t);
@@ -247,12 +265,34 @@ void main() {
     test('short real interruptions are never taken for her voice, even when her text contains the word', () {
       const en = 'Wait for them to answer. Do not stop listening; no rush, hold on to the topic.';
       const es = 'Espera su respuesta. No espera mucho, para ellos es normal; para y escucha.';
-      for (final w in ['wait', 'no', 'stop', 'hold on', 'no rush']) {
+      for (final w in ['wait', 'no', 'stop', 'hold on', 'hang on']) {
         expect(BargeIn.confirms(w, en), isTrue, reason: w);
       }
-      for (final w in ['para', 'espera', 'no espera', 'para y']) {
+      for (final w in ['para', 'espera', 'no espera', 'un momento']) {
         expect(BargeIn.confirms(w, es), isTrue, reason: w);
       }
+    });
+
+    test('one or two words: her own current sentence is not the user, listed interruptions and other words are', () {
+      const en = 'Wait for them to answer. What do you think of your next move? Tell me more later.';
+      const es = 'Espera su respuesta. ¿Qué te parece tu próximo paso? Para ellos es normal.';
+      // Her current and next sentence: the leaked first partials of her own voice.
+      expect(BargeIn.confirms('your next', en, speakingNow: 'What do you think of your next move? Tell me more later.'), isFalse);
+      expect(BargeIn.confirms('what do', en, speakingNow: 'What do you think of your next move?'), isFalse);
+      expect(BargeIn.confirms('tu próximo', es, speakingNow: '¿Qué te parece tu próximo paso?'), isFalse);
+      // Listed interruptions confirm even when she is saying that very word.
+      for (final w in ['wait', 'no', 'Wait!', 'hold on', 'actually', 'excuse me']) {
+        expect(BargeIn.confirms(w, en, speakingNow: 'Wait for them to answer. No rush, hold on, actually.'), isTrue, reason: w);
+      }
+      for (final w in ['espera', 'para', 'Perdón', 'un momento', 'no espera', 'pará']) {
+        expect(BargeIn.confirms(w, es, speakingNow: 'Espera su respuesta. Para ellos, no, perdón, un momento, pará.'), isTrue, reason: w);
+      }
+      // Other real words that are not in what she is saying now.
+      expect(BargeIn.confirms('really', en, speakingNow: 'What do you think of your next move?'), isTrue);
+      expect(BargeIn.confirms('tell me', en, speakingNow: 'What do you think of your next move?'), isTrue);
+      expect(BargeIn.confirms('cuéntame', es, speakingNow: '¿Qué te parece tu próximo paso?'), isTrue);
+      // 3+ words keep the alignment rule.
+      expect(BargeIn.confirms('what do you think', en, speakingNow: ''), isFalse);
     });
 
     test('echo with one misheard word is still her voice', () {
@@ -272,7 +312,7 @@ void main() {
       expect(BargeIn.isEcho('start with a simple question about the weekend then listen', coach), isTrue, reason: 'one misheard word');
       expect(BargeIn.isEcho('can we talk about something else', coach), isFalse);
       expect(BargeIn.confirms('hold on I disagree', coach), isTrue);
-      expect(BargeIn.confirms('simple question', coach), isTrue, reason: 'two words are never taken for her voice');
+      expect(BargeIn.confirms('simple question', coach), isFalse, reason: 'two words of her own sentence');
     });
   });
 }

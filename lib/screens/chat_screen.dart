@@ -204,7 +204,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   /// Words heard while the coach is active (partial transcript): when they are the user's, not noise or her own voice,
   /// the coach stops for good and the old reply is canceled.
   void _bargeWords(String heard) {
-    if (!mounted || _duplex == null || !_coachActive || !BargeIn.confirms(heard, _coachText)) return;
+    if (!mounted || _duplex == null || !_coachActive || !BargeIn.confirms(heard, _coachText, speakingNow: _voice.speakingNow)) return;
     VoiceTiming.mark('barge_in');
     VoiceDiagnostics.log('dart: words confirm the interruption: stop the coach, cancel the reply ${_diagState()}');
     _bargeTimer?.cancel();
@@ -224,7 +224,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     _lastDuplexTurn = turn;
     _bargeRejected = false;
     final duplex = _duplex!;
-    if (_coachActive && !BargeIn.confirms(words, _coachText)) {
+    if (_coachActive && !BargeIn.confirms(words, _coachText, speakingNow: _voice.speakingNow)) {
       // The coach's own voice (or a stray sound) recognized as a turn: not sent. She goes on, and the listener hears
       // that she is speaking again, so its stricter rule for her voice applies. Only three or more words that line up
       // with her text count as her voice, so a short real "no" or "wait" is never dropped here. The native turn counter

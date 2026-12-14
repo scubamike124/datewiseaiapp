@@ -79,6 +79,11 @@ class ScriptedVoice implements VoiceService, LipSyncSource {
     _end(true);
   }
 
+  /// What she is saying now; the whole last reply unless a test sets it.
+  String? sayingNow;
+  @override
+  String get speakingNow => sayingNow ?? (spoken.isEmpty ? '' : spoken.last);
+
   /// Paused by a possible barge-in, and how often it went on / was paused.
   bool paused = false;
   int pauses = 0;

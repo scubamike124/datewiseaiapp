@@ -53,6 +53,10 @@ abstract class VoiceService {
   /// False when no reply is being spoken (nothing was paused).
   Future<bool> pause();
 
+  /// The sentence being spoken now and the next queued one (empty when nothing is spoken): what her own voice sounds
+  /// like in the microphone, so a short leaked word of it is not taken for the user.
+  String get speakingNow;
+
   /// Goes on with the reply that [pause] silenced, from the sentence that was cut off. No-op after a [stop].
   Future<void> resume();
 }
@@ -77,6 +81,8 @@ class NoVoiceService implements VoiceService {
   Future<void> stop() async {}
   @override
   Future<bool> pause() async => false;
+  @override
+  String get speakingNow => '';
   @override
   Future<void> resume() async {}
 }
@@ -1272,6 +1278,14 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
 
   /// The reply [pause] silenced (null when none), and where it goes on.
   _ReplySpeech? _held;
+
+  @override
+  String get speakingNow {
+    final reply = _reply;
+    if (reply == null || reply.isOver) return '';
+    final i = identical(reply, _held) ? reply.heldAt : (reply.playing ?? 0);
+    return [for (var k = i; k <= i + 1 && k < reply.chunks.length; k++) reply.chunks[k].text].join(' ');
+  }
 
   @override
   Future<bool> pause() async {

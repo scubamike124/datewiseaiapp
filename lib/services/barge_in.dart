@@ -44,6 +44,52 @@ class BargeIn {
     return false;
   }
 
-  /// [heard] is the user talking over the coach: real words that are not the coach's own.
-  static bool confirms(String heard, String coachText) => hasWords(heard) && !isEcho(heard, coachText);
+  /// Short phrases that interrupt whatever she is saying (lowercase, no accents or punctuation). One or two words
+  /// from this list confirm at once, even when she is saying the word herself.
+  static const _interrupts = {
+    // English
+    'no', 'wait', 'stop', 'hold on', 'hang on', 'hold up', 'actually', 'sorry', 'excuse me', 'pause', 'enough',
+    // Spanish
+    'espera', 'espera un momento', 'para', 'alto', 'basta', 'perdon', 'momento', 'un momento', 'oye',
+    'para un momento',
+  };
+
+  static String _plain(String text) => words(text.toLowerCase()
+          .replaceAll(RegExp('[áàä]'), 'a')
+          .replaceAll(RegExp('[éèë]'), 'e')
+          .replaceAll(RegExp('[íìï]'), 'i')
+          .replaceAll(RegExp('[óòö]'), 'o')
+          .replaceAll(RegExp('[úùü]'), 'u'))
+      .join(' ');
+
+  /// Every word of [heard] is a known interruption (or it is one whole listed phrase).
+  static bool isInterrupt(String heard) {
+    final plain = _plain(heard);
+    if (plain.isEmpty) return false;
+    return _interrupts.contains(plain) || plain.split(' ').every(_interrupts.contains);
+  }
+
+  /// [heard] is the user talking over the coach: real words that are not her own. One or two words (the first
+  /// partials of her own voice leaking past echo cancellation look exactly like that) confirm only when they are a
+  /// listed interruption, or are not in the sentence she is saying right now and the next one ([speakingNow]; her
+  /// whole [coachText] when that is not known).
+  static bool confirms(String heard, String coachText, {String? speakingNow}) {
+    if (!hasWords(heard)) return false;
+    final n = words(heard).length;
+    if (n >= 3) return !isEcho(heard, coachText);
+    if (isInterrupt(heard)) return true;
+    final now = words(speakingNow == null || speakingNow.trim().isEmpty ? coachText : speakingNow);
+    final h = words(heard);
+    for (var i = 0; i + h.length <= now.length; i++) {
+      var same = true;
+      for (var j = 0; j < h.length; j++) {
+        if (now[i + j] != h[j]) {
+          same = false;
+          break;
+        }
+      }
+      if (same) return false;
+    }
+    return true;
+  }
 }

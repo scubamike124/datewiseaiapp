@@ -301,6 +301,8 @@ class _RecordingVoice implements VoiceService, LipSyncSource {
   @override
   Future<bool> pause() => _inner.pause();
   @override
+  String get speakingNow => _inner.speakingNow;
+  @override
   Future<void> resume() => _inner.resume();
 }
 
