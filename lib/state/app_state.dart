@@ -217,13 +217,6 @@ class AppState extends ChangeNotifier {
   bool get voiceTipShown => _storage.voiceTipShown;
   Future<void> markVoiceTipShown() => _storage.setVoiceTipShown();
 
-  /// "Not now" on the natural-voice offer (remembered; Settings still offers it).
-  bool get neuralVoiceDeclined => _storage.neuralVoiceDeclined;
-  Future<void> declineNeuralVoice() async {
-    await _storage.setNeuralVoiceDeclined();
-    notifyListeners();
-  }
-
   // --- Coach memory (OFF by default) --------------------------------------
 
   bool _memoryEnabled = false;

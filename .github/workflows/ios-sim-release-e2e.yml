@@ -296,3 +296,60 @@ jobs:
           path: build/maestro-ios
           retention-days: 7
           if-no-files-found: ignore
+
+  bundled-voices:
+    name: Fresh install - natural voices bundled (iOS simulator)
+    runs-on: macos-latest
+    timeout-minutes: 60
+    # The natural coach voices ship inside the app. On a freshly booted simulator with the app freshly installed (no earlier
+    # app data), every coach's voice, in both languages, loads from the .app bundle and produces audio with the Dart network
+    # blocked; the bundled files are compared byte for byte with the SHA-256 checked fetch. Separate from the suite above so
+    # that suite keeps testing the Apple voice exactly as before.
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      - run: flutter pub get
+
+      - name: Fetch the natural voices (SHA-256 checked)
+        run: python3 tool/voices/fetch_voices.py
+
+      - name: Boot a clean iPhone simulator and remove any earlier install of the app
+        id: sim
+        run: |
+          UDID=$(xcrun simctl list devices available -j | python3 -c '
+          import json, re, sys
+          d = json.load(sys.stdin)["devices"]
+          def ver(rt):
+              m = re.search(r"iOS-(\d+)-(\d+)", rt)
+              return (int(m[1]), int(m[2])) if m else (0, 0)
+          rts = [r for r in d if "iOS" in r and any(x["name"].startswith("iPhone") for x in d[r])]
+          rt = max(rts, key=ver)
+          phones = [x for x in d[rt] if x["name"].startswith("iPhone")]
+          pro = [x for x in phones if "Pro" in x["name"] and "Max" not in x["name"]]
+          print((pro or phones)[0]["udid"])
+          ')
+          test -n "$UDID"
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl uninstall "$UDID" com.datewise.datewiseAi 2>/dev/null || true
+
+      - name: flutter test integration_test/bundled_voices_e2e_test.dart
+        run: |
+          set -o pipefail
+          flutter test integration_test/bundled_voices_e2e_test.dart -d "${{ steps.sim.outputs.udid }}" -r expanded | tee bundled-voices-e2e.log
+
+      - name: The voices in the installed app are the SHA-256 checked files
+        run: |
+          APP=$(xcrun simctl get_app_container "${{ steps.sim.outputs.udid }}" com.datewise.datewiseAi app)
+          {
+            echo "### Fresh-install natural voices (iOS simulator)"
+            grep '\[bundled-voices-e2e\]' bundled-voices-e2e.log || true
+            python3 tool/voices/fetch_voices.py --check-app "$APP"
+          } | tee -a "$GITHUB_STEP_SUMMARY"

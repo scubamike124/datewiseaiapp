@@ -81,10 +81,11 @@ class _SpyingSpeech extends NoSpeechService {
 
 const _secret = 'I am 31 and shy, on Hinge';
 
-/// The only files allowed to touch the file system: the natural voice's pack download/unpack and its folder lookup.
-/// Voice packs are public model files; nothing the person says or types is ever written to a file.
+/// The only files allowed to touch the file system: the natural voice's read of its bundled model files and the removal
+/// of the old downloaded copies (folder lookup). The voices are public model files inside the app; nothing the person
+/// says or types is ever written to a file.
 const _voicePackFiles = {
-  'lib/services/neural_voice/neural_voice_store.dart',
+  'lib/services/neural_voice/bundled_voices.dart',
   'lib/services/neural_voice/neural_voice_factory_io.dart',
 };
 
@@ -138,9 +139,9 @@ void main() {
       final lib = Directory('lib')
           .listSync(recursive: true)
           .whereType<File>()
-          // The on-device neural voice (the two files in _voicePackFiles) is the one exception: it downloads public voice packs
-          // (model files, no user data) into the app's support folder, marked "exclude from backup"; uninstalling the
-          // app removes them and Settings has a Remove button. Nothing the person says or types is ever written to a file.
+          // The on-device neural voice (the two files in _voicePackFiles) is the one exception: it reads the public voice models
+          // inside the app (no user data) and deletes the old downloaded copies of earlier builds. Nothing the person says or
+          // types is ever written to a file.
           .where((f) => f.path.endsWith('.dart') && !f.path.contains('/l10n/') && !_voicePackFiles.contains(f.path))
           .map((f) => f.readAsStringSync())
           .join('\n');
