@@ -256,6 +256,7 @@ void main() {
     expect(app.state.isResponding, isTrue, reason: 'the first request is still in flight');
 
     speech.turnStart(interrupted: true);
+    speech.partial('Never mind how do I open the chat'); // loudness alone no longer cancels: recognized words do
     await t.pump(const Duration(milliseconds: 50));
     expect(app.state.isResponding, isFalse, reason: 'the in-flight request was canceled');
     expect(app.state.activeThread!.messages.where((m) => !m.isUser && m.status == MessageStatus.stopped), hasLength(1));
