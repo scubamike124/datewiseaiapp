@@ -25,8 +25,11 @@ import 'speech_text.dart';
 /// that was still loading, or nothing speakable such as an emoji): the Apple voice speaks that sentence and the neural
 /// voice is not marked as failing.
 class NeuralSpeechError extends SpeechAudioError {
-  const NeuralSpeechError(super.message, {super.started, this.countsAsMiss = true});
+  const NeuralSpeechError(super.message, {super.started, this.countsAsMiss = true, this.nothingToSay = false});
   final bool countsAsMiss;
+
+  /// The sentence had nothing to pronounce (an emoji, only symbols): no voice was needed, so no notice is shown.
+  final bool nothingToSay;
 }
 
 class NeuralSpeechAudioBackend with WidgetsBindingObserver implements SpeechAudioBackend {
@@ -132,7 +135,7 @@ class NeuralSpeechAudioBackend with WidgetsBindingObserver implements SpeechAudi
       final spoken = NeuralSpeechText.prepare(text);
       // Nothing to say (an emoji, only symbols): the Apple voice handles the sentence; this is not a failure.
       if (spoken.isEmpty) {
-        return _emit(gen, const NeuralSpeechError('nothing speakable', countsAsMiss: false));
+        return _emit(gen, const NeuralSpeechError('nothing speakable', countsAsMiss: false, nothingToSay: true));
       }
       final clock = Stopwatch()..start();
       final cold = !_synth.isLoaded(voice.id);

@@ -298,6 +298,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     _duplicatesSeen = _state.duplicateTurnsDropped.value;
     _voice = context.read<VoiceService>();
     _speech = context.read<SpeechService>();
+    final deviceVoice = _voice;
+    if (deviceVoice is DeviceVoiceService) deviceVoice.voiceUnavailable.addListener(_onVoiceUnavailable);
     _dataEpoch = _state.dataEpoch;
     _state.addListener(_onState);
     // Opening the keyboard shows the newest message right above it.
@@ -350,6 +352,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    final deviceVoice = _voice;
+    if (deviceVoice is DeviceVoiceService) deviceVoice.voiceUnavailable.removeListener(_onVoiceUnavailable);
     WidgetsBinding.instance.removeObserver(this);
     // A lapsed subscription swapped the tabs for the paywall: keep what was
     // typed, plus whatever was recognized so far, for when the chat reopens.
@@ -656,6 +660,20 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     ));
   }
 
+  /// The coach's own voice could not read a sentence. Nothing else reads it: the reply stays on screen and this says
+  /// so, once, until the voice is heard again.
+  void _onVoiceUnavailable() {
+    final voice = _voice;
+    if (!mounted || !widget.active || voice is! DeviceVoiceService || !voice.voiceUnavailable.value) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      key: const ValueKey('voice-unavailable'),
+      duration: snackBarDuration,
+      behavior: SnackBarBehavior.floating,
+      margin: _aboveDock(),
+      content: Text(context.l10n.voiceUnavailableNotice),
+    ));
+  }
+
   /// How long a chat snackbar with an action stays up. It never persists:
   /// SnackBars with an action do by default, covering the composer.
   static const snackBarDuration = Duration(seconds: 5);
@@ -716,7 +734,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   /// dismissible tip says a Premium voice sounds more natural ("How" opens the steps). Never while the mic listens.
   void _maybeShowVoiceTip() {
     final voice = _voice;
-    if (!mounted || voice is! DeviceVoiceService || _state.voiceTipShown) return;
+    if (!mounted || voice is! DeviceVoiceService || !voice.appleVoiceBackup || _state.voiceTipShown) return;
     if (voice.hasNaturalVoice(_state.selectedCoach)) return;
     unawaited(_state.markVoiceTipShown());
     final l = context.l10n;

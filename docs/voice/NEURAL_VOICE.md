@@ -2,7 +2,7 @@
 
 On the phone, no server, no per-character fee. One model, Supertonic 3 (Supertone Inc.), run by sherpa-onnx (Apache-2.0) behind
 the app's existing speech path. The model and its voices are **inside the app** (no download, no consent card, no prompt): ready
-from the first launch, offline. If the model fails to load or to speak, the sentence is spoken by the Apple voice exactly as before.
+from the first launch, offline. If the model fails to load or to speak, the sentence is not spoken by any other voice: the reply stays on screen and the chat shows a short notice (owner rule, Dec 2026: Supertonic 3 only, no Apple voice backup; `test/supertonic_only_test.dart`).
 
 Status (2026-12-14): the owner approved these four voices by ear from samples and in the web preview, which runs the same model and
 voices in the browser. In this app they were built and run on a host (Linux x86-64) through the app's own code,
@@ -87,7 +87,7 @@ Per sentence: remove what must not be read aloud (emoji, markdown marks; `speech
 output up to a speaking level (peak 0.9, at most 4x, the web preview's rule), send the measured loudness to the avatar, play. The model reads
 numbers and both languages itself. One model serves all four voices, so changing coach or language never reloads it.
 
-Unchanged rules: a sentence is spoken by the Apple voice when the model is not in the app, is still loading (cold), fails, or is not audible within
+Retired rule (the Apple voice backup is switched off in the app, see the top of this page): a sentence was spoken by the Apple voice when the model is not in the app, is still loading (cold), fails, or is not audible within
 **2.5 s**; two such misses in a row (four before the first success) turn the neural voice off until the app restarts. Opening a conversation loads the
 model in the background.
 

@@ -1083,6 +1083,10 @@ class AppLocalizationsEs extends AppLocalizations {
   }
 
   @override
+  String get voiceUnavailableNotice =>
+      'La voz de tu coach no está disponible en este momento. La respuesta está en pantalla.';
+
+  @override
   String get voiceKeptInComposer =>
       'Tu coach todavía está respondiendo. Lo que dijiste está en el cuadro de mensaje.';
 

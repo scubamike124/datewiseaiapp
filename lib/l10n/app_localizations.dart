@@ -1777,6 +1777,12 @@ abstract class AppLocalizations {
   /// **'{name}\'s voice on this device: {voice}'**
   String voiceQualityInUse(String name, String voice);
 
+  /// No description provided for @voiceUnavailableNotice.
+  ///
+  /// In en, this message translates to:
+  /// **'Your coach\'s voice isn\'t available right now. The reply is on screen.'**
+  String get voiceUnavailableNotice;
+
   /// No description provided for @voiceKeptInComposer.
   ///
   /// In en, this message translates to:

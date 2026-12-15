@@ -186,15 +186,43 @@ class CoachVoiceProfile {
 /// voice that fits their language and gender (see [pickVoice]) and speaks
 /// with the coach's own pitch and rate.
 class DeviceVoiceService implements VoiceService, LipSyncSource {
-  DeviceVoiceService._(this._tts, this._voices, this._audio) {
+  DeviceVoiceService._(this._tts, this._voices, this._audio, {bool appleVoice = false}) : _appleVoice = appleVoice {
     _audioSub = _audio?.events.listen(_onAudioEvent);
     _wireTts();
   }
 
   /// A service over [tts] and an optional native [audio] path, for tests.
+  /// [appleVoice] true exercises the older sequencing with the Apple voice as a second voice; the app itself never
+  /// has it (see [appleVoiceBackup]).
   @visibleForTesting
-  factory DeviceVoiceService.forTesting(FlutterTts tts, List<Map<String, String>> voices, {SpeechAudioBackend? audio}) =>
-      DeviceVoiceService._(tts, voices, audio);
+  factory DeviceVoiceService.forTesting(FlutterTts tts, List<Map<String, String>> voices,
+          {SpeechAudioBackend? audio, bool appleVoice = true}) =>
+      DeviceVoiceService._(tts, voices, audio, appleVoice: appleVoice);
+
+  /// Owner rule (Dec 2026): the coaches speak with their Supertonic 3 voices only. The app is always created with this
+  /// false: a sentence the on-device voice cannot speak is NOT read by the Apple voice; the reply stays on screen and
+  /// [voiceUnavailable] turns true so the chat can say so.
+  final bool _appleVoice;
+  bool get appleVoiceBackup => _appleVoice;
+
+  /// True after a sentence could not be spoken by the coach's own voice; false again once the voice is heard.
+  final ValueNotifier<bool> voiceUnavailable = ValueNotifier<bool>(false);
+
+  /// Without the Apple voice there is nothing to hand a slow sentence to, so the on-device voice gets longer to start:
+  /// this long when its model is in memory, and [neuralSoloColdTimeout] when the model still has to be loaded.
+  static Duration neuralSoloStartTimeout = const Duration(seconds: 8);
+  static Duration neuralSoloColdTimeout = const Duration(seconds: 20);
+
+  /// The on-device voice is never switched off for the session when it is the only voice: the next sentence tries again.
+  void _markAudioFailed() {
+    if (_appleVoice || !_neural) _audioFailed = true;
+  }
+
+  /// A sentence stays unspoken (on screen only). [keepGoing]: the next sentence of the reply is still tried.
+  void _unspoken({required bool keepGoing, bool notice = true}) {
+    if (notice) voiceUnavailable.value = true;
+    _chunkEnded(ok: keepGoing);
+  }
 
   /// Speak through the native audio path (ios/Runner/AppDelegate.swift),
   /// which renders the speech to PCM and reports its loudness so the
@@ -263,7 +291,7 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
 
   /// The flutter_tts utterance to play if the audio path fails before it
   /// starts (same text, voice, pitch and rate).
-  Future<void> Function()? _fallback;
+  Future<void> Function({bool notice})? _fallback;
   int _audioGeneration = -1;
 
   bool get _audioPathOn => _audio != null && (useAudioPath || _neural) && !_audioFailed;
@@ -339,6 +367,7 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
         _startTimeouts = 0;
         _audioEverStarted = true;
         _fallback = null;
+        voiceUnavailable.value = false;
         _speaking.value = true;
         lipSync.started(latency: latency);
         _audioClock
@@ -368,7 +397,11 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
         _fallback = null;
         _chunkEnded(ok: !interrupted);
       case final SpeechAudioError error:
-        _audioFailure(replay: !error.started, countMiss: error is! NeuralSpeechError || error.countsAsMiss);
+        _audioFailure(
+          replay: !error.started,
+          countMiss: error is! NeuralSpeechError || error.countsAsMiss,
+          notice: !(error is NeuralSpeechError && error.nothingToSay),
+        );
     }
   }
 
@@ -427,10 +460,9 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
           for (final v in raw)
             if (v is Map) {for (final e in v.entries) '${e.key}': '${e.value}'},
       ];
-      // No speech server exists: the coaches speak with the on-device Supertonic 3 voices, and the Apple voice
-      // (flutter_tts) reads a sentence only when the on-device voice cannot.
-      // The on-device neural voice (iPhone; its voices are inside the app) goes behind the same audio-path contract;
-      // null elsewhere, so every sentence is spoken by the Apple voice as before.
+      // No speech server exists and no other voice is used: the coaches speak with the on-device Supertonic 3 voices
+      // only. A sentence that voice cannot speak stays on screen and the chat shows a notice; the Apple voice
+      // (flutter_tts) never reads it.
       NeuralVoiceNotices.register();
       final neural = await createNeuralBackend(keepSession: () => DeviceSpeechService.audioSessionShared);
       final service = DeviceVoiceService._(tts, voices, neural);
@@ -660,9 +692,11 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
       for (final v in NeuralVoices.all) {
         b.writeln('${v.id} ${v.name}: ${n.library.isInstalled(v) ? 'bundled' : 'MISSING from the app'}');
       }
-      b.writeln(neuralSwitchedOff
-          ? 'Switched off for this session after repeated problems (the phone voice is used).'
-          : 'Used for a coach whose voice is installed; any sentence it cannot speak is spoken by the phone voice.');
+      b.writeln(!_appleVoice
+          ? 'The only voice the coaches speak with. A sentence it cannot speak stays on screen, with a notice.'
+          : neuralSwitchedOff
+              ? 'Switched off for this session after repeated problems (the phone voice is used).'
+              : 'Used for a coach whose voice is installed; any sentence it cannot speak is spoken by the phone voice.');
     }
     return b.toString();
   }
@@ -816,7 +850,7 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
     await _stopEngines();
     if (chunks.isEmpty || gen != _generation) return false;
     final coach = reply.coach;
-    if (!_audioPathOn) await _prepareAudioSession();
+    if (!_audioPathOn && _appleVoice) await _prepareAudioSession();
     if (gen != _generation) return false;
     final replyLanguage = ReplyLanguage.detect(SpeechText.stripMarkup(reply.source), fallback: coach.language);
     final language = ReplyLanguage.detect(chunks.first.text, fallback: replyLanguage);
@@ -881,8 +915,13 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
     _lastChunk = reply.done && i == reply.chunks.length - 1;
     _chunkDone = Completer<bool>();
     lipSync.begin(text, language, rate: profile.rate);
-    Future<void> viaTts() async {
+    Future<void> viaTts({bool keepGoing = false, bool notice = true}) async {
       if (gen != _generation) return;
+      if (!_appleVoice) {
+        // Supertonic only: nothing else reads the sentence.
+        _unspoken(keepGoing: keepGoing, notice: notice);
+        return;
+      }
       // The neural player must not release the audio session while the Apple voice is speaking.
       final yielding = _audio;
       if (yielding is NeuralSpeechAudioBackend) unawaited(yielding.yieldSession());
@@ -902,14 +941,14 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
       // Immediate responses: a sentence whose model is not in memory yet is spoken by the Apple voice at once (no
       // waiting for a load); the model loads in the background, once, and the next sentence is neural.
       final id = NeuralSpeechAudioBackend.voiceIdFor(coach, language);
-      if (!neuralNow.isWarm(id)) {
+      if (!neuralNow.isWarm(id) && _appleVoice) {
         neuralNow.warmInBackground(id);
         neuralMissing = true;
       }
     }
     if (_audioPathOn && !neuralMissing) {
       _audioGeneration = gen;
-      _fallback = viaTts;
+      _fallback = ({bool notice = true}) => viaTts(keepGoing: true, notice: notice);
       _audioEndWatchdog?.cancel();
       _audioClock
         ..stop()
@@ -921,7 +960,12 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
       final audio = _audio!;
       final isNeural = audio is NeuralSpeechAudioBackend;
       _audioWatchdog?.cancel();
-      _audioWatchdog = Timer(isNeural ? neuralStartTimeout : audioStartTimeout, () {
+      final budget = !isNeural
+          ? audioStartTimeout
+          : _appleVoice
+              ? neuralStartTimeout
+              : (audio.isWarm(NeuralSpeechAudioBackend.voiceIdFor(coach, language)) ? neuralSoloStartTimeout : neuralSoloColdTimeout);
+      _audioWatchdog = Timer(budget, () {
         if (_audioGeneration == _generation && _fallback != null) _audioFailure(replay: true, timeout: true);
       });
       try {
@@ -939,7 +983,7 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
         // flutter_tts from now on.
         if (gen != _generation) return;
         _audioWatchdog?.cancel();
-        _audioFailed = true;
+        _markAudioFailed();
         _fallback = null;
       }
     }
@@ -950,7 +994,7 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
   /// nothing was heard yet) speak the same reply through flutter_tts. After
   /// an error the native path stays off for the session; after a start
   /// timeout only this reply falls back, unless it happens twice in a row.
-  void _audioFailure({required bool replay, bool timeout = false, bool countMiss = true}) {
+  void _audioFailure({required bool replay, bool timeout = false, bool countMiss = true, bool notice = true}) {
     _audioWatchdog?.cancel();
     _audioEndWatchdog?.cancel();
     // Late events of this attempt (a "start" after the timeout) are ignored.
@@ -960,10 +1004,10 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
       // switch it off (a cold model load or a sentence with nothing to say is not a miss).
       if (countMiss) {
         _startTimeouts++;
-        if (_startTimeouts >= (_audioEverStarted ? maxStartTimeouts : maxColdStartTimeouts)) _audioFailed = true;
+        if (_startTimeouts >= (_audioEverStarted ? maxStartTimeouts : maxColdStartTimeouts)) _markAudioFailed();
       }
     } else {
-      _audioFailed = true;
+      _markAudioFailed();
     }
     _speaking.value = false;
     lipSync.end();
@@ -971,8 +1015,9 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
     _fallback = null;
     if (replay && fallback != null) {
       unawaited(_audio?.stop().catchError((Object _) {}));
-      fallback(); // the chunk's end then arrives from flutter_tts
+      fallback(notice: notice); // the chunk's end then arrives from flutter_tts (or at once, with no Apple voice)
     } else {
+      if (!_appleVoice && notice) voiceUnavailable.value = true;
       _releaseChunk(); // nothing more is spoken
     }
   }
@@ -981,7 +1026,7 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
     try {
       await _audio?.stop();
     } catch (_) {
-      _audioFailed = true;
+      _markAudioFailed();
     }
   }
 

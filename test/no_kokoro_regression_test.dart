@@ -126,7 +126,7 @@ void main() {
     expect(Directory('assets/voice_clips').existsSync(), isFalse, reason: 'the clips pre-rendered with the retired voice');
   });
 
-  test('all four coaches have their own Supertonic 3 voice, with nothing else to fall back on but the Apple voice', () {
+  test('all four coaches have their own Supertonic 3 voice and no other voice to fall back on', () {
     expect({
       for (final c in Coaches.all) c.id: NeuralVoices.ownVoice(c).style,
     }, {'ava': 'F2', 'ethan': 'M4', 'sofia': 'F1', 'diego': 'M1'});

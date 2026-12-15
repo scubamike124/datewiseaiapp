@@ -79,6 +79,7 @@ dependencies:
     path: packages/dw_pcm_player
 
 dev_dependencies:
+  fake_async: any
   flutter_test:
     sdk: flutter
   # On-simulator end-to-end tests (integration_test/), e.g. the StoreKit Test

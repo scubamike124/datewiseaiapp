@@ -731,6 +731,7 @@
       }
     }
   },
+  "voiceUnavailableNotice": "Your coach's voice isn't available right now. The reply is on screen.",
   "voiceKeptInComposer": "Your coach is still replying. What you said is in the message box.",
   "avatarAnimated": "{name}, animated AI coach",
   "@avatarAnimated": {

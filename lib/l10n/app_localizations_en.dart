@@ -1063,6 +1063,10 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get voiceUnavailableNotice =>
+      'Your coach\'s voice isn\'t available right now. The reply is on screen.';
+
+  @override
   String get voiceKeptInComposer =>
       'Your coach is still replying. What you said is in the message box.';
 
