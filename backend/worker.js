@@ -784,7 +784,7 @@ async function handleChat(request, env, ctx, body, stagingProbe = false) {
   return new Response(metered, {
     headers: {
       'Content-Type': 'text/event-stream',
-      'Cache-Control': 'no-cache',
+      'Cache-Control': 'no-store',
       ...corsHeaders(),
       ...ticket.headers,
     },
@@ -802,6 +802,15 @@ export default {
   async fetch(request, env, ctx) {
     const origin = request.headers.get('Origin') || '';
     const res = await route(request, env, ctx);
+    // All routes construct local responses. Apply the same policy to JSON,
+    // errors, webhooks and SSE without buffering or replacing the stream.
+    res.headers.set('Cache-Control', 'no-store');
+    res.headers.set('Strict-Transport-Security', 'max-age=31536000');
+    res.headers.set('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+    res.headers.set('X-Content-Type-Options', 'nosniff');
+    res.headers.set('X-Frame-Options', 'DENY');
+    res.headers.set('Referrer-Policy', 'no-referrer');
+    res.headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
     // Per request, after every await: the response carries this request's origin.
     if (isAllowedOrigin(origin) && origin !== DEFAULT_ORIGIN) {
       try {

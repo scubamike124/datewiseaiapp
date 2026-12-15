@@ -1,3 +1,9 @@
+import 'dart:async';
+
+import 'package:datewise_ai/services/mock_ai_service.dart';
+import 'package:datewise_ai/services/storage_service.dart';
+import 'package:datewise_ai/services/store_service.dart';
+import 'package:datewise_ai/state/app_state.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -11,8 +17,12 @@ class _MemStore implements OwnerStore {
   Future<String?> read(String key) async => m[key];
   @override
   Future<void> write(String key, String value) async => m[key] = value;
+  bool unavailable = false;
   @override
-  Future<void> delete(String key) async => m.remove(key);
+  Future<void> delete(String key) async {
+    if (unavailable) throw StateError('locked');
+    m.remove(key);
+  }
 }
 
 /// Runs only when the build is compiled with --dart-define=DW_OWNER_ACCESS=true (internal TestFlight).
@@ -23,6 +33,55 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     OwnerAccess.useStore(_MemStore());
   });
+
+  test('Delete my data clears both owner stores and leaves the App Store entitlement alone', () async {
+    final old = {'owner_token_v1': 'o1.${'d' * 32}.9999999999.sig', 'owner_device_v1': 'd' * 32};
+    SharedPreferences.setMockInitialValues(old);
+    final store = _MemStore()..m.addAll(old);
+    OwnerAccess.useStore(store);
+    final purchases = FakeStoreService(entitled: true);
+    final app = AppState(storage: await StorageService.create(), ai: MockAIService(), store: purchases);
+    await app.deleteMyData();
+    expect(store.m, isEmpty);
+    expect((await SharedPreferences.getInstance()).getKeys().where((k) => k.startsWith('owner_')), isEmpty);
+    expect(OwnerAccess.token, isNull);
+    expect(purchases.isEntitled, isTrue);
+  });
+
+  test('locked Keychain leaves a retry marker and cannot restore access on next load', () async {
+    final store = _MemStore()
+      ..m['owner_token_v1'] = 'o1.${'d' * 32}.9999999999.sig'
+      ..unavailable = true;
+    OwnerAccess.useStore(store);
+    await OwnerAccess.instance.eraseDeviceAccess();
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getBool('owner_erase_pending'), isTrue);
+    store.unavailable = false;
+    await OwnerAccess.instance.load();
+    expect(OwnerAccess.token, isNull);
+    expect(store.m, isEmpty);
+    expect(prefs.containsKey('owner_erase_pending'), isFalse);
+  });
+
+  test('late renewal cannot restore an erased owner token', () async {
+    final exp = DateTime.now().add(const Duration(days: 1)).millisecondsSinceEpoch ~/ 1000;
+    final store = _MemStore()..m['owner_token_v1'] = 'o1.${'d' * 32}.$exp.sig';
+    OwnerAccess.useStore(store);
+    final started = Completer<void>();
+    final reply = Completer<http.Response>();
+    final client = MockClient((r) {
+      started.complete();
+      return reply.future;
+    });
+    final load = OwnerAccess.instance.load(baseUrl: 'https://w.example.dev', client: client);
+    await started.future;
+    expect(OwnerAccess.instance.active, isTrue);
+    await OwnerAccess.instance.eraseDeviceAccess();
+    reply.complete(http.Response('{"token":"o1.${'d' * 32}.9999999999.sig"}', 200));
+    await load;
+    expect(OwnerAccess.token, isNull);
+    expect(store.m, isEmpty);
+  }, skip: OwnerAccess.enabled ? null : _needsFlag);
 
   // Public builds (flag off): the feature is inert in every path, and the Worker is never contacted.
   group('compiled out (public builds)', () {

@@ -31,6 +31,18 @@ class OwnerAccess extends ChangeNotifier {
   @visibleForTesting
   static void useStore(OwnerStore s) => _store = s;
 
+  // Serialize Keychain operations only. Deletion invalidates outstanding
+  // requests immediately, without waiting for a network timeout.
+  int _epoch = 0;
+  Future<void> _pending = Future.value();
+  static const _erasePending = 'owner_erase_pending';
+
+  Future<T> _serial<T>(Future<T> Function() operation) {
+    final task = _pending.then((_) => operation());
+    _pending = task.then<void>((_) {}, onError: (Object _) {});
+    return task;
+  }
+
   String? _token;
   DateTime? _expires;
 
@@ -43,25 +55,27 @@ class OwnerAccess extends ChangeNotifier {
   /// earlier build (SharedPreferences) into the Keychain.
   Future<void> load({String? baseUrl, http.Client? client}) async {
     if (!enabled) {
-      // Public builds never use owner access, but a token left by an earlier internal build is removed.
-      try {
-        final p = await SharedPreferences.getInstance();
-        await p.remove(_kToken);
-        await p.remove(_kDevice);
-      } catch (_) {}
-      try {
-        await _store.delete(_kToken);
-      } catch (_) {}
+      await eraseDeviceAccess();
       return;
     }
+    final epoch = _epoch;
     try {
-      await _migrate();
-      _token = await _store.read(_kToken);
-      _expires = _parseExpiry(_token);
+      final saved = await _serial(() async {
+        final prefs = await SharedPreferences.getInstance();
+        if (prefs.getBool(_erasePending) == true) {
+          await _purge();
+          return null;
+        }
+        await _migrate();
+        return _store.read(_kToken);
+      });
+      if (epoch != _epoch) return;
+      _token = saved;
+      _expires = _parseExpiry(saved);
       if (!active) _token = null;
       notifyListeners();
       if (active && _expires!.difference(DateTime.now()) < _renewBefore) {
-        await _call('/owner/renew', {'token': _token}, baseUrl: baseUrl, client: client);
+        await _call('/owner/renew', {'token': _token}, epoch, baseUrl: baseUrl, client: client);
       }
     } catch (_) {
       /* owner access is optional; never block launch */
@@ -72,23 +86,54 @@ class OwnerAccess extends ChangeNotifier {
   Future<bool> redeem(String code, {String? baseUrl, http.Client? client}) async {
     if (!enabled) return false;
     try {
-      var dev = await _store.read(_kDevice);
-      if (dev == null) {
-        final r = Random.secure();
-        dev = List.generate(16, (_) => r.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
-        await _store.write(_kDevice, dev);
-      }
-      return await _call('/owner/redeem', {'code': code.trim(), 'deviceId': dev}, baseUrl: baseUrl, client: client);
+      final epoch = _epoch;
+      final dev = await _serial(() async {
+        if ((await SharedPreferences.getInstance()).getBool(_erasePending) == true) {
+          await _purge();
+        }
+        var id = await _store.read(_kDevice);
+        if (id == null) {
+          final r = Random.secure();
+          id = List.generate(16, (_) => r.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
+          await _store.write(_kDevice, id);
+        }
+        return id;
+      });
+      if (epoch != _epoch) return false;
+      return await _call('/owner/redeem', {'code': code.trim(), 'deviceId': dev}, epoch,
+          baseUrl: baseUrl, client: client);
     } catch (_) {
       return false;
     }
   }
 
-  Future<void> clear() async {
+  /// Signing out preserves the device ID for the owner's usage limits.
+  Future<void> clear() => _reset(() => _store.delete(_kToken));
+
+  /// Full device deletion also removes legacy preferences and the device ID.
+  Future<void> eraseDeviceAccess() => _reset(_purge);
+
+  Future<void> _purge() async {
+    final prefs = await SharedPreferences.getInstance();
+    // Retry at launch if protected storage was temporarily unavailable.
+    await prefs.setBool(_erasePending, true);
+    await Future.wait([
+      for (final key in [_kToken, _kDevice]) ...[
+        prefs.remove(key).then<void>((removed) {
+          if (!removed) throw StateError('Owner preferences unavailable');
+        }),
+        _store.delete(key),
+      ],
+    ]);
+    await prefs.remove(_erasePending);
+  }
+
+  Future<void> _reset(Future<void> Function() erase) async {
+    _epoch++;
     _token = null;
     _expires = null;
     try {
-      await _store.delete(_kToken);
+      await _serial(erase);
     } catch (_) {}
     notifyListeners();
   }
@@ -109,7 +154,7 @@ class OwnerAccess extends ChangeNotifier {
     }
   }
 
-  Future<bool> _call(String path, Map<String, Object?> body, {String? baseUrl, http.Client? client}) async {
+  Future<bool> _call(String path, Map<String, Object?> body, int epoch, {String? baseUrl, http.Client? client}) async {
     final base = Uri.parse(baseUrl ?? AIConfig.coachBackendUrl.trim());
     if (base.scheme != 'https') return false;
     final c = client ?? http.Client();
@@ -120,9 +165,11 @@ class OwnerAccess extends ChangeNotifier {
       if (res.statusCode != 200) return false;
       final t = (jsonDecode(res.body) as Map)['token'];
       if (t is! String || _parseExpiry(t) == null) return false;
+      if (epoch != _epoch) return false;
+      await _serial(() => _store.write(_kToken, t));
+      if (epoch != _epoch) return false;
       _token = t;
       _expires = _parseExpiry(t);
-      await _store.write(_kToken, t);
       notifyListeners();
       return true;
     } finally {

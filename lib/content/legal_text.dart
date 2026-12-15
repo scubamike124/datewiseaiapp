@@ -30,8 +30,8 @@ const String kLegalLastUpdatedEs = 'Última actualización: 23 de noviembre de 2
 /// The Privacy Policy's own date: updated on its own on 2026-11-24 (the AI
 /// consent step) and 2026-12-13 (voice conversations start with one tap; no
 /// hold-to-talk). The Terms of Use keep [kLegalLastUpdated].
-const String kPrivacyLastUpdated = 'Last updated: December 13, 2026';
-const String kPrivacyLastUpdatedEs = 'Última actualización: 13 de diciembre de 2026';
+const String kPrivacyLastUpdated = 'Last updated: December 15, 2026';
+const String kPrivacyLastUpdatedEs = 'Última actualización: 15 de diciembre de 2026';
 
 // Before the coach model (CHAT_MODEL in backend/wrangler.toml) is switched from Meta's Llama to Gemma (or any other
 // model or provider), update the "Service providers" bullets below (EN and ES), the AI disclosure in
@@ -62,9 +62,9 @@ DateWise AI ("DateWise AI", "we", "us") provides an AI dating-coaching app with 
 - Photo coaching sends the photo you select to Cloudflare Workers AI when you tap Send for AI review. The app sends the image pixels, strips file metadata, and keeps new photo reviews only on the open photo-coach screen.
 
 # Voice
-- Voice mode uses Apple’s speech recognition on your iPhone to turn what you say into text during a voice conversation you start by tapping the talk button, while it is your turn to speak. Apple may process your audio when needed for your language; DateWise never receives or stores the audio, and only the resulting text is sent to your coach. The coach’s voice is generated on your device (by the natural voice built into the app, or by your phone’s own voice), so the reply text is not sent to any speech service. Only your message text, with your permission, goes to the AI model provider named under “Service providers”.
-- The microphone is used only during a voice conversation you start with a tap, while it is your turn to speak: never while the coach speaks, and it stops when you end the conversation, type instead or leave the app. Voice features need your permission and can be turned off in your device settings.
-- Natural coach voice: the coach's reply is turned into speech on your device by the coach's natural voice. The reply text and the audio stay on your device for this and are not sent anywhere for it; if the natural voice cannot speak a sentence, your phone's own voice speaks it.
+- Voice mode uses Apple’s speech recognition to turn your speech into text. Apple may process audio for recognition depending on your language and device. DateWise sends the transcribed message to the coach with your permission. DateWise does not send your microphone audio to the coach or save an audio recording of your conversation.
+- The microphone is used during a voice conversation you start with a tap. It can stay active while the coach speaks so you can interrupt. Listening stops when you end the conversation, switch to typing or leave the app. You can revoke microphone and speech recognition permissions in Settings.
+- Natural coach voice: Supertonic 3 generates speech on your device. DateWise does not send replies to a speech generation service. If voice playback fails, you can read the reply on screen. No other voice takes over.
 
 # How your messages are handled
 - Messages are transmitted securely to our AI processing provider, processed to generate a reply, and the reply is returned to your device. They are processed transiently and are not stored on our servers. No conversation content is stored on our servers.
@@ -171,9 +171,9 @@ DateWise AI ("DateWise AI", "nosotros") ofrece una app de coaching de citas con 
 - El coach de fotos envía la foto que eliges a Cloudflare Workers AI cuando tocas Enviar para revisión con IA. La app envía los píxeles de la imagen, elimina los metadatos del archivo y conserva las nuevas revisiones solo en la pantalla del coach de fotos mientras está abierta.
 
 # Voz
-- El modo de voz usa el reconocimiento de voz de Apple en tu iPhone para convertir en texto lo que dices durante una conversación de voz que inicias tocando el botón para hablar, mientras es tu turno de hablar. Apple puede procesar tu audio cuando tu idioma lo necesita; DateWise nunca recibe ni guarda el audio, y solo el texto resultante se envía a tu coach. La voz del coach se genera en tu dispositivo (con la voz natural incluida en la app o con la voz de tu teléfono), así que el texto de la respuesta no se envía a ningún servicio de voz. Solo el texto de tu mensaje, con tu permiso, va al proveedor del modelo de IA indicado en «Proveedores de servicios».
-- El micrófono solo se usa durante una conversación de voz que inicias con un toque, mientras es tu turno de hablar: nunca mientras habla el coach, y se detiene cuando terminas la conversación, eliges escribir o sales de la app. Las funciones de voz necesitan tu permiso y puedes desactivarlas en la configuración de tu dispositivo.
-- Voz natural del coach: la respuesta del coach se convierte en voz en tu dispositivo con la voz natural del coach. Para esto, el texto de la respuesta y el audio permanecen en tu dispositivo y no se envían a ningún lado; si la voz natural no puede decir una frase, la dice la voz de tu teléfono.
+- El modo de voz usa el reconocimiento de voz de Apple para convertir lo que dices en texto. Según tu idioma y dispositivo, Apple puede procesar el audio para reconocer tu voz. Con tu permiso, DateWise envía el mensaje transcrito al coach. DateWise no envía el audio del micrófono al coach ni guarda una grabación de la conversación.
+- El micrófono se usa durante una conversación de voz que inicias con un toque. Puede permanecer activo mientras habla el coach para que puedas interrumpirlo. La escucha se detiene al terminar la conversación, pasar a escribir o salir de la app. Puedes revocar los permisos del micrófono y del reconocimiento de voz en Configuración.
+- Voz natural del coach: Supertonic 3 genera la voz en tu dispositivo. DateWise no envía las respuestas a un servicio de generación de voz. Si falla la reproducción, puedes leer la respuesta en pantalla. No se usa otra voz.
 
 # Cómo se manejan tus mensajes
 - Los mensajes se transmiten de forma segura a nuestro proveedor de procesamiento de IA, se procesan para generar una respuesta y la respuesta vuelve a tu dispositivo. Se procesan de forma transitoria y no se guardan en nuestros servidores. No guardamos ningún contenido de tus conversaciones en nuestros servidores.

@@ -435,11 +435,9 @@ jobs:
           sed -i '' 's/^          //' "$RUNNER_TEMP/ExportOptions.plist"
           plutil -lint "$RUNNER_TEMP/ExportOptions.plist"
 
-      - name: Release guard - the Sofia voice (es_MX-claude-high) is internal-TestFlight only
+      - name: Verify accepted Supertonic 3 source and license before production signing
         if: steps.secrets.outputs.ready == 'true' && inputs.coach_backend != 'staging'
-        run: |
-          echo "::error::A production (App Store candidate) build would ship es_MX-claude-high, whose training lineage is undocumented (docs/voice/NEURAL_VOICE.md). Replace that voice in neural_voices.dart or get a written lineage answer first. Use coach_backend=staging for an internal TestFlight build."
-          exit 1
+        run: python3 tool/voices/verify_accepted.py
 
       - name: Restrict staging export to internal TestFlight
         if: steps.secrets.outputs.ready == 'true' && inputs.coach_backend == 'staging'
@@ -486,7 +484,13 @@ jobs:
           # AIConfig.productionUrl.
           STAGING_COACH_URL="https://datewise-coach-staging.scubamike124.workers.dev"
           DEFINES=(--dart-define=DW_AVATAR_AUDIO_PATH="$AVATAR_AUDIO_PATH")
-          if [ "$OWNER_ACCESS" = "true" ]; then DEFINES+=(--dart-define=DW_OWNER_ACCESS=true); fi
+          if [ "$OWNER_ACCESS" = "true" ]; then
+            if [ "$COACH_BACKEND" != "staging" ]; then
+              echo "::error::Owner access is restricted to internal staging TestFlight builds."
+              exit 1
+            fi
+            DEFINES+=(--dart-define=DW_OWNER_ACCESS=true)
+          fi
           case "$COACH_BACKEND" in
             production|"") COACH_BACKEND=production ;;
             staging) DEFINES+=(--dart-define=COACH_BACKEND_URL="$STAGING_COACH_URL") ;;
@@ -561,6 +565,7 @@ jobs:
           {
             echo "### Natural voices bundled in the app (no download on the phone)"
             python3 tool/voices/fetch_voices.py --check-app build/ios/archive/Runner.xcarchive/Products/Applications/Runner.app
+            python3 tool/voices/verify_accepted.py build/ios/archive/Runner.xcarchive/Products/Applications/Runner.app/Frameworks/App.framework/flutter_assets/assets/voices
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Export and sign the IPA with cloud-managed signing
@@ -619,7 +624,7 @@ jobs:
             echo "### IPA size: $((BYTES / 1000000)) MB ($BYTES bytes)"
             echo "Apple: over-the-air cellular downloads over 200 MB ask the person to confirm (a warning, not a block); the hard limit is 4 GB for the executable's package."
             echo ""
-            echo "### INTERNAL TESTFLIGHT ONLY: the build contains es_MX-claude-high (Sofia), whose training lineage is undocumented. Do NOT ship this build, or any build with this voice, to an external TestFlight group, App Review or the App Store (docs/voice/NEURAL_VOICE.md, release checklist)."
+            echo "### Supertonic 3 verified. Internal staging builds are ineligible for distribution. Public submission requires final owner approval."
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0

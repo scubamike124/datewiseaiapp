@@ -5,8 +5,8 @@
 /// (test/legal_pages_test.dart checks they are up to date).
 library;
 
-const String kSupportLastUpdated = 'Last updated: December 13, 2026';
-const String kSupportLastUpdatedEs = 'Última actualización: 13 de diciembre de 2026';
+const String kSupportLastUpdated = 'Last updated: December 15, 2026';
+const String kSupportLastUpdatedEs = 'Última actualización: 15 de diciembre de 2026';
 
 const String kSupportPage = '''
 $kSupportLastUpdated
@@ -27,7 +27,7 @@ Need help with DateWise AI? Email us at support@datewiseai.com. A person reads e
 # Chat and voice
 - Coach is not replying: check your internet connection and that DateWise Premium is active (You › Restore purchases). If it still fails, email us with the time it happened.
 - AI permission: before your first message, the app asks whether you agree to share your messages with our AI provider. If you tapped Not now, send a message again and tap Agree.
-- Voice mode: tap the microphone once and just talk. The coach answers when you pause, then listens again; tap to interrupt. If nothing happens, allow Microphone and Speech Recognition for DateWise AI in Settings › Privacy & Security.
+- Voice mode: tap the microphone to start. Pause for an answer and speak to interrupt the coach. If you see a reply but hear no voice, read it on screen. Check Microphone and Speech Recognition for DateWise AI in Settings › Privacy & Security.
 - In a crisis: You › Get help now lists the official crisis and emergency lines for the US, Canada, Mexico and Spain. DateWise is not a crisis service.
 
 # Your data
@@ -61,7 +61,7 @@ $kSupportLastUpdatedEs
 # Chat y voz
 - El coach no responde: revisa tu conexión a internet y que DateWise Premium esté activa (Tú › Restaurar compras). Si sigue fallando, escríbenos indicando la hora en que ocurrió.
 - Permiso de IA: antes de tu primer mensaje, la app te pregunta si aceptas compartir tus mensajes con nuestro proveedor de IA. Si tocaste Ahora no, envía un mensaje de nuevo y toca Aceptar.
-- Modo de voz: toca el micrófono una vez y habla. El coach responde cuando haces una pausa y vuelve a escucharte; toca para interrumpir. Si no pasa nada, permite Micrófono y Reconocimiento de voz para DateWise AI en Configuración › Privacidad y seguridad.
+- Modo de voz: toca el micrófono para empezar. Haz una pausa para recibir una respuesta y habla para interrumpir al coach. Si no oyes la respuesta, puedes leerla en pantalla. Revisa los permisos de Micrófono y Reconocimiento de voz de DateWise AI en Configuración › Privacidad y seguridad.
 - En una crisis: Tú › Ayuda inmediata muestra las líneas oficiales de crisis y emergencias de Estados Unidos, Canadá, México y España. DateWise no es un servicio de crisis.
 
 # Tus datos

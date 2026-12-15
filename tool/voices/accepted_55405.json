@@ -1,0 +1,19 @@
+{
+  "source": {
+    "lib/services/neural_voice/neural_voices.dart": "26dc3597be0d4340cbb915bcb58a9171ce1f457251f7ae4ab78c6c01e5654724",
+    "lib/services/neural_voice/supertonic_model_license.dart": "4ba90dd59d0e452b06b7bc8c9bb29f137b1a4f5f1cae4716ed7293ee79e3e842",
+    "lib/services/neural_voice/neural_voice_notices.dart": "cf2e080bd59616ab8199da867c4d246c3b3c07582dee879375cc2521075fcd27",
+    "lib/services/neural_voice/sherpa_neural_synth.dart": "8ef4f8d69c405c4335ba4c6115942356bb80204fc2de70b893023bc9d92baa52",
+    "tool/voices/fetch_voices.py": "06f7c639ac3df67bdfc5d95cc402a3885f9a26ff2763085880c0e299feefc008",
+    "NOTICE": "7c7f8e4e6e5dc671ebbaeffdbb0c2ce418e35dadc5cf287fd9bba5486775d1e3"
+  },
+  "model": {
+    "supertonic-3/duration_predictor.int8.onnx": "c3eb91414d5ff8a7a239b7fe9e34e7e2bf8a8140d8375ffb14718b1c639325db",
+    "supertonic-3/text_encoder.int8.onnx": "c7befd5ea8c3119769e8a6c1486c4edc6a3bc8365c67621c881bbb774b9902ff",
+    "supertonic-3/tts.json": "42078d3aef1cd43ab43021f3c54f47d2d75ceb4e75f627f118890128b06a0d09",
+    "supertonic-3/unicode_indexer.bin": "8402ca48e5189a8950138580b0fff64db6f072f24ac07cd54ba8b2fbb9883b30",
+    "supertonic-3/vector_estimator.int8.onnx": "20cd86fa5c6effedfda0e7cffe5b0569ca401c440a0c3a1d72bf39286c0db3fd",
+    "supertonic-3/vocoder.int8.onnx": "e923d60f53f95eb1ce235f1dc33ec56d9c057823c96fa6f8acf98f32b0da6152",
+    "supertonic-3/voice.bin": "67d5209b0ee8ce6c74105ffbe12fe6a7628aea3b4ba2fcb308a4a67938a93ce8"
+  }
+}
