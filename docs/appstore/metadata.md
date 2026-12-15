@@ -230,15 +230,12 @@ Data. Confirm the Photos or Videos classification before submitting the photo-en
 - Audio: iOS speech recognition is Apple's framework and is not forced on-device
   (the recognizer does not set `requiresOnDeviceRecognition`; `speech_service.dart`),
   so Apple may process audio, as the Info.plist says. DateWise never receives or
-  stores audio, so Audio Data is not declared. The coach's reply text, with Apple's signed
-  subscription proof (`X-DateWise-Entitlement`, checked and not stored), is sent to the
-  Kokoro speech host (Railway) to render audio: it is covered by User Content (chat
-  messages) and Purchases, and the privacy policy names Railway as a service provider.
+  stores audio, so Audio Data is not declared. The coach's reply text is never sent anywhere to be
+  spoken: there is no speech server.
 - Natural coach voice (on-device): the four coach voices are bundled in the app (about 150 MB; nothing is
   downloaded, no request is made for them). Speech is made on the device, so nothing is collected and no App
   Privacy answer changes. Privacy manifest: File timestamp C617.1 declared (voice file checks and the
-  sherpa-onnx framework); see the comment in `PrivacyInfo.xcprivacy`. **OWNER:** the Kokoro/Railway sentence
-  above is out of date (Apple voices only since #81) and was left unchanged here.
+  sherpa-onnx framework); see the comment in `PrivacyInfo.xcprivacy`.
 - Model provider wording: the policy and the AI disclosure name Cloudflare Workers AI
   running Meta's Llama. Update both (and regenerate the hosted pages) before
   `CHAT_MODEL` is switched to Gemma or any other model.

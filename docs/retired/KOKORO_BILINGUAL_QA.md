@@ -1,3 +1,5 @@
+> **RETIRED. Kokoro is retired** (owner's permanent decision, 2026-12-14). The coaches speak with the Supertonic 3 voices inside the app; no Kokoro code, server, setting or build step exists any more. This page is kept only as history. Do not follow it.
+
 # DateWise Kokoro bilingual voice evaluation
 
 This local evidence uses Kokoro-82M v1.0 INT8 and `kokoro-onnx==0.6.1`. The preview contains the same preset for each coach in both languages, with Latin American and default Spanish versions of the same lines. This tests whether the preset stays recognizable across languages. It does not establish perceived identity or replace a listening approval.

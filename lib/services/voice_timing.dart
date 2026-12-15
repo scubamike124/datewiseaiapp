@@ -4,7 +4,7 @@ import 'package:flutter/foundation.dart';
 class VoiceTiming {
   VoiceTiming._();
 
-  static const enabled = bool.fromEnvironment('DW_REQUIRE_KOKORO');
+  static const enabled = bool.fromEnvironment('DW_VOICE_TIMING');
   static final _clock = Stopwatch();
   static final _stages = <String, int>{};
 

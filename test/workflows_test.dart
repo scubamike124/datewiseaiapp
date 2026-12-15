@@ -214,13 +214,10 @@ void main() {
       expect(runbook, contains("**Merging to `main` and every deploy are the owner's decision alone.**"));
     });
 
-    test('the default internal build: staging coach Worker plus the Kokoro trial server', () {
-      expect(s, contains('KOKORO_TRIAL_ORIGIN: https://datewise-kokoro-trial-staging.up.railway.app'));
-      expect(build, contains("KOKORO_SPEECH_URL: \${{ (inputs.require_kokoro || inputs.coach_backend == 'staging') && env.KOKORO_TRIAL_ORIGIN"));
-      expect(build, contains('--dart-define=DW_KOKORO_SPEECH_URL="\$KOKORO_SPEECH_URL"'));
-    });
-
-    test('a production build needs no Kokoro speech origin (coaches speak with the native Apple voice)', () {
+    test('a build needs no speech server: the coaches speak with the voices inside the app', () {
+      expect(build, contains('DEFINES=(--dart-define=DW_AVATAR_AUDIO_PATH="\$AVATAR_AUDIO_PATH")'));
+      expect(build, contains('python3 tool/voices/fetch_voices.py'));
+      expect(s, isNot(contains('SPEECH_URL')));
       expect(s, isNot(contains('- name: Production build needs a non-trial speech origin')));
       expect(s, isNot(contains('names the Sandbox-only trial server')));
     });

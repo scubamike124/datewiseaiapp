@@ -140,11 +140,6 @@ flutter:
     - assets/avatar/diego/
     # Approved prerecorded coach clips (PR #58): Ava reference + opening, Ethan, Diego, Sofía.
     - assets/coach_clips/
-    # Pre-rendered Kokoro sentences of the fixed notices, per coach (tool/tts/render_bundled_clips.py; ~2.9 MB).
-    - assets/voice_clips/ava/
-    - assets/voice_clips/ethan/
-    - assets/voice_clips/sofia/
-    - assets/voice_clips/diego/
     # Natural coach voices (the Supertonic 3 model run by sherpa-onnx, about 145 MB), fetched at build time by
     # tool/voices/fetch_voices.py and never committed. Without it the Apple voice speaks.
     - assets/voices/supertonic-3/

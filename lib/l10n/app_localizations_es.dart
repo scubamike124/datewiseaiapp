@@ -1,6 +1,5 @@
 // ignore: unused_import
 import 'package:intl/intl.dart' as intl;
-
 import 'app_localizations.dart';
 
 // ignore_for_file: type=lint
@@ -592,16 +591,8 @@ class AppLocalizationsEs extends AppLocalizations {
       'Toca dos veces para empezar a hablar y vuelve a tocar dos veces para enviar';
 
   @override
-  String get coachPlaybackUnavailable =>
-      'El audio del coach no está disponible en este momento. Puedes leer la respuesta aquí.';
-
-  @override
   String get coachDuplicateRetry =>
       'Esa respuesta aún no llegó. Toca Reintentar en un momento.';
-
-  @override
-  String get coachVoiceTrialLimit =>
-      'Se alcanzó el límite de la prueba de voz, así que el coach no puede hablar ahora. Puedes leer la respuesta aquí.';
 
   @override
   String get voiceRecognitionUnavailable =>

@@ -1,3 +1,5 @@
+> **RETIRED. Kokoro is retired** (owner's permanent decision, 2026-12-14). The coaches speak with the Supertonic 3 voices inside the app; no Kokoro code, server, setting or build step exists any more. This page is kept only as history. Do not follow it.
+
 # DateWise AI: AI usage cost model and subscription profitability
 
 Status: Phase 1 audit (read-only) plus the evaluation of price points. Nothing here changes the price,

@@ -375,23 +375,11 @@ No new GitHub environment, secret or variable is needed. Rollback of a staging d
 10,000-neuron daily allowance, which Amber (2,000), production (4,000) and staging (3,000) share. The account is on
 Workers Paid, so use past the free allowance is billed ($0.011 per 1,000 neurons), not refused: keep to the split.
 
-## 10. Speech server (Kokoro) for an App Store build
+## 10. Speech: no server
 
-The coaches' voice comes from a separate speech server (`backend/kokoro`, Railway), never from the Apple voice.
-
-- **The trial server is not for customers.** `https://datewise-kokoro-trial-staging.up.railway.app` accepts only Sandbox
-  (TestFlight) subscriptions, so a real App Store customer would get "audio unavailable". The `ios-build.yml`
-  "Production build needs a non-trial speech origin" step therefore **fails a `coach_backend: production` build early**
-  unless the repository variable `DW_KOKORO_SPEECH_URL` is set to an https origin that is not the trial one. Staging
-  builds always use the trial server.
-- **The trial's 3,000-character cap is for its whole life.** `server.mjs` (`KOKORO_TRIAL_CHARACTERS`, default 3,000)
-  counts characters across all days and all users (`SUM(characters)` over the whole ledger), and a replied sentence
-  costs its length. That is used up after roughly 7 to 10 coach replies in total. When it is, the server answers
-  HTTP 429 `{"error":"speech_limit"}` and the app shows "The voice trial limit has been reached" (distinct from "audio
-  unavailable"); there is no Apple-voice fallback. To keep testing, raise `KOKORO_TRIAL_CHARACTERS` on the Railway
-  service (an owner billing decision; this repository does not change it) or reset its usage database.
-- Before the App Store release, deploy a production speech server (Production App Store entitlements, own caps and
-  billing), set `DW_KOKORO_SPEECH_URL` to it, and update `docs/avatar/KOKORO_SPEECH_CONTRACT.md`.
+The coaches speak with the four Supertonic 3 voices bundled inside the app (`docs/voice/NEURAL_VOICE.md`). There is no
+speech server to deploy, no speech origin variable and no speech allowance: a build of either `coach_backend` needs
+nothing for the voice beyond `tool/voices/fetch_voices.py`, which the build runs itself.
 
 ### Production neuron ceiling: checked at deploy, not at run time
 

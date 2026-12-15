@@ -298,8 +298,6 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     _duplicatesSeen = _state.duplicateTurnsDropped.value;
     _voice = context.read<VoiceService>();
     _speech = context.read<SpeechService>();
-    final voice = _voice;
-    if (voice is DeviceVoiceService) voice.kokoroFailures.addListener(_showPlaybackUnavailable);
     _dataEpoch = _state.dataEpoch;
     _state.addListener(_onState);
     // Opening the keyboard shows the newest message right above it.
@@ -368,8 +366,6 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     _justSentTimer?.cancel();
     _clearTurnTimers();
     _listenGen++;
-    final voice = _voice;
-    if (voice is DeviceVoiceService) voice.kokoroFailures.removeListener(_showPlaybackUnavailable);
     _voice.stop();
     _cancelCapture();
     _input.dispose();
@@ -609,8 +605,6 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       if (mounted && fromVoice) _keepTranscript(text, note: false);
       return;
     }
-    final voice = _voice;
-    if (voice is DeviceVoiceService) voice.resetKokoroPrefetch();
     if (fromVoice) VoiceTiming.mark('coach_send');
     final sent = await _state.sendMessage(text, spoken: fromVoice, onAccepted: () {
       if (fromComposer && mounted && _input.text == text) _input.clear();
@@ -675,17 +669,6 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     return EdgeInsets.fromLTRB(15, 5, 15, 10 + lift);
   }
 
-  void _showPlaybackUnavailable() {
-    if (!mounted || !widget.active) return;
-    final voice = _voice;
-    final limit = voice is DeviceVoiceService && voice.lastFailureWasTrialLimit;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      behavior: SnackBarBehavior.floating,
-      margin: _aboveDock(),
-      content: Text(limit ? _speechNotice.coachVoiceTrialLimit : _speechNotice.coachPlaybackUnavailable),
-    ));
-  }
-
   // Voice notices follow the language being recognized, including when a
   // Spanish coach is selected in an English interface.
   AppLocalizations get _speechNotice => lookupAppLocalizations(AppLocales.of(
@@ -730,11 +713,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   }
 
   /// Once, when a voice conversation ends: if the coach only has a basic system voice on this device, a short,
-  /// dismissible tip says a Premium voice sounds more natural ("How" opens the steps). Never while the mic listens,
-  /// and not when the server voice (Kokoro) is speaking.
+  /// dismissible tip says a Premium voice sounds more natural ("How" opens the steps). Never while the mic listens.
   void _maybeShowVoiceTip() {
     final voice = _voice;
-    if (!mounted || voice is! DeviceVoiceService || voice.usesServerVoice || _state.voiceTipShown) return;
+    if (!mounted || voice is! DeviceVoiceService || _state.voiceTipShown) return;
     if (voice.hasNaturalVoice(_state.selectedCoach)) return;
     unawaited(_state.markVoiceTipShown());
     final l = context.l10n;

@@ -62,7 +62,7 @@ What was checked against the publisher's own files (`huggingface.co/Supertone/su
 
 The pack's own `LICENSE` file is the MIT text; its README states the model is OpenRAIL-M. Open RAIL-M asks the distributor to pass the use
 restrictions on to users: the full license is in the app's licenses page; whether the Terms of Service should also mention it is a question
-for the owner's counsel. This is a reading of the published licenses, not legal advice. No espeak-ng, Piper, Kokoro or word-list data is in the app any more.
+for the owner's counsel. This is a reading of the published licenses, not legal advice. No espeak-ng, Piper, server-rendered voice or word-list data is in the app any more.
 
 ## Bundled in the app (no customer download)
 

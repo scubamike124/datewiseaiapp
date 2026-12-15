@@ -124,6 +124,6 @@ You can do all of these in Safari on the iPhone: appstoreconnect.apple.com, deve
 | 2.1: completeness | High until blocker 1 is fixed | The backend and the Sandbox budget need to be ready (step 7). Test switches are off in release |
 | 4.0 / 2.4.1: iPad | Medium | The iPad layout is built, and screenshots exist, but it has never run on a real iPad |
 | 3.1.1 / 3.1.2 | Low | StoreKit only, Restore present, disclosures in the app and the description, Terms link in the description |
-| 4.2: minimum functionality | Low | A native Flutter app with voice conversations (Apple speech recognition, Kokoro coach voices), a talking avatar, a weekly plan and 4 coaches. Not a web wrapper |
+| 4.2: minimum functionality | Low | A native Flutter app with voice conversations (Apple speech recognition, on-device Supertonic 3 coach voices), a talking avatar, a weekly plan and 4 coaches. Not a web wrapper |
 | 5.1.1(v): account deletion | Not applicable | The app has no accounts |
 | 1.2: user-generated content | Not applicable | Users cannot see each other's content |

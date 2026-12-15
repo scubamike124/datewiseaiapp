@@ -75,7 +75,7 @@ assets/coaches/<id>-hero.jpg                     native audio path (iOS 13+ API,
     counted like a start timeout.
   * If "done" never comes (the synthesizer's final empty buffer or a
     played-back callback missing), Dart ends the sentence 2.5 s after the
-    audio received so far should have been heard (10 s for Kokoro), stops
+    audio received so far should have been heard, stops
     the native path and goes on with the next sentence, so the stage never
     stays "speaking".
   * Levels are placed at each buffer's start time with the exact hop
@@ -255,7 +255,7 @@ speaking one line (Ava and Ethan in English, Sofía and Diego in Spanish)
 with its audio, a mouth contact sheet at 10 fps labeled with the shown shape
 and jaw, and 9 s of listening, thinking and idle. Rendered by
 `tool/avatar/render_demo_test.dart` with the app's own driver and painter.
-The voices are Kokoro (offline stand-ins), not the iPhone's voices.
+The voices in those clips are offline stand-ins, not the voices of the app.
 
 What the frames show:
 

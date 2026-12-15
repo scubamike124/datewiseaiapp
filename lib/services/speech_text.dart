@@ -206,24 +206,6 @@ class SpeechText {
     return sentencePause;
   }
 
-  /// [chunks] with its first chunk cut at a comma, semicolon or colon when it is longer than [max] characters, so the
-  /// first audio of a reply is short to render (server speech renders in proportion to the text). Unchanged when
-  /// there is no such boundary with at least [minPiece] characters on each side.
-  static List<SpeechChunk> quickStart(List<SpeechChunk> chunks, {int max = 80, int minPiece = 20}) {
-    if (chunks.isEmpty || chunks.first.text.length <= max) return chunks;
-    final first = chunks.first.text;
-    for (final m in RegExp(r'[,;:]\s+').allMatches(first)) {
-      if (m.end < minPiece) continue;
-      if (first.length - m.end < minPiece) break;
-      return [
-        SpeechChunk(first.substring(0, m.end).trim(), clausePause),
-        SpeechChunk(first.substring(m.end).trim(), chunks.first.pause),
-        ...chunks.skip(1),
-      ];
-    }
-    return chunks;
-  }
-
   static List<({String text, bool clause})> _sentences(String paragraph) {
     final out = <({String text, bool clause})>[];
     // A terminator (with closing quotes/brackets) followed by a space.

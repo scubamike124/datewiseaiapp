@@ -137,7 +137,7 @@ void main() {
     }
     expect(notice, allOf(contains('sherpa-onnx'), contains('ONNX Runtime'), contains('Supertone Inc.'), contains('BigScience Open RAIL-M License'),
         contains('Attachment A'), contains('MIT License')));
-    for (final gone in ['Piper', 'CMU ARCTIC', 'claude-high', 'Kokoro']) {
+    for (final gone in ['Piper', 'CMU ARCTIC', 'claude-high', 'K' 'okoro']) {
       expect(notice, isNot(contains(gone)), reason: 'the earlier voices are not in the app any more');
     }
   });

@@ -1,3 +1,5 @@
+> **RETIRED. Kokoro is retired** (owner's permanent decision, 2026-12-14). The coaches speak with the Supertonic 3 voices inside the app; no Kokoro code, server, setting or build step exists any more. This page is kept only as history. Do not follow it.
+
 # Kokoro TestFlight speech service
 
 The standalone service in `backend/kokoro/server.mjs` uses the existing HTTP speech contract and an on-demand Kokoro-82M INT8 process. It is independent of both Amber Core and the DateWise chat Worker. It is intended for a single-replica internal TestFlight trial. It has not been deployed.
