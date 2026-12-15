@@ -22,6 +22,7 @@ import 'package:datewise_ai/l10n/l10n.dart';
 import 'package:datewise_ai/screens/shell.dart';
 import 'package:datewise_ai/services/coach_usage.dart';
 import 'package:datewise_ai/services/mock_ai_service.dart';
+import 'package:datewise_ai/services/secure_vault.dart';
 import 'package:datewise_ai/services/speech_service.dart';
 import 'package:datewise_ai/services/storage_service.dart';
 import 'package:datewise_ai/services/store_service.dart';
@@ -382,13 +383,39 @@ Future<void> _teardownApp(WidgetTester t) async {
   old.store.dispose();
 }
 
+// The unsigned simulator cannot depend on a signing team's Keychain group.
+// Keep only the fixture vault key in process across simulated relaunches.
+// StorageService still seals the profile. StoreKit and its transaction
+// history are independent of this fixture and use the native test session.
+class _ScenarioKeys implements VaultKeyStore {
+  String? _key;
+
+  @override
+  Future<String?> read() async => _key;
+
+  @override
+  Future<void> write(String value) async {
+    _key = value;
+  }
+
+  @override
+  Future<void> delete() async {
+    _key = null;
+  }
+}
+
+final _keys = _ScenarioKeys();
+
 /// A cold start of the app as lib/main.dart builds it, with the real store
 /// (createStoreService) and an offline coach, for a user who finished
 /// onboarding. [wipeData] first deletes the app's local data (reinstall).
 Future<_App> _launch(WidgetTester t, {bool wipeData = false}) async {
   await _teardownApp(t);
   final prefs = await SharedPreferences.getInstance();
-  if (wipeData) await prefs.clear();
+  if (wipeData) {
+    await prefs.clear();
+    await _keys.delete();
+  }
   await prefs.setBool('dw_onboarded', true);
   await prefs.setBool('dw_ai_consent', true);
   await prefs.setInt('dw_ai_consent_version', StorageService.aiConsentVersion);
@@ -396,7 +423,10 @@ Future<_App> _launch(WidgetTester t, {bool wipeData = false}) async {
   await prefs.setString('dw_profile', '{"goals":["profile","conversations","dates"],"language":"en"}');
   EntitlementToken.update(null);
 
-  final storage = await StorageService.create();
+  final storage = await StorageService.create(keys: _keys);
+  expect(storage.protectedStorageLocked, isFalse);
+  expect(storage.loadProfile(), isNotNull, reason: 'the onboarded fixture must open before testing the paywall');
+  expect(prefs.containsKey('dw_profile'), isFalse, reason: 'the fixture profile must be encrypted');
   final store = createStoreService();
   final state = AppState(storage: storage, ai: MockAIService(), store: store);
   unawaited(store.init());
