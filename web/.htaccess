@@ -26,7 +26,7 @@
   Header always set Content-Security-Policy "base-uri 'self'; object-src 'none'; frame-ancestors 'self'"
   Header always set Permissions-Policy "camera=(), microphone=(), geolocation=()"
 
-  <FilesMatch "(index\.html|flutter_bootstrap\.js|flutter_service_worker\.js|version\.json|manifest\.json)$">
+  <FilesMatch "(index\.html|app\.html|landing\.html|flutter_bootstrap\.js|flutter_service_worker\.js|version\.json|manifest\.json)$">
     Header set Cache-Control "no-cache, no-store, must-revalidate"
     Header set Pragma "no-cache"
     Header set Expires "0"

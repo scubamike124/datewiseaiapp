@@ -9,6 +9,12 @@
 /index.html
   Cache-Control: no-store
 
+/app.html
+  Cache-Control: no-store
+
+/landing.html
+  Cache-Control: no-store
+
 /flutter_bootstrap.js
   Cache-Control: no-store
 
