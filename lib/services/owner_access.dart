@@ -34,12 +34,18 @@ class OwnerAccess extends ChangeNotifier {
   // Serialize Keychain operations only. Deletion invalidates outstanding
   // requests immediately, without waiting for a network timeout.
   int _epoch = 0;
-  Future<void> _pending = Future.value();
+  Future<void>? _pending;
   static const _erasePending = 'owner_erase_pending';
 
   Future<T> _serial<T>(Future<T> Function() operation) {
-    final task = _pending.then((_) => operation());
-    _pending = task.then<void>((_) {}, onError: (Object _) {});
+    // Do not retain a completed future across sessions or async zones.
+    final task = (_pending ?? Future<void>.value()).then((_) => operation());
+    late final Future<void> tail;
+    void release() {
+      if (identical(_pending, tail)) _pending = null;
+    }
+    tail = task.then<void>((_) => release(), onError: (Object _) => release());
+    _pending = tail;
     return task;
   }
 
