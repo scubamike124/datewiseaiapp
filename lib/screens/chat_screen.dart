@@ -22,6 +22,7 @@ import '../services/coach_intents.dart';
 import '../services/voice_turns.dart';
 import '../state/app_state.dart';
 import '../avatar/premium_voice_tip.dart';
+import '../avatar/coach_stage_avatar.dart';
 import '../theme/app_theme.dart';
 import '../widgets/coach_text.dart';
 import '../widgets/dw.dart';
@@ -1305,13 +1306,31 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                     child: _Header(
                       coach: coach,
                       speaking: speaking,
-                      showPortrait: !_voiceMode,
+                      showPortrait: true,
                       onMenu: entitled || readOnly ? _openMenu : null,
                     ),
                   ),
                 ],
               ),
             ),
+            // Restore the approved portrait-led presentation only. The
+            // microphone, playback, interruption and shutdown paths below
+            // are unchanged; this stage observes their state, never controls it.
+            if (_voiceMode && entitled &&
+                MediaQuery.sizeOf(context).width > 380 &&
+                MediaQuery.sizeOf(context).height >= 800 &&
+                MediaQuery.textScalerOf(context).scale(1) <= 1.3 &&
+                !_keyboardOpen(context))
+              ContentWidth(
+                child: _PortraitStage(
+                  coach: coach,
+                  speaking: speaking,
+                  listening: _listening,
+                  responding: state.isResponding,
+                  hidden: state.voiceAvatarCollapsed ?? false,
+                  onToggle: () => state.setVoiceAvatarCollapsed(!(state.voiceAvatarCollapsed ?? false)),
+                ),
+              ),
             Expanded(
               child: entitled || readOnly
                   ? _MessageList(
@@ -1438,6 +1457,75 @@ class _Header extends StatelessWidget {
   }
 }
 
+/// The earlier portrait window and evening card, without retired timers
+/// or audio settings. All state is read-only; hiding it affects visuals only.
+class _PortraitStage extends StatelessWidget {
+  const _PortraitStage({required this.coach, required this.speaking,
+    required this.listening, required this.responding, required this.hidden,
+    required this.onToggle});
+  final Coach coach;
+  final bool speaking;
+  final bool listening;
+  final bool responding;
+  final bool hidden;
+  final VoidCallback onToggle;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = context.l10n;
+    return AnimatedContainer(
+      key: const ValueKey('voice-portrait-stage'),
+      duration: motion(context, const Duration(milliseconds: 400)),
+      margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(26),
+        border: Border.all(color: speaking ? const Color(0x99DDB67F) : AppColors.line),
+        boxShadow: speaking ? const [BoxShadow(color: Color(0x40DDB67F), blurRadius: 28, spreadRadius: 1)] : const [],
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: LayoutBuilder(builder: (context, box) {
+        final win = CoachStageAvatar.windowSize(box.maxWidth, screenHeight: MediaQuery.sizeOf(context).height);
+        return Padding(
+          padding: EdgeInsets.fromLTRB(hidden ? 12 : 10, hidden ? 0 : 10, 4, hidden ? 0 : 10),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (!hidden) ...[
+                Container(
+                  key: const ValueKey('avatar-window'),
+                  width: win.width,
+                  height: win.height,
+                  decoration: BoxDecoration(borderRadius: BorderRadius.circular(18), border: Border.all(color: AppColors.line2)),
+                  clipBehavior: Clip.antiAlias,
+                  child: CoachStageAvatar(coach: coach, mood: CoachStageAvatar.moodFor(
+                    speaking: speaking, listening: listening, responding: responding)),
+                ),
+                const SizedBox(width: 10),
+              ],
+              Expanded(child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(children: [
+                    Expanded(child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft,
+                      child: GlassChip(label: l.chip(coach)))),
+                    CircleIconButton(key: const ValueKey('toggle-avatar'),
+                      icon: hidden ? Icons.face_rounded : Icons.expand_less_rounded,
+                      tooltip: hidden ? l.showAvatar : l.hideAvatar,
+                      onPressed: onToggle, filled: true, size: 44),
+                  ]),
+                  if (!hidden) Padding(padding: const EdgeInsets.only(right: 8),
+                    child: Text(l.coachDescription(coach), style: const TextStyle(fontSize: 13.5, height: 1.35, color: AppColors.textMuted))),
+                ],
+              )),
+            ],
+          ),
+        );
+      }),
+    );
+  }
+}
+
 class _MessageList extends StatelessWidget {
   const _MessageList({
     required this.controller,
@@ -1479,7 +1567,7 @@ class _MessageList extends StatelessWidget {
           message: messages[i],
           coach: coach,
           showOptions: true,
-          showPortrait: showIntro,
+          showPortrait: true,
           showPaywallAction: i == messages.length - 1,
           showFindTable: datePlan && i == messages.length - 1,
           onRetry: !readOnly && i == messages.length - 1 && state.canRetry ? onRetry : null,

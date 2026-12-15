@@ -50,3 +50,6 @@ The owner chose: **ship DateWise v1 with the existing Flutter iOS build, and ext
 - Do not merge to `main`, deploy production, or submit to Apple or Google without the owner's approval.
 - Do not weaken security, subscription verification or tests. Do not report simulated results as live ones.
 - Avatar portraits: keep the approved faces and original brown eye colour; do not loosen the identity or iris gates.
+
+## Visual restoration
+- Preserve the approved Evening theme, bundled fonts, coach portraits and five-tab navigation; portrait-stage UI only observes voice state, so visual edits never change audio, conversation or privacy shutdown logic.
