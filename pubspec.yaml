@@ -77,8 +77,10 @@ dependencies:
   path: ^1.9.1
   dw_pcm_player:
     path: packages/dw_pcm_player
+  pointycastle: ^4.0.0
 
 dev_dependencies:
+  fake_async: any
   flutter_test:
     sdk: flutter
   # On-simulator end-to-end tests (integration_test/), e.g. the StoreKit Test
@@ -140,17 +142,9 @@ flutter:
     - assets/avatar/diego/
     # Approved prerecorded coach clips (PR #58): Ava reference + opening, Ethan, Diego, Sofía.
     - assets/coach_clips/
-    # Pre-rendered Kokoro sentences of the fixed notices, per coach (tool/tts/render_bundled_clips.py; ~2.9 MB).
-    - assets/voice_clips/ava/
-    - assets/voice_clips/ethan/
-    - assets/voice_clips/sofia/
-    - assets/voice_clips/diego/
-    # Natural coach voices (Piper models run by sherpa-onnx, ~250 MB), fetched at build time by
-    # tool/voices/fetch_voices.py and never committed. Without them the Apple voice speaks.
-    - assets/voices/en_US-arctic-medium/
-    - assets/voices/es_MX-claude-high/
-    - assets/voices/es_MX-ald-medium/
-    - assets/voices/lexicon/
+    # Natural coach voices (the Supertonic 3 model run by sherpa-onnx, about 145 MB), fetched at build time by
+    # tool/voices/fetch_voices.py and never committed. Without it the Apple voice speaks.
+    - assets/voices/supertonic-3/
 
   # Bundled OFL fonts (licenses in assets/fonts/OFL-*.txt).
   fonts:

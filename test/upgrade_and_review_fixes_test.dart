@@ -237,13 +237,17 @@ void main() {
   group('upgrading from v1: legacy profile fields', () {
     test('stay on the device and never reach prompts or requests', () async {
       final prefs = {...v1Prefs(), 'dw_memory_on': true, 'dw_memory_text': 'I get nervous on first dates'};
-      final (state, _, _) = await _make(prefs);
+      final (state, storage, _) = await _make(prefs);
       final stored = await SharedPreferences.getInstance();
+      // Kept through the upgrade, but only encrypted: no plain copy is left.
+      for (final slot in StorageService.protectedSlots) {
+        expect(stored.getString('dw_$slot'), isNull, reason: slot);
+      }
 
-      expect(stored.getString('dw_profile'), prefs['dw_profile']);
-      final legacy = jsonDecode(stored.getString('dw_profile')!) as Map;
-      expect(stored.getString('dw_analysis_cache'), prefs['dw_analysis_cache']);
-      expect(stored.getString('dw_batch_cache'), prefs['dw_batch_cache']);
+      expect(storage.protectedValue('profile'), prefs['dw_profile']);
+      final legacy = jsonDecode(storage.protectedValue('profile')!) as Map;
+      expect(storage.protectedValue('analysis_cache'), prefs['dw_analysis_cache']);
+      expect(storage.protectedValue('batch_cache'), prefs['dw_batch_cache']);
 
       // The request the app would send: system prompt + profile JSON.
       final backend = BackendAIService(endpoint: 'https://coach.example.com');
@@ -258,7 +262,7 @@ void main() {
 
       await state.completeOnboarding(
           goals: [CoachingGoal.dates], language: CoachLanguage.en, coachId: 'ava', adultConfirmed: true);
-      final after = jsonDecode(stored.getString('dw_profile')!) as Map<String, dynamic>;
+      final after = jsonDecode(storage.protectedValue('profile')!) as Map<String, dynamic>;
       for (final key in legacyProfileKeys) {
         expect(after[key], legacy[key], reason: key);
       }
@@ -270,13 +274,12 @@ void main() {
     });
 
     test('a v2 profile with stray legacy keys keeps its v2 fields and stays onboarded', () async {
-      final (state, _, _) = await _make({
+      final (state, storage, _) = await _make({
         'dw_onboarded': true,
         'dw_coach': 'sofia',
         'dw_profile': '{"goals":["profile"],"language":"es","age":29,"city":"Lima","app":"tinder"}',
       });
-      final stored = await SharedPreferences.getInstance();
-      expect(jsonDecode(stored.getString('dw_profile')!), {
+      expect(jsonDecode(storage.protectedValue('profile')!), {
         'goals': ['profile'],
         'language': 'es',
         'age': 29,
@@ -345,9 +348,8 @@ void main() {
   group('v1 photo messages', () {
     test('photos and critiques survive a save while requests use text placeholders', () async {
       final (state, storage, _) = await _make({...v1Prefs(), 'dw_profile': '{"goals":["profile"],"language":"en"}'});
-      final stored = await SharedPreferences.getInstance();
       await storage.saveThreads(state.threads);
-      final raw = stored.getString('dw_threads')!;
+      final raw = storage.protectedValue('threads')!;
       expect(raw, contains('imageBase64'));
       expect(raw, contains('QUFBQUFBQUE='));
       expect(raw, contains('"analysis"'));
@@ -363,9 +365,9 @@ void main() {
           .toList();
       expect(sent, ['[shared a photo for review]', '[gave a photo critique]', 'Thanks, what about my bio?']);
       await storage.clearConversations();
-      expect(stored.getString('dw_threads'), isNull);
-      expect(stored.getString('dw_analysis_cache'), isNull);
-      expect(stored.getString('dw_batch_cache'), isNull);
+      expect(storage.protectedValue('threads'), isNull);
+      expect(storage.protectedValue('analysis_cache'), isNull);
+      expect(storage.protectedValue('batch_cache'), isNull);
     });
 
     testWidgets('photo-only bubbles show a short note instead of an empty bubble', (tester) async {
@@ -518,11 +520,8 @@ void main() {
           a.startsWith('assets/coaches/') ||
               avatarPatch.hasMatch(a) ||
               a.startsWith('assets/coach_clips/') || // owner-approved pilot clips (PR #58)
-              // Kokoro clips of the fixed notices, rendered per coach by tool/tts/render_bundled_clips.py.
-              RegExp(r'^assets/voice_clips/(ava|ethan|sofia|diego)/\d\d\.m4a$').hasMatch(a) ||
               // The natural coach voices (tool/voices/fetch_voices.py puts exactly these files there; never committed).
-              RegExp(r'^assets/voices/(en_US-arctic-medium|es_MX-claude-high|es_MX-ald-medium)/(model\.onnx|tokens\.txt|MODEL_CARD|\.gitkeep)$').hasMatch(a) ||
-              RegExp(r'^assets/voices/lexicon/(lexicon-en-us\.txt|\.gitkeep)$').hasMatch(a) ||
+              RegExp(r'^assets/voices/supertonic-3/((duration_predictor|text_encoder|vector_estimator|vocoder)\.int8\.onnx|tts\.json|unicode_indexer\.bin|voice\.bin|\.gitkeep)$').hasMatch(a) ||
               a.startsWith('assets/fonts/') ||
               a.startsWith('assets/icon/') ||
               a.startsWith('packages/') ||

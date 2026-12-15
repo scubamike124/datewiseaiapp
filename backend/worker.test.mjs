@@ -97,6 +97,41 @@ test('the committed configs never set ALLOW_AGREE', () => {
   assert.ok(!readFileSync(new URL('./wrangler.toml', import.meta.url), 'utf8').includes('ALLOW_AGREE'));
 });
 
+function checkPrivateApiHeaders(res) {
+  const expected = {
+    'Cache-Control': 'no-store',
+    'Strict-Transport-Security': 'max-age=31536000',
+    'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY',
+    'Referrer-Policy': 'no-referrer',
+    'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+  };
+  for (const [key, value] of Object.entries(expected)) {
+    assert.equal(res.headers.get(key), value, key);
+  }
+}
+
+test('API privacy headers cover JSON, preflight, auth errors and notification responses', async () => {
+  for (const [method, path, status] of [
+    ['GET', '/?version', 200],
+    ['OPTIONS', '/', 204],
+    ['POST', '/photo', 403],
+    ['POST', '/apple/notifications', 404],
+  ]) {
+    const req = new Request('https://example.test' + path, {
+      method, headers: { Origin: 'https://datewiseai.com' },
+    });
+    const res = await worker.fetch(req, { AI: {} });
+    assert.equal(res.status, status);
+    checkPrivateApiHeaders(res);
+    if (method === 'OPTIONS') {
+      assert.equal(res.headers.get('Access-Control-Allow-Origin'), 'https://datewiseai.com');
+      assert.match(res.headers.get('Access-Control-Allow-Headers'), /X-DateWise-Entitlement, X-DateWise-Owner/);
+    }
+  }
+});
+
 test('coach chat streams from the text model and forwards the SSE body unchanged', async () => {
   const sse = 'data: {"response":"Hola"}\n\ndata: {"response":"!"}\n\ndata: [DONE]\n\n';
   const f = fakeEnv((model, input) => {
@@ -106,6 +141,7 @@ test('coach chat streams from the text model and forwards the SSE body unchanged
   const res = await worker.fetch(post({ tier: 'free', messages: [{ role: 'user', content: 'hi' }] }), f.env);
   assert.equal(res.status, 200);
   assert.match(res.headers.get('Content-Type') || '', /text\/event-stream/);
+  checkPrivateApiHeaders(res);
   assert.equal(await res.text(), sse);
   assert.equal(f.calls.length, 1);
   assert.equal(f.calls[0].model, TEXT_MODEL);

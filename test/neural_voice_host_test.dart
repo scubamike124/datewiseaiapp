@@ -1,8 +1,7 @@
 // Host run of the real thing: the four bundled voices through the app's own loading and synthesis code (SherpaNeuralSynth in
-// a background isolate, BundledVoices over the same assets/voices layout the iOS app carries, the English lexicon, the
-// Spanish phonemizer). Skipped unless the voices were fetched and the sherpa-onnx library is given, so CI does not need them:
+// a background isolate, BundledVoices over the same assets/voices layout the iOS app carries). Skipped unless the voices were fetched and the sherpa-onnx library is given, so CI does not need them:
 //
-//   python3 tool/voices/fetch_voices.py                       # fetches and SHA-256 checks assets/voices (once, about 200 MB)
+//   python3 tool/voices/fetch_voices.py                       # fetches and SHA-256 checks assets/voices (once, about 145 MB)
 //   NEURAL_VOICE_LIB=/path/to/sherpa_onnx_linux/linux/x64 NEURAL_VOICE_OUT=/folder/for/wavs \
 //     flutter test test/neural_voice_host_test.dart
 //
@@ -20,8 +19,7 @@ import 'package:datewise_ai/services/neural_voice/bundled_voices.dart';
 import 'package:datewise_ai/services/neural_voice/neural_voices.dart';
 import 'package:datewise_ai/services/neural_voice/pcm_player.dart';
 import 'package:datewise_ai/services/neural_voice/sherpa_neural_synth.dart';
-import 'package:datewise_ai/services/neural_voice/spanish_phonemizer.dart';
-import 'package:datewise_ai/services/neural_voice/english_text.dart';
+import 'package:datewise_ai/services/neural_voice/speech_text.dart';
 
 const _english = [
   'Hi, I am glad you reached out.',
@@ -52,7 +50,7 @@ void main() {
       final paths = bundle.pathsOf(v);
       expect(paths, isNotNull, reason: '${v.name} is in assets/voices');
       final rssAfterUnpack = (ProcessInfo.maxRss / 1e6).round();
-      final model = File(paths!.model).lengthSync();
+      final model = paths!.all.fold<int>(0, (n, f) => n + File(f).lengthSync());
 
       final load = Stopwatch()..start();
       expect(await synth.load(v, paths), isTrue);
@@ -63,11 +61,8 @@ void main() {
       final lines = <String>[];
       for (var i = 0; i < sentences.length; i++) {
         final text = sentences[i];
-        final spanish = v.language == CoachLanguage.es;
         final t = Stopwatch()..start();
-        final audio = await synth.synthesize(v,
-            text: spanish ? '' : EnglishText.prepare(text),
-            phonemes: spanish ? SpanishPhonemizer.phonemize(text) : null);
+        final audio = await synth.synthesize(v, text: NeuralSpeechText.prepare(text));
         t.stop();
         expect(audio, isNotNull, reason: '${v.name}: $text');
         final peak = audio!.samples.fold<double>(0, (m, s) => s.abs() > m ? s.abs() : m);
@@ -81,7 +76,7 @@ void main() {
         }
         if (out != null) {
           Directory(out).createSync(recursive: true);
-          File('$out/${v.id}-${v.name}-$i.wav').writeAsBytesSync(wavBytes(audio.samples, audio.sampleRate));
+          File('$out/${v.id}-${v.style}-$i.wav').writeAsBytesSync(wavBytes(audio.samples, audio.sampleRate));
         }
       }
       report
@@ -104,7 +99,7 @@ void main() {
     final events = <Object>[];
     backend.events.listen(events.add);
     await backend.speak(text: 'Hola, ¿cómo estás?', voice: v.id, language: 'es-MX', rate: 0.45, pitch: 1);
-    await Future<void>.delayed(const Duration(seconds: 6));
+    await Future<void>.delayed(const Duration(seconds: 12));
     expect(played, hasLength(1));
     expect(events.map((e) => e.runtimeType.toString()), containsAllInOrder(['SpeechAudioLevels', 'SpeechAudioSynthesized', 'SpeechAudioStarted', 'SpeechAudioDone']));
     expect(jsonEncode(backend.lastRealTimeFactor), isNotNull);

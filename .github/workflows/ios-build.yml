@@ -63,16 +63,8 @@ on:
         description: 'TestFlight device test of the talking avatar''s native audio path (DW_AVATAR_AUDIO_PATH). Leave off for a build meant for App Store review.'
         type: boolean
         default: false
-      require_kokoro:
-        description: 'Require a healthy HTTPS Kokoro renderer for the signed staging avatar build.'
-        type: boolean
-        default: false
-      kokoro_sandbox_bootstrap:
-        description: 'Internal-only TestFlight build for the first real on-device Sandbox purchase.'
-        type: boolean
-        default: false
       coach_backend:
-        description: 'Coach backend of a signed build. "staging" (default) = the isolated staging Worker and the Kokoro trial voice server, for internal TestFlight only (build number +50000, internal-only export; never submit it for App Store review). Pick "production" for an App Store candidate. The unsigned build always targets production. See docs/qa/IPHONE_E2E_DEMO.md.'
+        description: 'Coach backend of a signed build. "staging" (default) = the isolated staging Worker, for internal TestFlight only (build number +50000, internal-only export; never submit it for App Store review). Pick "production" for an App Store candidate. The unsigned build always targets production. See docs/qa/IPHONE_E2E_DEMO.md.'
         type: choice
         options:
           - production
@@ -111,68 +103,13 @@ concurrency:
   cancel-in-progress: ${{ !(inputs.signed_build && inputs.upload_testflight && inputs.coach_backend == 'staging') }}
 
 env:
-  KOKORO_TRIAL_ORIGIN: https://datewise-kokoro-trial-staging.up.railway.app
   FLUTTER_VERSION: '3.47.9'
 
 jobs:
-  hosted-kokoro:
-    name: Hosted Kokoro verification
-    if: github.event_name == 'workflow_dispatch' && !(inputs.internal_build_number > 0) && inputs.require_kokoro
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - name: Verify Railway synthesis with StoreKit Sandbox
-        env:
-          SPEECH_URL: ${{ env.KOKORO_TRIAL_ORIGIN }}
-          KOKORO_TEST_ENTITLEMENT: ${{ secrets.DW_TEST_JWS }}
-          AVATAR: ${{ inputs.avatar_audio_path }}
-          BACKEND: ${{ inputs.coach_backend }}
-          BOOTSTRAP: ${{ inputs.kokoro_sandbox_bootstrap }}
-          SIGNED: ${{ inputs.signed_build }}
-          UPLOAD: ${{ inputs.upload_testflight }}
-          OWNER_ACCESS: ${{ inputs.owner_access }}
-        run: |
-          if [[ "$AVATAR" != true || "$BACKEND" != staging ||
-                "$SPEECH_URL" != https://datewise-kokoro-trial-staging.up.railway.app ]]; then
-            echo "::error::Hosted verification requires the isolated DateWise Railway origin and staging avatar settings."
-            exit 1
-          fi
-          curl --proto '=https' --fail --silent --show-error --max-time 20 "$SPEECH_URL/health" |
-            jq -e '.ready == true' >/dev/null
-          code=$(curl --proto '=https' --silent --show-error --max-time 10 \
-            --output /dev/null --write-out '%{http_code}' \
-            -H 'Content-Type: application/json' \
-            -d '{"voice":"af_bella","lang":"en-us","speed":0.92,"text":"Hello."}' "$SPEECH_URL/v1/speech")
-          if [[ "$code" != 403 ]]; then
-            echo "::error::Expected HTTP 403 without entitlement, received $code."
-            exit 1
-          fi
-          echo "Railway health and unauthenticated rejection passed."
-          if [[ "$BOOTSTRAP" == true ]]; then
-            if [[ "$SIGNED" != true || "$UPLOAD" != true || "$OWNER_ACCESS" == true ]]; then
-              echo "::error::Sandbox bootstrap requires signed internal upload with owner access disabled."
-              exit 1
-            fi
-            echo "Live entitlement verification is pending the first on-device Sandbox purchase."
-            exit 0
-          fi
-          if [[ -z "$KOKORO_TEST_ENTITLEMENT" ]]; then
-            echo "::error::The DateWise DW_TEST_JWS Sandbox secret is unavailable to this workflow."
-            exit 1
-          fi
-          python3 backend/kokoro/smoke.py "$SPEECH_URL"
-
-  sandbox-bootstrap-tests:
-    if: github.event_name == 'workflow_dispatch' && !(inputs.internal_build_number > 0) && inputs.kokoro_sandbox_bootstrap
-    uses: ./.github/workflows/test.yml
-
   unsigned:
-    needs: hosted-kokoro
     if: >-
-      always() && !(inputs.internal_build_number > 0) && !inputs.kokoro_sandbox_bootstrap &&
-      !(inputs.signed_build && inputs.upload_testflight && inputs.coach_backend == 'staging') &&
-      (needs.hosted-kokoro.result == 'skipped' || needs.hosted-kokoro.result == 'success')
+      !(inputs.internal_build_number > 0) &&
+      !(inputs.signed_build && inputs.upload_testflight && inputs.coach_backend == 'staging')
     name: Unsigned release build (no codesign)
     # Standard Intel runner for required PR checks when the arm64 pool is saturated.
     runs-on: ${{ github.event_name == 'pull_request' && 'macos-26-intel' || 'macos-latest' }}
@@ -295,37 +232,12 @@ jobs:
 
   signed-testflight:
     name: Signed IPA / TestFlight (manual, needs secrets)
-    needs: [hosted-kokoro, sandbox-bootstrap-tests]
-    if: >-
-      always() && !cancelled() && github.event_name == 'workflow_dispatch' && inputs.signed_build && !(inputs.internal_build_number > 0) &&
-      (needs.hosted-kokoro.result == 'skipped' || needs.hosted-kokoro.result == 'success') &&
-      (needs.sandbox-bootstrap-tests.result == 'skipped' || needs.sandbox-bootstrap-tests.result == 'success')
+    if: github.event_name == 'workflow_dispatch' && inputs.signed_build && !(inputs.internal_build_number > 0)
     runs-on: macos-latest
     timeout-minutes: 60
     # No secrets at job level: each step gets only the secrets it uses. The
     # check below sees only whether each secret is set ("true"/"false").
     steps:
-      # Speech is the native Apple voice (no Kokoro server): a production build needs no speech origin variable.
-
-      - name: Validate Kokoro TestFlight inputs
-        if: inputs.kokoro_sandbox_bootstrap || inputs.require_kokoro
-        env:
-          AVATAR: ${{ inputs.avatar_audio_path }}
-          BACKEND: ${{ inputs.coach_backend }}
-          REQUIRED: ${{ inputs.require_kokoro }}
-          SPEECH_URL: ${{ env.KOKORO_TRIAL_ORIGIN }}
-        run: |
-          if [[ "$REQUIRED" != true || "$AVATAR" != true || "$BACKEND" != staging ]]; then
-            echo "::error::Kokoro verification requires a signed staging build with avatar audio enabled."
-            exit 1
-          fi
-          if [[ ! "$SPEECH_URL" =~ ^https://[a-zA-Z0-9.-]+/?$ ]]; then
-            echo "::error::Set DW_KOKORO_SPEECH_URL to the verified HTTPS renderer origin."
-            exit 1
-          fi
-          curl --proto '=https' --fail --silent --show-error --max-time 10 "${SPEECH_URL%/}/health" |
-            jq -e '.ready == true' >/dev/null
-
       - name: Check signing secrets
         id: secrets
         env:
@@ -523,11 +435,9 @@ jobs:
           sed -i '' 's/^          //' "$RUNNER_TEMP/ExportOptions.plist"
           plutil -lint "$RUNNER_TEMP/ExportOptions.plist"
 
-      - name: Release guard - the Sofia voice (es_MX-claude-high) is internal-TestFlight only
+      - name: Verify accepted Supertonic 3 source and license before production signing
         if: steps.secrets.outputs.ready == 'true' && inputs.coach_backend != 'staging'
-        run: |
-          echo "::error::A production (App Store candidate) build would ship es_MX-claude-high, whose training lineage is undocumented (docs/voice/NEURAL_VOICE.md). Replace that voice in neural_voices.dart or get a written lineage answer first. Use coach_backend=staging for an internal TestFlight build."
-          exit 1
+        run: python3 tool/voices/verify_accepted.py
 
       - name: Restrict staging export to internal TestFlight
         if: steps.secrets.outputs.ready == 'true' && inputs.coach_backend == 'staging'
@@ -560,14 +470,7 @@ jobs:
       - name: flutter build ipa
         if: steps.secrets.outputs.ready == 'true'
         env:
-          REQUIRE_KOKORO: ${{ inputs.require_kokoro }}
           AVATAR_AUDIO_PATH: ${{ inputs.avatar_audio_path && 'true' || 'false' }}
-          # Server-rendered Kokoro speech (https only, checked in the app): the coaches' voice by default (Ava af_heart,
-          # lib/services/coach_kokoro_voices.dart), with no Apple-voice fallback. It does not depend on the avatar
-          # audio-path test. An internal staging build always uses the trial server (it accepts the Sandbox
-          # entitlements of TestFlight). A production build uses only the repository variable, never the trial
-          # server (the "Production build needs a non-trial speech origin" step stops the run when it is unset).
-          KOKORO_SPEECH_URL: ${{ (inputs.require_kokoro || inputs.coach_backend == 'staging') && env.KOKORO_TRIAL_ORIGIN || vars.DW_KOKORO_SPEECH_URL }}
           COACH_BACKEND: ${{ inputs.coach_backend }}
           OWNER_ACCESS: ${{ inputs.owner_access && 'true' || 'false' }}
           SIGNING: ${{ inputs.signing }}
@@ -580,8 +483,14 @@ jobs:
           # section 9); production builds pass no define and keep
           # AIConfig.productionUrl.
           STAGING_COACH_URL="https://datewise-coach-staging.scubamike124.workers.dev"
-          DEFINES=(--dart-define=DW_REQUIRE_KOKORO="$REQUIRE_KOKORO" --dart-define=DW_AVATAR_AUDIO_PATH="$AVATAR_AUDIO_PATH" --dart-define=DW_KOKORO_SPEECH_URL="$KOKORO_SPEECH_URL")
-          if [ "$OWNER_ACCESS" = "true" ]; then DEFINES+=(--dart-define=DW_OWNER_ACCESS=true); fi
+          DEFINES=(--dart-define=DW_AVATAR_AUDIO_PATH="$AVATAR_AUDIO_PATH")
+          if [ "$OWNER_ACCESS" = "true" ]; then
+            if [ "$COACH_BACKEND" != "staging" ]; then
+              echo "::error::Owner access is restricted to internal staging TestFlight builds."
+              exit 1
+            fi
+            DEFINES+=(--dart-define=DW_OWNER_ACCESS=true)
+          fi
           case "$COACH_BACKEND" in
             production|"") COACH_BACKEND=production ;;
             staging) DEFINES+=(--dart-define=COACH_BACKEND_URL="$STAGING_COACH_URL") ;;
@@ -656,6 +565,7 @@ jobs:
           {
             echo "### Natural voices bundled in the app (no download on the phone)"
             python3 tool/voices/fetch_voices.py --check-app build/ios/archive/Runner.xcarchive/Products/Applications/Runner.app
+            python3 tool/voices/verify_accepted.py build/ios/archive/Runner.xcarchive/Products/Applications/Runner.app/Frameworks/App.framework/flutter_assets/assets/voices
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Export and sign the IPA with cloud-managed signing
@@ -714,7 +624,7 @@ jobs:
             echo "### IPA size: $((BYTES / 1000000)) MB ($BYTES bytes)"
             echo "Apple: over-the-air cellular downloads over 200 MB ask the person to confirm (a warning, not a block); the hard limit is 4 GB for the executable's package."
             echo ""
-            echo "### INTERNAL TESTFLIGHT ONLY: the build contains es_MX-claude-high (Sofia), whose training lineage is undocumented. Do NOT ship this build, or any build with this voice, to an external TestFlight group, App Review or the App Store (docs/voice/NEURAL_VOICE.md, release checklist)."
+            echo "### Supertonic 3 verified. Internal staging builds are ineligible for distribution. Public submission requires final owner approval."
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0

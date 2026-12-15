@@ -103,6 +103,28 @@ void main() {
     final build = job.substring(job.indexOf('- name: flutter build ipa'), job.indexOf('- uses: actions/upload-artifact'));
     const stagingUrl = 'https://datewise-coach-staging.scubamike124.workers.dev';
 
+    test('owner access can be compiled only for the internal staging export', () {
+      expect(unsigned, isNot(contains('DW_OWNER_ACCESS')));
+      expect(RegExp('DW_OWNER_ACCESS=true').allMatches(job), hasLength(1));
+      final start = build.indexOf(r'if [ "$OWNER_ACCESS" = "true" ]');
+      final end = build.indexOf(r'case "$COACH_BACKEND" in');
+      expect(start, greaterThanOrEqualTo(0));
+      expect(end, greaterThan(start));
+      final guard = build.substring(start, end);
+      for (final backend in ['staging', 'production', '']) {
+        for (final owner in ['true', 'false']) {
+          final result = Process.runSync(
+            'bash',
+            ['-ec', 'DEFINES=()\n$guard\n' r'echo "${DEFINES[*]}"'],
+            environment: {'COACH_BACKEND': backend, 'OWNER_ACCESS': owner},
+          );
+          final requested = owner == 'true';
+          expect(result.exitCode, requested && backend != 'staging' ? 1 : 0);
+          expect(result.stdout.toString().contains('DW_OWNER_ACCESS=true'), requested && backend == 'staging');
+        }
+      }
+    });
+
     test('staging uploads require internal-only export and skip downloadable app artifacts', () {
       final restrict = job.indexOf('Restrict staging export to internal TestFlight');
       final upload = job.indexOf('Upload to App Store Connect (TestFlight)');
@@ -214,13 +236,10 @@ void main() {
       expect(runbook, contains("**Merging to `main` and every deploy are the owner's decision alone.**"));
     });
 
-    test('the default internal build: staging coach Worker plus the Kokoro trial server', () {
-      expect(s, contains('KOKORO_TRIAL_ORIGIN: https://datewise-kokoro-trial-staging.up.railway.app'));
-      expect(build, contains("KOKORO_SPEECH_URL: \${{ (inputs.require_kokoro || inputs.coach_backend == 'staging') && env.KOKORO_TRIAL_ORIGIN"));
-      expect(build, contains('--dart-define=DW_KOKORO_SPEECH_URL="\$KOKORO_SPEECH_URL"'));
-    });
-
-    test('a production build needs no Kokoro speech origin (coaches speak with the native Apple voice)', () {
+    test('a build needs no speech server: the coaches speak with the voices inside the app', () {
+      expect(build, contains('DEFINES=(--dart-define=DW_AVATAR_AUDIO_PATH="\$AVATAR_AUDIO_PATH")'));
+      expect(build, contains('python3 tool/voices/fetch_voices.py'));
+      expect(s, isNot(contains('SPEECH_URL')));
       expect(s, isNot(contains('- name: Production build needs a non-trial speech origin')));
       expect(s, isNot(contains('names the Sandbox-only trial server')));
     });

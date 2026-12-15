@@ -14,6 +14,7 @@ import '../services/ai_service.dart';
 import '../services/backend_ai_service.dart' show BackendAIService, CoachUnavailableException;
 import '../services/coach_intents.dart';
 import '../services/coach_usage.dart' show CoachLimitCode;
+import '../services/owner_access.dart';
 import '../services/persona.dart';
 import '../services/storage_service.dart';
 import '../services/store_service.dart';
@@ -827,6 +828,9 @@ class AppState extends ChangeNotifier {
     // during the deletion can never write the old list back.
     _threads.clear();
     _activeThreadId = null;
+    // Drop the owner entitlement immediately. A slow platform Keychain
+    // must not keep the previous person's data on screen.
+    final ownerCleanup = OwnerAccess.instance.eraseDeviceAccess();
     await cancelReply();
     await _storage.clearAll();
     _threads.clear();
@@ -843,6 +847,7 @@ class AppState extends ChangeNotifier {
     _aiConsent = false;
     _openChatFirst = false;
     notifyListeners();
+    await ownerCleanup;
   }
 
   // --- Helpers ------------------------------------------------------------

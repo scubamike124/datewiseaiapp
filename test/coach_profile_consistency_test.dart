@@ -1,15 +1,14 @@
 // One coach, one identity everywhere: the profile (name, gender, language), the portrait and avatar assets, the
-// pilot clip, the Kokoro voice (gender and language of the preset), the bundled notice clips, the recognizer and
+// pilot clip, the on-device Supertonic 3 voice (gender and language), the recognizer and
 // speech locales, the greeting text and the server's coach list (backend/coach_prompts.js) all agree.
 
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:datewise_ai/avatar/bundled_voice_clips_data.dart';
 import 'package:datewise_ai/avatar/coach_clips.dart';
 import 'package:datewise_ai/models/coach.dart';
-import 'package:datewise_ai/services/coach_kokoro_voices.dart';
+import 'package:datewise_ai/services/neural_voice/neural_voices.dart';
 import 'package:datewise_ai/services/reply_language.dart';
 import 'package:datewise_ai/services/speech_service.dart';
 import 'package:datewise_ai/services/voice_service.dart';
@@ -26,34 +25,26 @@ void main() {
   for (final coach in Coaches.all) {
     group(coach.id, () {
       final (name, gender, language) = expected[coach.id]!;
-      final voice = CoachKokoroVoices.byCoach[coach.id]!;
+      final voice = NeuralVoices.ownVoice(coach);
 
       test('profile: $name, ${gender.name}, ${language.code}', () {
         expect((coach.name, coach.gender, coach.language), (name, gender, language));
       });
 
-      test('portrait, avatar frames, pilot clip and bundled clips exist under the coach id', () {
+      test('portrait, avatar frames and pilot clip exist under the coach id', () {
         for (final path in [coach.heroAsset, coach.avatarAsset, 'assets/avatar/${coach.id}/manifest.json']) {
           expect(File(path).existsSync(), isTrue, reason: path);
         }
         final clip = CoachClips.referenceFor(coach.id)!;
         expect(File(clip.asset).existsSync(), isTrue);
         expect(clip.language, language);
-        final clips = bundledClipData.entries.where((e) => e.key.startsWith('${voice.voice}|'));
-        expect(clips, isNotEmpty);
-        for (final e in clips) {
-          expect(e.value.asset, startsWith('assets/voice_clips/${coach.id}/'), reason: e.key);
-        }
       });
 
-      test('the Kokoro voice matches the gender and language (${voice.voice})', () {
-        // Kokoro v1.0 preset names: language letter (a/b English, e Spanish), then f(emale) or m(ale).
-        final lang = voice.voice[0];
-        final sex = voice.voice[1];
-        expect(language == CoachLanguage.es ? lang == 'e' : (lang == 'a' || lang == 'b'), isTrue, reason: voice.voice);
-        expect(sex, gender == CoachGender.female ? 'f' : 'm', reason: voice.voice);
-        expect(CoachVoiceProfile.of(coach).kokoroVoice, voice.voice);
-        expect(bundledClipSettings[voice.voice]!['lang'], language == CoachLanguage.es ? 'es' : 'en-us');
+      test('the Supertonic 3 voice matches the gender and language (${voice.style})', () {
+        // The publisher's built-in voices: F1..F5 are women, M1..M5 are men.
+        expect(voice.style[0], gender == CoachGender.female ? 'F' : 'M', reason: voice.style);
+        expect(voice.language, language);
+        expect(voice.locale, language.locale);
       });
 
       test('recognizer and speech locales follow the language (${language.locale})', () {
@@ -80,6 +71,6 @@ void main() {
   }
 
   test('four different voices, one per coach', () {
-    expect(CoachKokoroVoices.byCoach.values.map((v) => v.voice).toSet(), hasLength(4));
+    expect(Coaches.all.map((c) => NeuralVoices.ownVoice(c).speakerId).toSet(), hasLength(4));
   });
 }

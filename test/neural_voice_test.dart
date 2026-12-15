@@ -1,19 +1,17 @@
-// The on-device neural voice, pieces that need no device: the voice catalog and its licenses, number spelling, the
-// Spanish phonemizer (checked against espeak-ng output saved in test/fixtures), and the bundling of the voice models
-// inside the app (assets/voices, fetched at build time).
+// The on-device neural voice, pieces that need no device: the voice catalog and its license, the text shaping, and the
+// bundling of the voice model inside the app (assets/voices, fetched at build time).
 
-import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:datewise_ai/models/coach.dart';
 import 'package:datewise_ai/services/neural_voice/bundled_voices.dart';
-import 'package:datewise_ai/services/neural_voice/english_text.dart';
+import 'package:datewise_ai/services/neural_voice/neural_speech_audio_backend.dart';
 import 'package:datewise_ai/services/neural_voice/neural_voice_notices.dart';
 import 'package:datewise_ai/services/neural_voice/neural_voices.dart';
-import 'package:datewise_ai/services/neural_voice/spanish_phonemizer.dart';
-import 'package:datewise_ai/services/neural_voice/spoken_numbers.dart';
+import 'package:datewise_ai/services/neural_voice/speech_text.dart';
 
 void main() {
   group('catalog', () {
@@ -25,110 +23,81 @@ void main() {
           expect(v.gender, coach.gender, reason: '${coach.id} keeps their gender in ${language.name}');
         }
       }
-      final own = {for (final c in Coaches.all) c.id: '${NeuralVoices.ownVoice(c).name}#${NeuralVoices.ownVoice(c).speakerId}'};
+      final own = {for (final c in Coaches.all) c.id: NeuralVoices.ownVoice(c).speakerId};
       expect(own.values.toSet(), hasLength(4), reason: 'four coaches, four different voices: $own');
       // Ava reads Spanish with Sofía's voice, Ethan with Diego's (as the Apple voices do).
       expect(NeuralVoices.forCoach(Coaches.ava, CoachLanguage.es).id, NeuralVoices.ownVoice(Coaches.sofia).id);
       expect(NeuralVoices.forCoach(Coaches.ethan, CoachLanguage.es).id, NeuralVoices.ownVoice(Coaches.diego).id);
     });
 
-    test('downloads are HTTPS with a pinned SHA-256, and no voice is non-commercial', () {
-      for (final v in NeuralVoices.all) {
-        expect(v.uri.scheme, 'https');
-        expect(v.archiveSha256, matches(RegExp(r'^[0-9a-f]{64}$')));
-        expect(v.archiveBytes, greaterThan(10 << 20));
-        expect(v.license, isNotEmpty);
-        expect(v.license.toUpperCase(), isNot(contains('NC')), reason: '${v.name}: Piper CC BY-NC voices are not allowed');
-        expect(v.speed, inInclusiveRange(0.7, 1.2));
-        final lex = v.lexicon;
-        if (lex != null) {
-          expect(Uri.parse(lex.url).scheme, 'https');
-          expect(lex.sha256, matches(RegExp(r'^[0-9a-f]{64}$')));
-        }
-      }
-      expect(NeuralVoices.byId('en-f')!.name, 'en_US-arctic-medium');
+    test('the pack is HTTPS with a pinned SHA-256, and its license allows commercial use', () {
+      expect(Uri.parse(NeuralPack.archiveUrl).scheme, 'https');
+      expect(NeuralPack.archiveSha256, '82fa96f91c4ef8abaae3a14a3f4153facf88bed821d1f7331cec2700f432c427');
+      expect(NeuralPack.archiveBytes, 128774318);
+      expect(NeuralPack.archiveUrl, contains('sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2'));
+      expect(NeuralPack.files, hasLength(7));
+      expect(NeuralPack.license, allOf(contains('MIT'), contains('Open RAIL-M')));
+      expect(NeuralPack.license.toLowerCase(), isNot(anyOf(contains('by-nc'), contains('noncommercial'), contains('non-commercial'))));
       expect(NeuralVoices.byId('nope'), isNull);
     });
   });
 
-  group('accent pins (the owner heard British English coaches: keep the table American and Latin American)', () {
-    // The voice table as verified on 2026-12-14 (docs/voice/NEURAL_VOICE.md, "Accent evidence").
+  group('the voices the owner approved by ear (2026-12-14)', () {
+    // Coach voice, the publisher's voice name, its place in the pack's voice.bin, the language code and the locale.
     const table = {
-      'en-f': ('en_US-arctic-medium', 4, 'en-US', 'en-us', 'clb'),
-      'en-m': ('en_US-arctic-medium', 1, 'en-US', 'en-us', 'rms'),
-      'es-f': ('es_MX-claude-high', 0, 'es-MX', 'es-419', ''),
-      'es-m': ('es_MX-ald-medium', 0, 'es-MX', 'es-419', ''),
+      'en-f': ('F2', 1, 'en', 'en-US'), // Ava
+      'en-m': ('M4', 8, 'en', 'en-US'), // Ethan
+      'es-f': ('F1', 0, 'es', 'es-MX'), // Sofía
+      'es-m': ('M1', 5, 'es', 'es-MX'), // Diego
     };
 
-    test('each voice is exactly the verified model, speaker, locale and espeak voice', () {
+    test('each coach voice is exactly the approved voice, at the approved pace and quality steps', () {
       expect(NeuralVoices.all.map((v) => v.id), unorderedEquals(table.keys));
       for (final v in NeuralVoices.all) {
-        final (name, sid, locale, espeak, speaker) = table[v.id]!;
-        expect(v.name, name, reason: v.id);
-        expect(v.speakerId, sid, reason: '${v.id}: the speaker inside the model');
+        final (style, sid, lang, locale) = table[v.id]!;
+        expect(v.style, style, reason: v.id);
+        expect(v.speakerId, sid, reason: '${v.id}: the voice inside the pack');
+        // F1..F5 are 0..4 and M1..M5 are 5..9 in the pack (compared with the publisher's voice files).
+        expect(v.speakerId, (style.startsWith('F') ? 0 : 5) + int.parse(style.substring(1)) - 1);
+        expect(v.lang, lang, reason: v.id);
         expect(v.locale, locale, reason: v.id);
-        expect(v.espeakVoice, espeak, reason: v.id);
-        expect(v.license, contains(speaker), reason: v.id);
-        expect(v.archiveUrl, contains('vits-piper-$name.tar.bz2'));
-        expect(v.modelName, '$name.onnx');
+        expect(v.speed, 1.05, reason: 'the pace of the approved samples');
       }
+      expect(NeuralPack.steps, 8, reason: 'the quality setting of the approved samples');
+      expect(NeuralVoices.ownVoice(Coaches.ava).style, 'F2');
+      expect(NeuralVoices.ownVoice(Coaches.ethan).style, 'M4');
+      expect(NeuralVoices.ownVoice(Coaches.sofia).style, 'F1');
+      expect(NeuralVoices.ownVoice(Coaches.diego).style, 'M1', reason: 'not M4: that is Ethan (owner decision)');
     });
 
-    test('no British, Australian or European-Spanish model, and no model trained on espeak\'s British default "en" voice', () {
-      for (final v in NeuralVoices.all) {
-        final lower = '${v.name} ${v.archiveUrl} ${v.locale}'.toLowerCase().replaceAll('-', '_');
-        for (final bad in ['en_gb', 'en_au', 'es_es', 'es_ar', 'cori', 'alba', 'alan', 'northern_english', 'kristin', 'john', 'norman', 'ljspeech', 'joe', 'lessac']) {
-          expect(lower, isNot(contains(bad)), reason: '${v.id} must not use $bad');
-        }
-        expect(v.name, startsWith(v.language == CoachLanguage.en ? 'en_US-' : 'es_MX-'));
-        expect(v.locale, v.language == CoachLanguage.en ? 'en-US' : 'es-MX');
-        expect(v.espeakVoice, v.language == CoachLanguage.en ? 'en-us' : 'es-419',
-            reason: '${v.name}: espeak "en" is British RP; "es" is Spain. The app feeds en-us / es-419 phonemes.');
-      }
-    });
-
-    test('the two English coaches are two speakers of one model; the pack is pinned', () {
-      final f = NeuralVoices.enFemale, m = NeuralVoices.enMale;
-      expect(f.archiveSha256, m.archiveSha256);
-      expect(f.speakerId, isNot(m.speakerId));
-      expect(f.archiveSha256, 'caf83305b2fecc84491e9581f31ef2c81d4e1dacb8b76a4e481ad3fb6d4bf25c');
-      expect(f.archiveBytes, 80255511);
-      expect(f.license, allOf(contains('CMU ARCTIC'), contains('CC BY 4.0'), contains('Hi-Fi TTS')));
-    });
-
-    test('a bundled voice counts as installed only with its model, tokens and (English) word list inside the app', () {
+    test('a bundled voice counts as installed only with every model file inside the app', () {
       final dir = Directory.systemTemp.createTempSync('bundled_voices');
       addTearDown(() => dir.deleteSync(recursive: true));
       final library = BundledVoices(dir.path);
+      void put(String name, [String text = 'x']) =>
+          (File('${dir.path}/${NeuralPack.folder}/$name')..createSync(recursive: true)).writeAsStringSync(text);
+      for (final name in NeuralPack.files.skip(1)) {
+        put(name);
+      }
       for (final v in NeuralVoices.all) {
-        expect(library.isInstalled(v), isFalse, reason: '${v.id}: an empty bundle (the Apple voice speaks)');
+        expect(library.isInstalled(v), isFalse, reason: '${v.id}: one file is missing (the Apple voice speaks)');
       }
-      void put(String rel, [String text = 'x']) => (File('${dir.path}/$rel')..createSync(recursive: true)).writeAsStringSync(text);
-      for (final name in {for (final v in NeuralVoices.all) v.name}) {
-        put('$name/model.onnx');
-        put('$name/tokens.txt');
-      }
-      expect(library.isInstalled(NeuralVoices.esMale), isTrue);
-      expect(library.isInstalled(NeuralVoices.esFemale), isTrue);
-      expect(library.isInstalled(NeuralVoices.enFemale), isFalse, reason: 'English also needs the word list');
-      put('lexicon/${NeuralVoices.englishLexicon.fileName}');
+      put(NeuralPack.files.first);
       for (final v in NeuralVoices.all) {
         expect(library.isInstalled(v), isTrue, reason: v.id);
       }
-      final enF = library.pathsOf(NeuralVoices.enFemale)!, enM = library.pathsOf(NeuralVoices.enMale)!;
-      expect(enF.model, enM.model, reason: 'Ava and Ethan share one bundled model (two speaker ids)');
-      expect(enF.model, endsWith('en_US-arctic-medium/model.onnx'));
-      put('es_MX-ald-medium/model.onnx', '');
-      expect(library.isInstalled(NeuralVoices.esMale), isFalse, reason: 'an empty model file is not a voice');
+      expect(library.pathsOf(NeuralVoices.enFemale)!.vocoder, library.pathsOf(NeuralVoices.esMale)!.vocoder,
+          reason: 'the four coaches share one bundled model');
+      expect(library.pathsOf(NeuralVoices.enFemale)!.voiceStyle, endsWith('supertonic-3/voice.bin'));
+      put(NeuralPack.voiceStyle, '');
+      expect(library.isInstalled(NeuralVoices.esMale), isFalse, reason: 'an empty file is not a voice');
     });
 
-    test('the build bundles exactly the cataloged voices: pubspec assets, fetch script, ignore rules and every iOS build job', () {
+    test('the build bundles exactly the cataloged model: pubspec assets, fetch script, ignore rules and every iOS build job', () {
       final pubspec = File('pubspec.yaml').readAsStringSync();
-      for (final name in {for (final v in NeuralVoices.all) v.name}) {
-        expect(pubspec, contains('- assets/voices/$name/'));
-        expect(File('assets/voices/$name/.gitkeep').existsSync(), isTrue, reason: 'the folder exists even before the voices are fetched');
-      }
-      expect(pubspec, contains('- assets/voices/lexicon/'));
+      expect(pubspec, contains('- assets/voices/${NeuralPack.folder}/'));
+      expect(RegExp(r'- assets/voices/').allMatches(pubspec), hasLength(1), reason: 'no earlier voice model is left in the app');
+      expect(File('assets/voices/${NeuralPack.folder}/.gitkeep').existsSync(), isTrue, reason: 'the folder exists even before the model is fetched');
       expect(File('.gitignore').readAsStringSync(), contains('assets/voices/*/*'), reason: 'the model files are never committed');
       final fetch = File('tool/voices/fetch_voices.py').readAsStringSync();
       expect(fetch, contains('neural_voices.dart'), reason: 'one source of truth for URL, SHA-256 and size');
@@ -140,7 +109,6 @@ void main() {
       final build = File('.github/workflows/ios-build.yml').readAsStringSync();
       expect(RegExp(r'fetch_voices\.py\n').allMatches(build).length + RegExp(r'fetch_voices\.py --check-app').allMatches(build).length, greaterThanOrEqualTo(4),
           reason: 'both the unsigned and the signed job fetch and check');
-      expect(build, contains('INTERNAL TESTFLIGHT ONLY'), reason: 'the Sofia voice release guard');
     });
 
     test('no download or consent UI is left: the voices are inside the app', () {
@@ -167,77 +135,33 @@ void main() {
     for (final v in NeuralVoices.all) {
       expect(notice, contains(v.name));
     }
-    expect(notice, allOf(contains('sherpa-onnx'), contains('ONNX Runtime'), contains('CMU Pronouncing Dictionary'), contains('Misaki')));
+    expect(notice, allOf(contains('sherpa-onnx'), contains('ONNX Runtime'), contains('Supertone Inc.'), contains('BigScience Open RAIL-M License'),
+        contains('Attachment A'), contains('MIT License')));
+    for (final gone in ['Piper', 'CMU ARCTIC', 'claude-high', 'K' 'okoro']) {
+      expect(notice, isNot(contains(gone)), reason: 'the earlier voices are not in the app any more');
+    }
   });
 
-  group('spoken numbers', () {
-    test('English', () {
-      String en(String t) => SpokenNumbers.expand(t, spanish: false).replaceAll(RegExp(r'\s+'), ' ').trim();
-      expect(en('Try 3 things'), 'Try three things');
-      expect(en('about 25% of people'), 'about twenty five percent of people');
-      expect(en('in 2024.'), 'in two thousand twenty four .');
-      expect(en('a 1.5 hour date'), 'a one point five hour date');
-    });
-    test('Spanish', () {
-      String es(String t) => SpokenNumbers.expand(t, spanish: true).replaceAll(RegExp(r'\s+'), ' ').trim();
-      expect(es('Tengo 3 citas'), 'Tengo tres citas');
-      expect(es('25 años'), 'veinticinco años');
-      expect(es('Tiene 1 cita'), 'Tiene un cita'); // masculine short form: gender is not known here
-      expect(es('Solo el 1.'), 'Solo el uno .');
-      expect(es('132 días'), 'ciento treinta y dos días');
-      expect(es('2024'), 'dos mil veinticuatro');
-      expect(es('50%'), 'cincuenta por ciento');
-    });
-  });
-
-  group('English text', () {
-    test('digits are spelled and a possessive the word list lacks loses its s; real contractions keep theirs', () {
-      expect(EnglishText.prepare("Try 3 of today's tips & let's go, it's fine."), "Try three of today tips and let's go, it's fine.");
-      expect(EnglishText.prepare('Don\u2019t worry about Ava\u2019s voice.'), "Don't worry about Ava voice.");
-    });
-  });
-
-  group('Spanish phonemizer', () {
-    String ph(String t) => SpanishPhonemizer.phonemizeToString(t);
-
-    test('matches espeak-ng on sentences checked by hand', () {
-      expect(ph('Hola, ¿cómo estás?'), 'ˈola, kˈomo estˈas?');
-      expect(ph('Quiero que hablemos de tu cita.'), 'kjˈeɾo ke aβlˈemos ðe tu sˈita.');
-      expect(ph('El perro corre rápido'), 'el pˈero kˈore rˈapiðo');
-      expect(ph('Mañana por la noche'), 'maɲˈana poɾ la nˈotʃe');
+  group('text shaping', () {
+    test('marks written for the eye are not read aloud; words, numbers and both languages pass through', () {
+      expect(NeuralSpeechText.prepare('Try **3** of today\u2019s tips & let\u2019s go \u{1F60A}.'), "Try 3 of today's tips and let's go.");
+      expect(NeuralSpeechText.prepare('Hola, ¿cómo estás? Tienes 3 opciones.'), 'Hola, ¿cómo estás? Tienes 3 opciones.');
+      expect(NeuralSpeechText.prepare('# Step_one: ask \u2014 then listen'), 'Step one: ask - then listen');
     });
 
-    test('numbers are spelled out, empty and symbol-only input makes no sentences', () {
-      expect(ph('Tengo 3 citas'), 'tˈeŋɡo tɾˈes sˈitas');
-      expect(SpanishPhonemizer.phonemize(''), isEmpty);
-      expect(SpanishPhonemizer.phonemize('¿¡ ... **'), isEmpty);
-    });
-
-    test('splits sentences and returns code points', () {
-      final s = SpanishPhonemizer.phonemize('Hola. ¿Qué tal? Bien.');
-      expect(s, hasLength(3));
-      expect(String.fromCharCodes(s.first), 'ˈola.');
-      expect(s.every((x) => x.isNotEmpty), isTrue);
-    });
-
-    test('stays within 94 percent of espeak-ng on held-out coach-style sentences (no secondary stress, e/o quality)', () {
-      final data = jsonDecode(File('test/fixtures/neural_es_espeak_holdout.json').readAsStringSync()) as List;
-      String loose(String s) => s.replaceAll('ˌ', '').replaceAll('ɛ', 'e').replaceAll('ɔ', 'o');
-      var words = 0, strict = 0, looseOk = 0;
-      for (final item in data) {
-        final ref = (item[1] as List).cast<String>().join(' ').split(' ');
-        final mine = ph(item[0] as String).split(' ');
-        expect(mine.length, ref.length, reason: 'word count of: ${item[0]}');
-        for (var i = 0; i < ref.length; i++) {
-          words++;
-          if (ref[i] == mine[i]) strict++;
-          if (loose(ref[i]) == loose(mine[i])) looseOk++;
-        }
+    test('emoji or symbols alone are nothing to say', () {
+      for (final t in ['', '   ', '\u{1F60A}', '\u{1F60A}\u{2764}\u{FE0F}', '¿¡ ... **', '\u2014']) {
+        expect(NeuralSpeechText.prepare(t), isEmpty, reason: '"$t"');
       }
-      expect(words, greaterThan(300));
-      expect(strict / words, greaterThan(0.94), reason: 'strict $strict/$words');
-      expect(looseOk / words, greaterThan(0.97), reason: 'loose $looseOk/$words');
     });
   });
 
+  test('quiet model output is brought up to a speaking level without clipping', () {
+    final out = NeuralSpeechAudioBackend.atSpeakingLevel(Float32List.fromList([0.0, 0.3, -0.45, 0.1]));
+    expect(out[2], closeTo(-0.9, 1e-6));
+    expect(out[1], closeTo(0.6, 1e-6));
+    final faint = NeuralSpeechAudioBackend.atSpeakingLevel(Float32List.fromList([0.01, -0.02]));
+    expect(faint[1], closeTo(-0.08, 1e-6), reason: 'never more than four times louder');
+    expect(NeuralSpeechAudioBackend.atSpeakingLevel(Float32List(3)), everyElement(0));
+  });
 }

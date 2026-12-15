@@ -17,11 +17,11 @@ class FakeLibrary implements NeuralVoiceLibrary {
 
   @override
   NeuralVoicePaths? pathsOf(NeuralVoice voice) =>
-      installed.contains(voice.id) ? NeuralVoicePaths(model: '/m/${voice.id}.onnx', tokens: '/m/tokens.txt') : null;
+      installed.contains(voice.id) ? NeuralVoicePaths.inFolder('/m') : null;
 }
 
 class FakeSynth implements NeuralSynth {
-  final calls = <({String voice, String text, List<List<int>>? phonemes})>[];
+  final calls = <({String voice, String text})>[];
   Duration delay = Duration.zero;
   bool fail = false;
   bool loads = true;
@@ -44,8 +44,8 @@ class FakeSynth implements NeuralSynth {
   bool isLoaded(String voiceId) => loaded.contains(voiceId);
 
   @override
-  Future<NeuralAudio?> synthesize(NeuralVoice voice, {required String text, List<List<int>>? phonemes}) async {
-    calls.add((voice: voice.id, text: text, phonemes: phonemes));
+  Future<NeuralAudio?> synthesize(NeuralVoice voice, {required String text}) async {
+    calls.add((voice: voice.id, text: text));
     if (delay > Duration.zero) await Future<void>.delayed(delay);
     if (unloadOnSynth) {
       loaded.clear();

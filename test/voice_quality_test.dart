@@ -3,14 +3,12 @@
 // robotic Eloquence voices every iPhone ships when a real one exists, text
 // normalized before speaking, and the Premium-voice tip showing the voice in use.
 
-import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 
-import 'package:datewise_ai/avatar/kokoro_audio_backend.dart';
 import 'package:datewise_ai/avatar/premium_voice_tip.dart';
 import 'package:datewise_ai/services/coach_limit_messages.dart';
 import 'package:datewise_ai/services/coach_usage.dart';
@@ -135,17 +133,6 @@ void main() {
       expect(logs.last, contains('com.apple.voice.premium.en-US.Ava'));
     });
 
-    test('the server voice (Kokoro) is not a system voice: no Premium tip applies', () {
-      final saved = DeviceVoiceService.useAudioPath;
-      DeviceVoiceService.useAudioPath = true;
-      addTearDown(() => DeviceVoiceService.useAudioPath = saved);
-      final kokoro = DeviceVoiceService.forTesting(FlutterTts(), [..._stockIphone],
-          audio: KokoroSpeechAudioBackend(baseUrl: Uri.parse('https://speech.example.test'), player: _Player()));
-      expect(kokoro.usesServerVoice, isTrue);
-      final system = DeviceVoiceService.forTesting(FlutterTts(), [..._stockIphone]);
-      expect(system.usesServerVoice, isFalse);
-    });
-
     test('a downloaded Premium or Enhanced voice wins, per language and gender', () {
       final voices = [
         ..._stockIphone,
@@ -237,16 +224,4 @@ void main() {
     expect(find.text("Ava's voice on this device: Samantha (Standard)"), findsOneWidget);
     expect(find.textContaining('Accessibility › Spoken Content › Voices'), findsOneWidget);
   });
-}
-
-class _Player implements KokoroClipPlayer {
-  final _playing = StreamController<bool>.broadcast();
-  @override
-  Stream<bool> get playing => _playing.stream;
-  @override
-  Future<void> load(Uri audioUrl) async {}
-  @override
-  Future<void> play() async {}
-  @override
-  Future<void> stop() async {}
 }

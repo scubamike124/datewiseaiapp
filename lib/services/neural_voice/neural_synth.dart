@@ -15,18 +15,17 @@ class NeuralAudio {
 /// Turns one sentence into speech on the device. The real one is [SherpaNeuralSynth] (sherpa-onnx in a background
 /// isolate); tests use a fake.
 abstract class NeuralSynth {
-  /// Loads [voice]'s model (a second or two the first time). Returns false when it cannot be loaded.
+  /// Loads the model [voice] needs (a second or two the first time). Returns false when it cannot be loaded.
   Future<bool> load(NeuralVoice voice, NeuralVoicePaths paths);
 
   bool isLoaded(String voiceId);
 
-  /// Frees every loaded model (memory pressure, or the voice is switched off).
+  /// Frees the loaded model (memory pressure, or the voice is switched off).
   Future<void> unloadAll();
 
-  /// Renders [text] (English: words, read through the lexicon) or, for Spanish, the pre-phonemized [phonemes]
-  /// (one list of code points per sentence). Null when synthesis failed; audio with no samples means there was nothing
-  /// to say (emoji only, words the lexicon lacks), which is not a failure.
-  Future<NeuralAudio?> synthesize(NeuralVoice voice, {required String text, List<List<int>>? phonemes});
+  /// Renders [text] in [voice]'s language. Null when synthesis failed; audio with no samples means there was nothing
+  /// to say, which is not a failure.
+  Future<NeuralAudio?> synthesize(NeuralVoice voice, {required String text});
 
   Future<void> dispose();
 }

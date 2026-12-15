@@ -1045,23 +1045,11 @@ abstract class AppLocalizations {
   /// **'Double-tap to start talking, then double-tap again to send'**
   String get tapToTalkHint;
 
-  /// No description provided for @coachPlaybackUnavailable.
-  ///
-  /// In en, this message translates to:
-  /// **'The coach’s audio is unavailable right now. You can read the reply here.'**
-  String get coachPlaybackUnavailable;
-
   /// No description provided for @coachDuplicateRetry.
   ///
   /// In en, this message translates to:
   /// **'That reply didn’t come through yet. Tap Try again in a moment.'**
   String get coachDuplicateRetry;
-
-  /// No description provided for @coachVoiceTrialLimit.
-  ///
-  /// In en, this message translates to:
-  /// **'The voice trial limit has been reached, so the coach can’t speak right now. You can read the reply here.'**
-  String get coachVoiceTrialLimit;
 
   /// No description provided for @voiceRecognitionUnavailable.
   ///
@@ -1788,6 +1776,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{name}\'s voice on this device: {voice}'**
   String voiceQualityInUse(String name, String voice);
+
+  /// No description provided for @voiceUnavailableNotice.
+  ///
+  /// In en, this message translates to:
+  /// **'Your coach\'s voice isn\'t available right now. The reply is on screen.'**
+  String get voiceUnavailableNotice;
 
   /// No description provided for @voiceKeptInComposer.
   ///

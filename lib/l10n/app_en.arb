@@ -416,9 +416,7 @@
   "tapToTalk": "Tap to talk",
   "tapToSend": "Stop and send",
   "tapToTalkHint": "Double-tap to start talking, then double-tap again to send",
-  "coachPlaybackUnavailable": "The coach’s audio is unavailable right now. You can read the reply here.",
   "coachDuplicateRetry": "That reply didn’t come through yet. Tap Try again in a moment.",
-  "coachVoiceTrialLimit": "The voice trial limit has been reached, so the coach can’t speak right now. You can read the reply here.",
   "voiceRecognitionUnavailable": "Speech recognition isn't available on this device right now. You can type your message instead.",
   "voiceLanguageUnsupported": "Voice isn't available for this language on this device. Download it in Settings > General > Keyboard > Dictation languages, or type your message.",
   "photoNoLongerAvailable": "Photo from an earlier version (no longer available)",
@@ -733,6 +731,7 @@
       }
     }
   },
+  "voiceUnavailableNotice": "Your coach's voice isn't available right now. The reply is on screen.",
   "voiceKeptInComposer": "Your coach is still replying. What you said is in the message box.",
   "avatarAnimated": "{name}, animated AI coach",
   "@avatarAnimated": {

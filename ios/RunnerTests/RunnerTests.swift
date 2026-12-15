@@ -125,14 +125,21 @@ final class StoreKitTestBridge {
     return created
   }
 
-  private func reset(_ s: SKTestSession) {
-    // Experiment (CI-verified): the per-scenario resetToDefaultState() appears to restart StoreKit Test's
-    // transaction id counter, so the first purchase of each scenario gets id 0, which the plugin cannot finish.
-    // This only clears transactions. Every setting below is set explicitly, so the scenario state is unchanged.
-    s.clearTransactions()
+  private func reset(_ s: SKTestSession) throws {
+    // Keep StoreKit's history: clearTransactions can leave a queued StoreKit 2
+    // update that replays a deleted purchase and cannot subsequently be expired.
+    // Expire the actual active subscriptions instead. Dart records the existing
+    // IDs as its baseline, so each scenario still asserts only its own purchases.
+    s.timeRate = .realTime
+    let activeProducts = Set(s.allTransactions().filter {
+      !$0.pendingAskToBuyConfirmation && $0.cancelDate == nil &&
+        ($0.expirationDate.map { $0 > Date() } ?? false)
+    }.map { $0.productIdentifier })
+    for product in activeProducts {
+      try s.expireSubscription(productIdentifier: product)
+    }
     s.disableDialogs = true
     s.askToBuyEnabled = false
-    s.timeRate = .realTime
     s.storefront = "USA"
     s.locale = Locale(identifier: "en_US")
   }
@@ -144,7 +151,7 @@ final class StoreKitTestBridge {
       pinged = true
       return "pong"
     case "reset":
-      reset(try activeSession())
+      try reset(activeSession())
       return nil
     case "setAskToBuy":
       let s = try activeSession()

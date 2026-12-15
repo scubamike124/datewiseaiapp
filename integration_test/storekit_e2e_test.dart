@@ -10,7 +10,7 @@
 // Buy, time rate, expire, renew, refund, cancel auto-renew. Nothing here
 // uses FakeStoreService, and this is not App Store sandbox.
 //
-// Each scenario starts from an empty StoreKit Test history. "Relaunch" builds
+// Each scenario expires previous subscriptions and records a transaction baseline. "Relaunch" builds
 // a new AppStoreService and app widget tree (what a cold start does: the
 // entitlement is read again from StoreKit); "reinstall" also wipes the app's
 // local data first.
@@ -22,6 +22,7 @@ import 'package:datewise_ai/l10n/l10n.dart';
 import 'package:datewise_ai/screens/shell.dart';
 import 'package:datewise_ai/services/coach_usage.dart';
 import 'package:datewise_ai/services/mock_ai_service.dart';
+import 'package:datewise_ai/services/secure_vault.dart';
 import 'package:datewise_ai/services/speech_service.dart';
 import 'package:datewise_ai/services/storage_service.dart';
 import 'package:datewise_ai/services/store_service.dart';
@@ -270,8 +271,8 @@ void main() {
 void _scenario(String name, Future<void> Function(WidgetTester t) body) {
   testWidgets(name, (t) async {
     _results[name] = 'did not finish';
-    await _bridge.invokeMethod<void>('reset');
     try {
+      await _resetStoreKit(t);
       await _guarded(() => body(t));
       _throwIfAppError();
       _results[name] = 'success';
@@ -282,6 +283,27 @@ void _scenario(String name, Future<void> Function(WidgetTester t) body) {
       await _teardownApp(t);
     }
   }, timeout: const Timeout(Duration(minutes: 6)));
+}
+
+/// Preserve native history rather than deleting transactions while StoreKit 2
+/// still has queued updates. Expire actual active subscriptions in SKTestSession,
+/// finish actual unfinished IDs, and exclude earlier IDs from scenario assertions.
+/// No entitlement is injected and production verification is unchanged.
+final _baselineTransactionIds = <Object?>{};
+
+Future<void> _resetStoreKit(WidgetTester t) async {
+  await _bridge.invokeMethod<void>('reset');
+  for (final transaction in await SK2Transaction.unfinishedTransactions()) {
+    await SK2Transaction.finish(int.parse(transaction.id));
+  }
+  final history = await _bridge.invokeListMethod<Object?>('transactions') ?? const [];
+  _baselineTransactionIds
+    ..clear()
+    ..addAll(history.map((entry) => (entry! as Map)['id']));
+  await _until(t, () async {
+    return !(await SK2Transaction.currentEntitlements())
+        .any((transaction) => transaction.productId == _product);
+  }, 'previous native StoreKit subscriptions expired before launch');
 }
 
 /// The first error that escaped the app's own async code (a stream listener
@@ -361,13 +383,39 @@ Future<void> _teardownApp(WidgetTester t) async {
   old.store.dispose();
 }
 
+// The unsigned simulator cannot depend on a signing team's Keychain group.
+// Keep only the fixture vault key in process across simulated relaunches.
+// StorageService still seals the profile. StoreKit and its transaction
+// history are independent of this fixture and use the native test session.
+class _ScenarioKeys implements VaultKeyStore {
+  String? _key;
+
+  @override
+  Future<String?> read() async => _key;
+
+  @override
+  Future<void> write(String value) async {
+    _key = value;
+  }
+
+  @override
+  Future<void> delete() async {
+    _key = null;
+  }
+}
+
+final _keys = _ScenarioKeys();
+
 /// A cold start of the app as lib/main.dart builds it, with the real store
 /// (createStoreService) and an offline coach, for a user who finished
 /// onboarding. [wipeData] first deletes the app's local data (reinstall).
 Future<_App> _launch(WidgetTester t, {bool wipeData = false}) async {
   await _teardownApp(t);
   final prefs = await SharedPreferences.getInstance();
-  if (wipeData) await prefs.clear();
+  if (wipeData) {
+    await prefs.clear();
+    await _keys.delete();
+  }
   await prefs.setBool('dw_onboarded', true);
   await prefs.setBool('dw_ai_consent', true);
   await prefs.setInt('dw_ai_consent_version', StorageService.aiConsentVersion);
@@ -375,7 +423,10 @@ Future<_App> _launch(WidgetTester t, {bool wipeData = false}) async {
   await prefs.setString('dw_profile', '{"goals":["profile","conversations","dates"],"language":"en"}');
   EntitlementToken.update(null);
 
-  final storage = await StorageService.create();
+  final storage = await StorageService.create(keys: _keys);
+  expect(storage.protectedStorageLocked, isFalse);
+  expect(storage.loadProfile(), isNotNull, reason: 'the onboarded fixture must open before testing the paywall');
+  expect(prefs.containsKey('dw_profile'), isFalse, reason: 'the fixture profile must be encrypted');
   final store = createStoreService();
   final state = AppState(storage: storage, ai: MockAIService(), store: store);
   unawaited(store.init());
@@ -481,7 +532,9 @@ Future<void> _until(WidgetTester t, FutureOr<bool> Function() cond, String what,
 
 Future<List<Map<String, Object?>>> _transactions() async {
   final list = await _bridge.invokeListMethod<Object?>('transactions') ?? const [];
-  return [for (final m in list) Map<String, Object?>.from(m! as Map)];
+  return [for (final m in list)
+    if (!_baselineTransactionIds.contains((m! as Map)['id']))
+      Map<String, Object?>.from(m as Map)];
 }
 
 Map<String, Object?> _latest(List<Map<String, Object?>> txs) {

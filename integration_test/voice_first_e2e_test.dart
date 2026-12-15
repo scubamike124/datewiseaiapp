@@ -1,6 +1,6 @@
 // Voice-first end-to-end test on an iOS simulator: the coach's built-in voice
 // (flutter_tts over AVSpeechSynthesizer, exactly the voice of the internal
-// TestFlight builds; no Kokoro, no server) says the limit and error notices
+// TestFlight builds; no speech server) says the limit and error notices
 // aloud, and the hands-free conversation takes turns by itself.
 //
 // Runs under `flutter test integration_test/voice_first_e2e_test.dart -d <simulator>`

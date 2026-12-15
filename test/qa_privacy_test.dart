@@ -94,7 +94,7 @@ void main() {
 
   group('Delete my data', () {
     test('clears every DateWise key: chats, profile, plan, memory, stats, legacy caches', () async {
-      final (state, _, _) = await _make({
+      final (state, _, storage) = await _make({
         ...onboardedPrefs(),
         'dw_memory_on': true,
         'dw_memory_text': _secret,
@@ -108,12 +108,13 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 5));
       await state.togglePlanItem(0);
       final prefs = await SharedPreferences.getInstance();
-      expect(prefs.getString('dw_threads'), contains('Friday'));
-      expect(prefs.getString('dw_plan'), isNotNull);
+      expect(storage.protectedValue('threads'), contains('Friday'));
+      expect(storage.protectedValue('plan'), isNotNull);
+      expect(prefs.getString('dws_threads'), isNotNull);
 
       await state.deleteMyData();
 
-      final left = prefs.getKeys().where((k) => k.startsWith('dw_')).toList();
+      final left = prefs.getKeys().where((k) => k.startsWith('dw_') || k.startsWith('dws_')).toList();
       expect(left, isEmpty, reason: 'left behind: $left');
       expect(state.threads, isEmpty);
       expect(state.memoryText, isEmpty);
@@ -202,18 +203,21 @@ void main() {
     });
 
     test('the app never writes to memory by itself (only the user does)', () async {
-      final (state, _, _) = await _make({...onboardedPrefs(), 'dw_memory_on': true});
+      final (state, _, storage) = await _make({...onboardedPrefs(), 'dw_memory_on': true});
       await state.sendMessage('I live in Austin and I am 34');
       await Future<void>.delayed(const Duration(milliseconds: 5));
       expect(state.memoryText, isEmpty);
-      expect((await SharedPreferences.getInstance()).getString('dw_memory_text'), anyOf(isNull, isEmpty));
+      expect(storage.protectedValue('memory_text'), anyOf(isNull, isEmpty));
     });
 
     test('switching memory OFF deletes the stored note', () async {
-      final (state, _, _) = await _make({...onboardedPrefs(), 'dw_memory_on': true, 'dw_memory_text': _secret});
+      final (state, _, storage) = await _make({...onboardedPrefs(), 'dw_memory_on': true, 'dw_memory_text': _secret});
       await state.setMemoryEnabled(false);
       expect(state.memoryText, isEmpty);
-      expect((await SharedPreferences.getInstance()).getString('dw_memory_text'), anyOf(isNull, isEmpty));
+      expect(storage.protectedValue('memory_text'), anyOf(isNull, isEmpty));
+      // A fresh launch finds no note either, and nothing readable is stored.
+      expect((await StorageService.create()).memoryText, isEmpty);
+      expect((await SharedPreferences.getInstance()).getKeys().join(), isNot(contains(_secret)));
     });
 
     test('requests carry no identifiers: only tier, coachId, profile, turnId and messages', () async {

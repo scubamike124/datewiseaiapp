@@ -9,6 +9,7 @@ import '../dev/entitlement_export.dart';
 import '../models/coach.dart';
 import '../services/ai_config.dart';
 import '../services/store_service.dart';
+import '../services/voice_service.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../widgets/store_status_sheet.dart';
@@ -115,6 +116,8 @@ class SettingsScreen extends StatelessWidget {
                 value: state.selectedCoach.name,
                 onTap: () => context.read<ShellController>().go(AppTab.coaches),
               ),
+              // Apple voices are not used by the coaches (Supertonic 3 only), so there is nothing to download.
+              if (!_supertonicOnly(context))
               _Row(
                 key: const ValueKey('row-voice-quality'),
                 icon: Icons.record_voice_over_outlined,
@@ -574,4 +577,10 @@ class _MemorySheetState extends State<_MemorySheet> {
         ),
       );
   }
+}
+
+/// True on a phone whose coaches speak with their own (Supertonic 3) voices only.
+bool _supertonicOnly(BuildContext context) {
+  final voice = Provider.of<VoiceService?>(context, listen: false);
+  return voice is DeviceVoiceService && !voice.appleVoiceBackup;
 }

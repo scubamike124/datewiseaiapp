@@ -1,3 +1,5 @@
+> **RETIRED. Kokoro is retired** (owner's permanent decision, 2026-12-14). The coaches speak with the Supertonic 3 voices inside the app; no Kokoro code, server, setting or build step exists any more. This page is kept only as history. Do not follow it.
+
 # RESUME (updated 2026-11-25) — handoff for the next AI
 
 This replaces the 2026-11-24 handoff. Older notes that conflict with this file are superseded.
