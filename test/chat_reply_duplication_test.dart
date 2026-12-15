@@ -128,7 +128,7 @@ void main() {
     expect(msgs.where((m) => m.text.contains('Tu paso de hoy')).length, 1);
     _expectNoRepeatedText(s);
     // And the saved copy is the same.
-    final saved = StorageService(await SharedPreferences.getInstance()).loadThreads().first.messages;
+    final saved = (await StorageService.create()).loadThreads().first.messages;
     expect(saved.length, msgs.length);
     expect(saved.last.text, _expected);
   });

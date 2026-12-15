@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/chat_thread.dart';
@@ -7,27 +8,123 @@ import '../models/tier.dart';
 import '../models/coach.dart';
 import '../models/user_profile.dart';
 import '../models/weekly_plan.dart';
+import 'secure_vault.dart';
 
 /// On-device persistence (PRD: all data stays on the device,
 /// no cloud). On web, [SharedPreferences] is backed by window.localStorage.
+///
+/// In the iPhone and Android apps everything personal (conversations,
+/// profile, weekly plan, Coach memory and the v1 photo analyses) is stored
+/// encrypted: see [SecureVault]. The key is in the Keychain / Keystore,
+/// marked for this device only, so a backup or a copy of the app's files
+/// cannot be read. Plain values from an earlier version are encrypted and
+/// their plain copies removed the first time the app opens. Only settings
+/// with no personal content (flags, the chosen coach, days used) stay plain.
 class StorageService {
   StorageService(this._prefs);
 
   final SharedPreferences _prefs;
 
+  /// Null on web (no Keychain there) and when a [StorageService] is built
+  /// directly; then the protected values are read and written as before.
+  SecureVault? _vault;
+  VaultKeyStore? _keys;
+
+  /// True when the Keychain / Keystore could not be reached at launch
+  /// (for example before the phone's first unlock). Nothing personal is
+  /// read, written in the clear or removed in that state: this session
+  /// keeps its data in memory only and the stored data is left untouched.
+  bool _locked = false;
+  bool get protectedStorageLocked => _locked;
+
+  /// The protected values, opened once at launch.
+  final Map<String, String> _open = {};
+
+  /// Slots that are stored encrypted (`dws_<slot>`; formerly `dw_<slot>`).
+  static const protectedSlots = ['threads', 'profile', 'plan', 'memory_text', 'analysis_cache', 'batch_cache'];
+  static String _plainKey(String slot) => 'dw_$slot';
+  static String _sealedKey(String slot) => 'dws_$slot';
+  bool get _protecting => _vault != null || _locked;
+
+  String? _read(String slot) => _protecting ? _open[slot] : _prefs.getString(_plainKey(slot));
+
+  Future<void> _write(String slot, String value) async {
+    if (!_protecting) {
+      await _prefs.setString(_plainKey(slot), value);
+      return;
+    }
+    _open[slot] = value;
+    final vault = _vault;
+    if (vault != null) await _prefs.setString(_sealedKey(slot), vault.seal(slot, value));
+  }
+
+  Future<void> _erase(String slot) async {
+    // Deleting always removes what is stored, even when it could not be opened.
+    _open.remove(slot);
+    await _prefs.remove(_sealedKey(slot));
+    await _prefs.remove(_plainKey(slot));
+  }
+
+  /// A protected value as the app sees it (tests only).
+  @visibleForTesting
+  String? protectedValue(String slot) => _read(slot);
+
+  Future<void> _unlock(VaultKeyStore keys) async {
+    _keys = keys;
+    final sealed = protectedSlots.any((slot) => _prefs.containsKey(_sealedKey(slot)));
+    SecureVault? vault;
+    try {
+      vault = await SecureVault.open(keys, existing: sealed);
+    } catch (_) {
+      _locked = true;
+      return;
+    }
+    if (vault == null) {
+      // Encrypted data without this device's key: it was restored from a
+      // backup or copied from another phone. It can never be opened, so it
+      // is removed and the app starts clean.
+      for (final slot in protectedSlots) {
+        await _prefs.remove(_sealedKey(slot));
+      }
+      try {
+        vault = await SecureVault.fresh(keys);
+      } catch (_) {
+        _locked = true;
+        return;
+      }
+    }
+    _vault = vault;
+    for (final slot in protectedSlots) {
+      final stored = _prefs.getString(_sealedKey(slot));
+      if (stored != null) {
+        try {
+          _open[slot] = vault.unseal(slot, stored);
+        } on VaultOpenError {
+          // Changed or swapped on disk: refused, and removed.
+          await _prefs.remove(_sealedKey(slot));
+        }
+      }
+      // A plain value left by an earlier version: encrypt it, then remove
+      // the plain copy. When both exist the encrypted one is the newer.
+      final plain = _prefs.getString(_plainKey(slot));
+      if (plain != null) {
+        if (!_open.containsKey(slot)) {
+          _open[slot] = plain;
+          await _prefs.setString(_sealedKey(slot), vault.seal(slot, plain));
+        }
+        await _prefs.remove(_plainKey(slot));
+      }
+    }
+  }
+
   static const _kTier = 'dw_tier';
-  static const _kThreads = 'dw_threads';
   static const _kOnboarded = 'dw_onboarded';
-  static const _kProfile = 'dw_profile';
   static const _kIntroSeen = 'dw_intro_seen';
-  // Preserve the installed app's photo analyses across an upgrade. Explicit
-  // deletion still clears them alongside conversations.
-  static const _kLegacyAnalysisCache = 'dw_analysis_cache';
-  static const _kLegacyBatchCache = 'dw_batch_cache';
+  // The v1 app's photo analyses (`analysis_cache`, `batch_cache`) are kept
+  // across an upgrade, now encrypted. Explicit deletion still clears them
+  // alongside conversations.
   static const _kCoach = 'dw_coach';
-  static const _kPlan = 'dw_plan';
   static const _kMemoryOn = 'dw_memory_on';
-  static const _kMemoryText = 'dw_memory_text';
   static const _kActiveDays = 'dw_active_days';
   static const _kVoiceAvatarCollapsed = 'dw_voice_avatar_collapsed';
   static const _kVoiceTipShown = 'dw_voice_tip_shown';
@@ -42,9 +139,13 @@ class StorageService {
   /// 2: also discloses the country sent for crisis lines (re-test R3).
   static const aiConsentVersion = 2;
 
-  static Future<StorageService> create() async {
+  /// [keys] is where the encryption key lives; the device's Keychain /
+  /// Keystore unless a test supplies its own.
+  static Future<StorageService> create({VaultKeyStore? keys}) async {
     final prefs = await SharedPreferences.getInstance();
-    return StorageService(prefs);
+    final storage = StorageService(prefs);
+    if (!kIsWeb) await storage._unlock(keys ?? const DeviceVaultKeyStore());
+    return storage;
   }
 
   // --- Tier ---------------------------------------------------------------
@@ -106,7 +207,7 @@ class StorageService {
   // --- Weekly plan --------------------------------------------------------
 
   WeeklyPlan? loadPlan() {
-    final raw = _prefs.getString(_kPlan);
+    final raw = _read('plan');
     if (raw == null || raw.isEmpty) return null;
     try {
       return WeeklyPlan.fromJson(jsonDecode(raw) as Map<String, dynamic>);
@@ -115,8 +216,7 @@ class StorageService {
     }
   }
 
-  Future<void> savePlan(WeeklyPlan plan) =>
-      _prefs.setString(_kPlan, jsonEncode(plan.toJson()));
+  Future<void> savePlan(WeeklyPlan plan) => _write('plan', jsonEncode(plan.toJson()));
 
   // --- Coach memory (OFF by default) --------------------------------------
 
@@ -133,8 +233,8 @@ class StorageService {
   Future<void> setVoiceTipShown() => _prefs.setBool(_kVoiceTipShown, true);
   Future<void> setVoiceAvatarCollapsed(bool collapsed) => _prefs.setBool(_kVoiceAvatarCollapsed, collapsed);
 
-  String get memoryText => _prefs.getString(_kMemoryText) ?? '';
-  Future<void> saveMemoryText(String text) => _prefs.setString(_kMemoryText, text);
+  String get memoryText => _read('memory_text') ?? '';
+  Future<void> saveMemoryText(String text) => _write('memory_text', text);
 
   // --- Days used (for the streak) -----------------------------------------
 
@@ -159,7 +259,7 @@ class StorageService {
   // --- User profile -------------------------------------------------------
 
   Map<String, dynamic>? _storedProfile() {
-    final raw = _prefs.getString(_kProfile);
+    final raw = _read('profile');
     if (raw == null || raw.isEmpty) return null;
     try {
       return jsonDecode(raw) as Map<String, dynamic>;
@@ -180,7 +280,7 @@ class StorageService {
 
   Future<void> saveProfile(UserProfile profile) {
     final previous = _storedProfile() ?? {};
-    return _prefs.setString(_kProfile, jsonEncode({
+    return _write('profile', jsonEncode({
       for (final key in legacyProfileKeys)
         if (previous.containsKey(key)) key: previous[key],
       ...profile.toJson(),
@@ -190,7 +290,7 @@ class StorageService {
   // --- Threads ------------------------------------------------------------
 
   List<ChatThread> loadThreads() {
-    final raw = _prefs.getString(_kThreads);
+    final raw = _read('threads');
     if (raw == null || raw.isEmpty) return [];
     try {
       final list = jsonDecode(raw) as List;
@@ -204,14 +304,14 @@ class StorageService {
 
   Future<void> saveThreads(List<ChatThread> threads) {
     final raw = jsonEncode(threads.map((t) => t.toJson()).toList());
-    return _prefs.setString(_kThreads, raw);
+    return _write('threads', raw);
   }
 
   /// Deletes every conversation (and any v1 photo cache), keeping settings.
   Future<void> clearConversations() async {
-    await _prefs.remove(_kThreads);
-    await _prefs.remove(_kLegacyAnalysisCache);
-    await _prefs.remove(_kLegacyBatchCache);
+    await _erase('threads');
+    await _erase('analysis_cache');
+    await _erase('batch_cache');
   }
 
   /// "Delete my data": removes everything DateWise stored on this device
@@ -220,8 +320,21 @@ class StorageService {
   /// data" cannot be used to get around it.
   Future<void> clearAll() async {
     final blocked = underage;
+    _open.clear();
     for (final key in _prefs.getKeys().toList()) {
-      if (key.startsWith('dw_')) await _prefs.remove(key);
+      if (key.startsWith('dw_') || key.startsWith('dws_')) await _prefs.remove(key);
+    }
+    // The key goes too, so anything encrypted under it (in a backup, say)
+    // can never be opened again; later data gets a new key.
+    final keys = _keys;
+    if (keys != null) {
+      try {
+        _vault = await SecureVault.fresh(keys);
+        _locked = false;
+      } catch (_) {
+        _vault = null;
+        _locked = true;
+      }
     }
     if (blocked) await setUnderage();
   }

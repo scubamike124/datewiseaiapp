@@ -3,7 +3,13 @@
     <uses-permission android:name="android.permission.INTERNET"/>
     <!-- Hold-to-talk voice mode (speech_to_text). -->
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+    <!-- Nothing the app stores may leave the phone in a backup or a
+         device-to-device transfer: conversations and the profile are
+         encrypted under a Keystore key that never leaves this device. -->
     <application
+        android:allowBackup="false"
+        android:fullBackupContent="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:label="DateWise AI"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
