@@ -875,12 +875,8 @@ test('every coach prompt carries the 18+, consent and professional-limits safety
   }
 });
 
-// chat-v8 compacted the server prompt (fewer neurons per turn). Until the app's
-// persona.dart carries the compact wording, this mirror check is skipped (and
-// says so); the safety-rule test above still checks both copies.
 const PERSONA_DART = readFileSync(new URL('../lib/services/persona.dart', import.meta.url), 'utf8');
-const personaSynced = PERSONA_DART.includes('Replies: 2–4 short plain sentences, like a text from a friend;');
-test('persona.dart mirrors every rule line of the server prompt (code review m6)', { skip: personaSynced ? false : 'persona.dart not yet updated to the chat-v8 compact prompt (app side)' }, async () => {
+test('persona.dart mirrors every rule line of the server prompt (code review m6)', async () => {
   const { coachSystemPrompt } = await import('./coach_prompts.js');
   const dart =
     PERSONA_DART +
