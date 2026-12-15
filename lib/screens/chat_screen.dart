@@ -1362,8 +1362,6 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                         responding: state.isResponding,
                       ),
                       lipSync: (_voice as LipSyncSource).lipSync,
-                      replyText: _latestReplyText(state),
-                      responding: state.isResponding,
                       avatarHidden: avatarHidden,
                       onToggleAvatar: () => state.setVoiceAvatarCollapsed(!avatarHidden),
                       compact: _keyboardOpen(context),
@@ -1420,16 +1418,6 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         );
       },
     );
-  }
-
-  /// The text of the coach's latest reply (or the greeting): the source of
-  /// the live subtitle. The reply itself is shown in the message list only.
-  String _latestReplyText(AppState state) {
-    final msgs = state.activeThread?.messages ?? const <ChatMessage>[];
-    for (var i = msgs.length - 1; i >= 0; i--) {
-      if (!msgs[i].isUser) return parseReply(msgs[i].text).body.replaceAll('**', '');
-    }
-    return state.selectedCoach.greeting.replaceAll('**', '');
   }
 }
 
@@ -1519,8 +1507,6 @@ class _Stage extends StatefulWidget {
     required this.speaking,
     required this.mood,
     required this.lipSync,
-    required this.replyText,
-    required this.responding,
     required this.avatarHidden,
     required this.onToggleAvatar,
     this.compact = false,
@@ -1537,9 +1523,6 @@ class _Stage extends StatefulWidget {
   final AvatarMood mood;
   final LipSyncDriver? lipSync;
 
-  /// The coach's latest reply: the subtitle shows one sentence of it.
-  final String replyText;
-  final bool responding;
   final bool avatarHidden;
   final VoidCallback onToggleAvatar;
 
@@ -1548,8 +1531,8 @@ class _Stage extends StatefulWidget {
 }
 
 class _StageState extends State<_Stage> {
-  // Keep the transcript as the only copy by default. Captions are optional.
-  bool captions = false;
+  // Captions follow playback only. The chat transcript remains the sole history.
+  bool captions = true;
   final _voiceStarted = DateTime.now();
   Timer? _ticker;
 
@@ -1574,7 +1557,7 @@ class _StageState extends State<_Stage> {
 
   @override
   Widget build(BuildContext context) {
-    final _Stage(:coach, :speaking, :mood, :lipSync, :replyText, :responding, :avatarHidden, :onToggleAvatar, :compact) = widget;
+    final _Stage(:coach, :speaking, :mood, :lipSync, :avatarHidden, :onToggleAvatar, :compact) = widget;
     const controlsHeight = _Stage.controlsHeight;
     const bottomMargin = _Stage.bottomMargin;
     void onToggleCaptions() => setState(() => captions = !captions);
@@ -1625,9 +1608,7 @@ class _StageState extends State<_Stage> {
             child: _Subtitle(
               key: const ValueKey('voice-subtitle'),
               speaking: speaking,
-              responding: responding,
               lipSync: lipSync,
-              replyText: replyText,
             ),
           )
         : const SizedBox.shrink();
@@ -1689,18 +1670,13 @@ class _StageState extends State<_Stage> {
   }
 }
 
-/// The live subtitle: the sentence being spoken, at most three lines, never
-/// the whole reply (that is in the message list). It follows the speech
-/// through the lip-sync timeline's word that is being said; before and
-/// between speech it shows the first sentence of the latest reply, and
-/// nothing while the coach is still writing. Its text size stops growing at
-/// 1.3x so it stays short.
+/// Show only the current spoken phrase, never a second copy of a saved reply.
+/// Supertonic supplies audio levels before playback starts. A planned timeline
+/// alone is insufficient because playback may fail or be interrupted.
 class _Subtitle extends StatefulWidget {
-  const _Subtitle({super.key, required this.speaking, required this.responding, required this.lipSync, required this.replyText});
+  const _Subtitle({super.key, required this.speaking, required this.lipSync});
   final bool speaking;
-  final bool responding;
   final LipSyncDriver? lipSync;
-  final String replyText;
 
   static const double fontSize = 13.5;
   static const double lineHeight = 1.35;
@@ -1745,10 +1721,9 @@ class _SubtitleState extends State<_Subtitle> {
   }
 
   String _text(int maxChars) {
-    if (widget.responding) return '';
     final d = widget.lipSync;
     final tl = d?.timeline;
-    if (widget.speaking && d != null && tl != null && d.active) {
+    if (widget.speaking && d != null && tl != null && d.active && d.hasAudio) {
       final t = d.planTime();
       if (t != null && tl.words.isNotEmpty) {
         var k = 0;
@@ -1758,7 +1733,7 @@ class _SubtitleState extends State<_Subtitle> {
         return subtitleAt(tl.text, tl.words[k].charStart, maxChars: maxChars);
       }
     }
-    return firstSubtitle(widget.replyText, maxChars: maxChars);
+    return '';
   }
 
   @override
@@ -1771,10 +1746,12 @@ class _SubtitleState extends State<_Subtitle> {
         // About how many characters three lines hold here, so a chunk fits.
         final perLine = box.maxWidth / (size * 0.5);
         final maxChars = (perLine * _Subtitle.maxLines * 0.85).floor().clamp(24, 120);
+        final text = _text(maxChars);
+        if (text.isEmpty) return const SizedBox.shrink();
         return ConstrainedBox(
           // Reserves two lines, so the stage does not jump between sentences.
           constraints: BoxConstraints(minHeight: size * _Subtitle.lineHeight * 2),
-          child: Text(_text(maxChars),
+          child: Text(text,
               key: const ValueKey('voice-caption'),
               textAlign: TextAlign.start,
               maxLines: _Subtitle.maxLines,
