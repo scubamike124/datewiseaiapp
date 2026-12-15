@@ -6,6 +6,13 @@
 #   https://datewiseai.com/terms-of-service -> terms.html
 <IfModule mod_rewrite.c>
   RewriteEngine On
+
+  # This rule expects the TLS virtual host to set HTTPS=on. Use a fixed
+  # destination rather than copying arbitrary request Host values.
+  RewriteCond %{HTTPS} !=on
+  RewriteCond %{HTTP_HOST} ^(?:www\.)?datewiseai\.com(?::80)?$ [NC]
+  RewriteRule ^ https://datewiseai.com%{REQUEST_URI} [R=308,L]
+
   RewriteRule ^privacy-policy/?$ privacy.html [L,NC]
   RewriteRule ^privacy/?$ privacy.html [L,NC]
   RewriteRule ^terms-of-service/?$ terms.html [L,NC]
@@ -22,7 +29,7 @@
   Header always set X-Content-Type-Options "nosniff"
   Header always set Referrer-Policy "strict-origin-when-cross-origin"
   Header always set X-Frame-Options "SAMEORIGIN"
-  Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains"
+  Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains" "expr=%{HTTPS} == 'on'"
   Header always set Content-Security-Policy "base-uri 'self'; object-src 'none'; frame-ancestors 'self'"
   Header always set Permissions-Policy "camera=(), microphone=(), geolocation=()"
 
