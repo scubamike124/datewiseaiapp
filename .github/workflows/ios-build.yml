@@ -109,6 +109,7 @@ jobs:
   unsigned:
     if: >-
       !(inputs.internal_build_number > 0) &&
+      !(inputs.signed_build && inputs.coach_backend == 'production') &&
       !(inputs.signed_build && inputs.upload_testflight && inputs.coach_backend == 'staging')
     name: Unsigned release build (no codesign)
     # Standard Intel runner for required PR checks when the arm64 pool is saturated.
@@ -273,6 +274,14 @@ jobs:
             echo "ready=true" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Enforce a single private production export
+        if: inputs.coach_backend == 'production'
+        env:
+          ALLOWED: ${{ inputs.signing == 'api' && inputs.revoke_api_cert && !inputs.upload_testflight && !inputs.owner_access && !inputs.avatar_audio_path }}
+        run: |
+          test "$ALLOWED" = true
+          test "$GITHUB_RUN_ATTEMPT" = 1
+
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         if: steps.secrets.outputs.ready == 'true'
 
@@ -282,6 +291,13 @@ jobs:
           channel: stable
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
+
+      - name: Check production sealing and exact checkout before signing
+        if: inputs.coach_backend == 'production'
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 tool/voices/verify_accepted.py
+          bash tool/asc/seal_candidate.sh pubspec.yaml "$RUNNER_TEMP/rc-probe.cms"
 
       - name: Install certificate and provisioning profile
         if: steps.secrets.outputs.ready == 'true' && inputs.signing != 'cloud' && inputs.signing != 'api'
@@ -394,6 +410,8 @@ jobs:
             <key>method</key><string>app-store-connect</string>
             <key>teamID</key><string>$APPLE_TEAM_ID</string>
             <key>signingStyle</key><string>manual</string>
+            <key>destination</key><string>export</string>
+            <key>manageAppVersionAndBuildNumber</key><false/>
             <key>provisioningProfiles</key>
             <dict><key>com.datewise.datewiseAi</key><string>$PROFILE_NAME</string></dict>
             <key>uploadSymbols</key><true/>
@@ -447,8 +465,8 @@ jobs:
           /usr/libexec/PlistBuddy -c 'Add :testFlightInternalTestingOnly bool true' "$RUNNER_TEMP/ExportOptions.plist"
           plutil -lint "$RUNNER_TEMP/ExportOptions.plist"
 
-      - name: Allocate a newer internal TestFlight build number
-        if: steps.secrets.outputs.ready == 'true' && inputs.coach_backend == 'staging' && inputs.upload_testflight
+      - name: Allocate a newer build number from App Store Connect
+        if: steps.secrets.outputs.ready == 'true' && (inputs.coach_backend == 'production' || (inputs.coach_backend == 'staging' && inputs.upload_testflight))
         env:
           ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
@@ -464,8 +482,8 @@ jobs:
           if (( FLOOR < 55324 )); then FLOOR=55324; fi
           NUMBER=$(DATEWISE_BUILD_FLOOR="$FLOOR" "$VENV/bin/python" -I tool/asc/api_signing.py next-build)
           [[ "$NUMBER" =~ ^[5-9][0-9]{4}$ ]]
-          echo "ASC_STAGING_BUILD_NUMBER=$NUMBER" >> "$GITHUB_ENV"
-          echo "Allocated internal iOS build $NUMBER from App Store Connect history."
+          echo "ASC_NEXT_BUILD=$NUMBER" >> "$GITHUB_ENV"
+          echo "Allocated iOS build $NUMBER from App Store Connect history."
 
       - name: flutter build ipa
         if: steps.secrets.outputs.ready == 'true'
@@ -513,11 +531,13 @@ jobs:
             # mistaken for, or submitted as, an App Store build. Production
             # users never get it: it reaches only TestFlight testers.
             BUILD_NUMBER=$((50000 + BUILD_NUMBER))
-            if [[ -n "${ASC_STAGING_BUILD_NUMBER:-}" ]]; then
-              BUILD_NUMBER=$ASC_STAGING_BUILD_NUMBER
-            fi
             echo "### ⚠️ STAGING COACH BUILD (COACH_BACKEND_URL=$STAGING_COACH_URL): TestFlight iPhone demo only, do NOT submit for App Store review" >> "$GITHUB_STEP_SUMMARY"
           fi
+          if [ "$COACH_BACKEND" = production ]; then
+            : "${ASC_NEXT_BUILD:?Missing Apple build number}"
+            test "$ASC_NEXT_BUILD" -gt 55405
+          fi
+          BUILD_NUMBER=${ASC_NEXT_BUILD:-$BUILD_NUMBER}
           echo "Coach backend: $COACH_BACKEND" >> "$GITHUB_STEP_SUMMARY"
           echo "COACH_BACKEND=$COACH_BACKEND" >> "$GITHUB_ENV"
           echo "Build number: $BUILD_NUMBER" >> "$GITHUB_STEP_SUMMARY"
@@ -627,16 +647,41 @@ jobs:
             echo "### Supertonic 3 verified. Internal staging builds are ineligible for distribution. Public submission requires final owner approval."
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
+      - name: Verify and seal the production distribution package
+        if: steps.secrets.outputs.ready == 'true' && inputs.coach_backend == 'production' && !inputs.upload_testflight
+        run: |
+          set -euo pipefail
+          ipas=(build/ios/ipa/*.ipa)
+          test "${#ipas[@]}" = 1
+          ipa="${ipas[0]}"
+          test -s "$ipa"
+          unpack="$RUNNER_TEMP/ipa-check"
+          mkdir -p "$unpack"
+          ditto -x -k "$ipa" "$unpack"
+          app="$unpack/Payload/Runner.app"
+          codesign --verify --deep --strict "$app"
+          codesign -dv --verbose=4 "$app" 2>"$unpack/signing.txt"
+          grep -q '^Authority=Apple Distribution:' "$unpack/signing.txt"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")" = com.datewise.datewiseAi
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Info.plist")" = "$BUILD_NUMBER"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Info.plist")" = "$(sed -n 's/^version: *\([0-9.]*\)+.*/\1/p' pubspec.yaml)"
+          python3 tool/voices/verify_accepted.py "$app/Frameworks/App.framework/flutter_assets/assets/voices"
+          grep -a -q 'datewise-photo-coach.scubamike124.workers.dev' "$app/Frameworks/App.framework/App"
+          if grep -a -q 'datewise-coach-staging' "$app/Frameworks/App.framework/App"; then exit 1; fi
+          bash tool/asc/seal_candidate.sh "$ipa" "$RUNNER_TEMP/DateWise.ipa.cms"
+          echo "Verified distribution IPA at $GITHUB_SHA build $BUILD_NUMBER"
+          shasum -a 256 "$ipa" "$RUNNER_TEMP/DateWise.ipa.cms"
+
       - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
         if: steps.secrets.outputs.ready == 'true' && !(inputs.coach_backend == 'staging' && inputs.upload_testflight)
         with:
           name: ${{ inputs.coach_backend == 'staging' && 'datewise-ios-ipa-signed-STAGING' || 'datewise-ios-ipa-signed' }}
-          path: build/ios/ipa/*.ipa
-          retention-days: 7
+          path: ${{ inputs.coach_backend == 'staging' && 'build/ios/ipa/*.ipa' || format('{0}/DateWise.ipa.cms', runner.temp) }}
+          retention-days: 1
           if-no-files-found: error
 
       - name: Upload to App Store Connect (TestFlight)
-        if: steps.secrets.outputs.ready == 'true' && inputs.upload_testflight
+        if: steps.secrets.outputs.ready == 'true' && inputs.upload_testflight && inputs.coach_backend == 'staging'
         env:
           COACH_BACKEND: ${{ inputs.coach_backend }}
           ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
