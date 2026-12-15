@@ -10,7 +10,7 @@
 // Buy, time rate, expire, renew, refund, cancel auto-renew. Nothing here
 // uses FakeStoreService, and this is not App Store sandbox.
 //
-// Each scenario starts from an empty StoreKit Test history. "Relaunch" builds
+// Each scenario expires previous subscriptions and records a transaction baseline. "Relaunch" builds
 // a new AppStoreService and app widget tree (what a cold start does: the
 // entitlement is read again from StoreKit); "reinstall" also wipes the app's
 // local data first.
@@ -284,27 +284,25 @@ void _scenario(String name, Future<void> Function(WidgetTester t) body) {
   }, timeout: const Timeout(Duration(minutes: 6)));
 }
 
-/// Clear the native session before constructing a new store. The plugin
-/// drops StoreKit Test transaction id 0 from PurchaseDetails, so its normal
-/// completePurchase cannot finish the warm-up. Use the actual unfinished
-/// transaction IDs here, never an assumed ID or a fake entitlement. Expire
-/// the test subscription before clearing history so StoreKit invalidates its
-/// current-entitlement snapshot as well as SKTestSession.allTransactions.
-/// This is test isolation only; production purchase verification is unchanged.
+/// Preserve native history rather than deleting transactions while StoreKit 2
+/// still has queued updates. Expire actual active subscriptions in SKTestSession,
+/// finish actual unfinished IDs, and exclude earlier IDs from scenario assertions.
+/// No entitlement is injected and production verification is unchanged.
+final _baselineTransactionIds = <Object?>{};
+
 Future<void> _resetStoreKit(WidgetTester t) async {
+  await _bridge.invokeMethod<void>('reset');
   for (final transaction in await SK2Transaction.unfinishedTransactions()) {
     await SK2Transaction.finish(int.parse(transaction.id));
   }
-  final current = await SK2Transaction.currentEntitlements();
-  if (current.any((transaction) => transaction.productId == _product)) {
-    await _bridge.invokeMethod<void>('expire', {'productId': _product});
-  }
-  await _bridge.invokeMethod<void>('reset');
+  final history = await _bridge.invokeListMethod<Object?>('transactions') ?? const [];
+  _baselineTransactionIds
+    ..clear()
+    ..addAll(history.map((entry) => (entry! as Map)['id']));
   await _until(t, () async {
-    if ((await _transactions()).isNotEmpty) return false;
     return !(await SK2Transaction.currentEntitlements())
         .any((transaction) => transaction.productId == _product);
-  }, 'native StoreKit session and entitlements cleared before launch');
+  }, 'previous native StoreKit subscriptions expired before launch');
 }
 
 /// The first error that escaped the app's own async code (a stream listener
@@ -504,7 +502,9 @@ Future<void> _until(WidgetTester t, FutureOr<bool> Function() cond, String what,
 
 Future<List<Map<String, Object?>>> _transactions() async {
   final list = await _bridge.invokeListMethod<Object?>('transactions') ?? const [];
-  return [for (final m in list) Map<String, Object?>.from(m! as Map)];
+  return [for (final m in list)
+    if (!_baselineTransactionIds.contains((m! as Map)['id']))
+      Map<String, Object?>.from(m as Map)];
 }
 
 Map<String, Object?> _latest(List<Map<String, Object?>> txs) {
