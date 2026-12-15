@@ -1,9 +1,12 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../avatar/coach_stage_avatar.dart';
+import '../avatar/lip_sync.dart';
 import '../models/chat_message.dart';
 import '../models/coach.dart';
 import '../models/reply_options.dart';
@@ -26,6 +29,7 @@ import '../theme/app_theme.dart';
 import '../widgets/coach_text.dart';
 import '../widgets/dw.dart';
 import '../widgets/find_table_link.dart';
+import '../widgets/subtitle_chunk.dart';
 import 'get_help_screen.dart';
 import 'paywall_screen.dart';
 import 'photo_coach_screen.dart';
@@ -1268,6 +1272,35 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       ));
   }
 
+  /// Whether the avatar is hidden in the voice conversation: the user's saved
+  /// choice, else by screen. A small phone (iPhone SE, 12 mini), a short
+  /// (landscape) screen and large text start with the avatar hidden, so the
+  /// conversation always has room; tall screens start with it shown.
+  static bool avatarCollapsed(BuildContext context, bool? saved) {
+    if (saved != null) return saved;
+    final size = MediaQuery.sizeOf(context);
+    final large = MediaQuery.textScalerOf(context).scale(1) > 1.3;
+    return large || size.width <= kSmallPhoneWidth || size.height < kTallScreenHeight;
+  }
+
+  /// Widest phone treated as small (iPhone SE and 12 mini are 375 pt).
+  static const double kSmallPhoneWidth = 380;
+
+  /// Screens shorter than this start with the avatar hidden.
+  static const double kTallScreenHeight = 800;
+
+  /// Tallest the voice stage may be: with the keyboard up the controls row
+  /// and a peek of the subtitle; otherwise half the screen (it scrolls
+  /// beyond that, so the talk dock is never pushed off screen).
+  double _stageCap(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    if (_keyboardOpen(context)) {
+      final large = MediaQuery.textScalerOf(context).scale(1) > 1.3;
+      return large ? _Stage.controlsHeight + _Stage.bottomMargin : math.max(size.height * 0.18, _Stage.controlsHeight + _Stage.bottomMargin + 8);
+    }
+    return size.height * 0.5;
+  }
+
   /// The on-screen keyboard is up. The Scaffold hides its inset from the body's
   /// MediaQuery, so this asks the view itself.
   static bool _keyboardOpen(BuildContext context) => MediaQueryData.fromView(View.of(context)).viewInsets.bottom > 0;
@@ -1283,6 +1316,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     // conversations stay readable, and the menu (Past conversations, delete
     // one) stays usable (QA M-1).
     final readOnly = !entitled && state.threadsFor(coach).any((t) => t.messages.any((m) => m.isUser));
+    final showStage = _voiceMode && entitled && _voice is LipSyncSource;
+    final avatarHidden = avatarCollapsed(context, state.voiceAvatarCollapsed);
     final top = MediaQuery.paddingOf(context).top;
 
     return ValueListenableBuilder<bool>(
@@ -1305,13 +1340,37 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                     child: _Header(
                       coach: coach,
                       speaking: speaking,
-                      showPortrait: !_voiceMode,
+                      showPortrait: !_voiceMode || showStage,
                       onMenu: entitled || readOnly ? _openMenu : null,
                     ),
                   ),
                 ],
               ),
             ),
+            if (showStage)
+              ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: _stageCap(context)),
+                child: SingleChildScrollView(
+                  key: const ValueKey('voice-stage-scroll'),
+                  child: ContentWidth(
+                    child: _Stage(
+                      coach: coach,
+                      speaking: speaking,
+                      mood: CoachStageAvatar.moodFor(
+                        speaking: speaking,
+                        listening: _listening && !state.isResponding,
+                        responding: state.isResponding,
+                      ),
+                      lipSync: (_voice as LipSyncSource).lipSync,
+                      replyText: _latestReplyText(state),
+                      responding: state.isResponding,
+                      avatarHidden: avatarHidden,
+                      onToggleAvatar: () => state.setVoiceAvatarCollapsed(!avatarHidden),
+                      compact: _keyboardOpen(context),
+                    ),
+                  ),
+                ),
+              ),
             Expanded(
               child: entitled || readOnly
                   ? _MessageList(
@@ -1361,6 +1420,16 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         );
       },
     );
+  }
+
+  /// The text of the coach's latest reply (or the greeting): the source of
+  /// the live subtitle. The reply itself is shown in the message list only.
+  String _latestReplyText(AppState state) {
+    final msgs = state.activeThread?.messages ?? const <ChatMessage>[];
+    for (var i = msgs.length - 1; i >= 0; i--) {
+      if (!msgs[i].isUser) return parseReply(msgs[i].text).body.replaceAll('**', '');
+    }
+    return state.selectedCoach.greeting.replaceAll('**', '');
   }
 }
 
@@ -1434,6 +1503,285 @@ class _Header extends StatelessWidget {
             ),
         ],
       ),
+    );
+  }
+}
+
+/// Voice-mode stage: the coach as an animated portrait (lib/avatar/:
+/// on-device frame compositing with lip-sync to the device's speech; the
+/// still portrait under Reduce Motion), a soft glow while speaking, the
+/// session timer and a short live subtitle. Not video. The avatar can be
+/// hidden ([avatarHidden]): the stage is then only the controls row and the
+/// subtitle, and the coach stays as the circle in the header.
+class _Stage extends StatefulWidget {
+  const _Stage({
+    required this.coach,
+    required this.speaking,
+    required this.mood,
+    required this.lipSync,
+    required this.replyText,
+    required this.responding,
+    required this.avatarHidden,
+    required this.onToggleAvatar,
+    this.compact = false,
+  });
+
+  /// With the keyboard open the portrait is dropped (the controls row and
+  /// subtitle stay), so the talk dock stays above the keyboard.
+  final bool compact;
+  static const double bottomMargin = 8;
+  static const double controlsHeight = 44;
+
+  final Coach coach;
+  final bool speaking;
+  final AvatarMood mood;
+  final LipSyncDriver? lipSync;
+
+  /// The coach's latest reply: the subtitle shows one sentence of it.
+  final String replyText;
+  final bool responding;
+  final bool avatarHidden;
+  final VoidCallback onToggleAvatar;
+
+  @override
+  State<_Stage> createState() => _StageState();
+}
+
+class _StageState extends State<_Stage> {
+  // Keep the transcript as the only copy by default. Captions are optional.
+  bool captions = false;
+  final _voiceStarted = DateTime.now();
+  Timer? _ticker;
+
+  @override
+  void initState() {
+    super.initState();
+    _ticker = Timer.periodic(const Duration(seconds: 1), (_) => setState(() {}));
+  }
+
+  @override
+  void dispose() {
+    _ticker?.cancel();
+    super.dispose();
+  }
+
+  String get elapsed {
+    final d = DateTime.now().difference(_voiceStarted);
+    final m = d.inMinutes.toString().padLeft(2, '0');
+    final s = (d.inSeconds % 60).toString().padLeft(2, '0');
+    return '$m:$s';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final _Stage(:coach, :speaking, :mood, :lipSync, :replyText, :responding, :avatarHidden, :onToggleAvatar, :compact) = widget;
+    const controlsHeight = _Stage.controlsHeight;
+    const bottomMargin = _Stage.bottomMargin;
+    void onToggleCaptions() => setState(() => captions = !captions);
+    final l = context.l10n;
+    final showPortrait = !compact && !avatarHidden;
+    final controls = SizedBox(
+      height: controlsHeight,
+      child: Row(
+        key: const ValueKey('voice-stage-controls'),
+        children: [
+          Expanded(
+            // One line, scaled down to fit, so the row is always as tall as
+            // the buttons at any text size.
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: GlassChip(key: const ValueKey('voice-timer'), label: l.voiceSession(elapsed)),
+              ),
+            ),
+          ),
+          CircleIconButton(
+            key: const ValueKey('toggle-captions'),
+            icon: captions ? Icons.closed_caption_rounded : Icons.closed_caption_off_outlined,
+            tooltip: captions ? l.hideCaptions : l.showCaptions,
+            onPressed: onToggleCaptions,
+            filled: true,
+            size: controlsHeight,
+          ),
+          const SizedBox(width: 4),
+          CircleIconButton(
+            key: const ValueKey('toggle-avatar'),
+            icon: avatarHidden ? Icons.face_rounded : Icons.expand_less_rounded,
+            tooltip: avatarHidden ? l.showAvatar : l.hideAvatar,
+            onPressed: onToggleAvatar,
+            filled: true,
+            size: controlsHeight,
+          ),
+        ],
+      ),
+    );
+    // A short (landscape) screen keeps its room for the conversation: no subtitle.
+    final short = MediaQuery.sizeOf(context).height < 500;
+    final subtitle = captions && !short
+        ? Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: _Subtitle(
+              key: const ValueKey('voice-subtitle'),
+              speaking: speaking,
+              responding: responding,
+              lipSync: lipSync,
+              replyText: replyText,
+            ),
+          )
+        : const SizedBox.shrink();
+    return AnimatedContainer(
+      // The speaking glow fades in, unless Reduce Motion is on.
+      duration: motion(context, const Duration(milliseconds: 400)),
+      margin: const EdgeInsets.fromLTRB(12, 0, 12, bottomMargin),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(26),
+        border: Border.all(color: speaking ? const Color(0x99DDB67F) : AppColors.line),
+        boxShadow: speaking ? const [BoxShadow(color: Color(0x40DDB67F), blurRadius: 28, spreadRadius: 1)] : const [],
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: showPortrait
+          // The avatar window on the left (the whole face, from the hair to
+          // the chin; nothing is drawn over it), the timer, buttons and the
+          // live subtitle beside it.
+          ? LayoutBuilder(builder: (context, box) {
+              final win = CoachStageAvatar.windowSize(box.maxWidth, screenHeight: MediaQuery.sizeOf(context).height);
+              return Padding(
+                padding: const EdgeInsets.fromLTRB(10, 10, 4, 10),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      key: const ValueKey('avatar-window'),
+                      width: win.width,
+                      height: win.height,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(color: AppColors.line2),
+                      ),
+                      clipBehavior: Clip.antiAlias,
+                      child: CoachStageAvatar(coach: coach, mood: mood, lipSync: lipSync),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          controls,
+                          Padding(padding: const EdgeInsets.only(right: 8), child: subtitle),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            })
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(padding: const EdgeInsets.fromLTRB(12, 0, 6, 0), child: controls),
+                if (captions && !short) Padding(padding: const EdgeInsets.fromLTRB(14, 0, 14, 10), child: subtitle),
+              ],
+            ),
+    );
+  }
+}
+
+/// The live subtitle: the sentence being spoken, at most three lines, never
+/// the whole reply (that is in the message list). It follows the speech
+/// through the lip-sync timeline's word that is being said; before and
+/// between speech it shows the first sentence of the latest reply, and
+/// nothing while the coach is still writing. Its text size stops growing at
+/// 1.3x so it stays short.
+class _Subtitle extends StatefulWidget {
+  const _Subtitle({super.key, required this.speaking, required this.responding, required this.lipSync, required this.replyText});
+  final bool speaking;
+  final bool responding;
+  final LipSyncDriver? lipSync;
+  final String replyText;
+
+  static const double fontSize = 13.5;
+  static const double lineHeight = 1.35;
+  static const double maxTextScale = 1.3;
+  static const int maxLines = 3;
+
+  @override
+  State<_Subtitle> createState() => _SubtitleState();
+}
+
+class _SubtitleState extends State<_Subtitle> {
+  Timer? _poll;
+
+  @override
+  void initState() {
+    super.initState();
+    _sync();
+  }
+
+  @override
+  void didUpdateWidget(_Subtitle old) {
+    super.didUpdateWidget(old);
+    _sync();
+  }
+
+  /// Polls the speech position, only while something is being spoken.
+  void _sync() {
+    if (widget.speaking && _poll == null) {
+      _poll = Timer.periodic(const Duration(milliseconds: 200), (_) {
+        if (mounted) setState(() {});
+      });
+    } else if (!widget.speaking) {
+      _poll?.cancel();
+      _poll = null;
+    }
+  }
+
+  @override
+  void dispose() {
+    _poll?.cancel();
+    super.dispose();
+  }
+
+  String _text(int maxChars) {
+    if (widget.responding) return '';
+    final d = widget.lipSync;
+    final tl = d?.timeline;
+    if (widget.speaking && d != null && tl != null && d.active) {
+      final t = d.planTime();
+      if (t != null && tl.words.isNotEmpty) {
+        var k = 0;
+        for (var i = 0; i < tl.words.length; i++) {
+          if (tl.words[i].start <= t) k = i;
+        }
+        return subtitleAt(tl.text, tl.words[k].charStart, maxChars: maxChars);
+      }
+    }
+    return firstSubtitle(widget.replyText, maxChars: maxChars);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scaler = MediaQuery.textScalerOf(context).clamp(maxScaleFactor: _Subtitle.maxTextScale);
+    final size = scaler.scale(_Subtitle.fontSize);
+    return MediaQuery.withClampedTextScaling(
+      maxScaleFactor: _Subtitle.maxTextScale,
+      child: LayoutBuilder(builder: (context, box) {
+        // About how many characters three lines hold here, so a chunk fits.
+        final perLine = box.maxWidth / (size * 0.5);
+        final maxChars = (perLine * _Subtitle.maxLines * 0.85).floor().clamp(24, 120);
+        return ConstrainedBox(
+          // Reserves two lines, so the stage does not jump between sentences.
+          constraints: BoxConstraints(minHeight: size * _Subtitle.lineHeight * 2),
+          child: Text(_text(maxChars),
+              key: const ValueKey('voice-caption'),
+              textAlign: TextAlign.start,
+              maxLines: _Subtitle.maxLines,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: _Subtitle.fontSize, height: _Subtitle.lineHeight, color: AppColors.text)),
+        );
+      }),
     );
   }
 }
