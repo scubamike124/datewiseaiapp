@@ -23,6 +23,14 @@ const files = {
   "/support-es.html": "support-es.html", "/es/support.html": "es/support.html", "/flutter_bootstrap.js": "flutter_bootstrap.js", "/main.dart.js": "main.dart.js",
   "/assets/AssetManifest.bin.json": "assets/AssetManifest.bin.json",
 };
+if (mode !== "--support-only") {
+  for (const coach of ["ava", "ethan", "sofia", "diego"]) {
+    for (const kind of ["hero", "avatar"]) {
+      const file = `assets/assets/coaches/${coach}-${kind}.jpg`;
+      files[`/${file}`] = file;
+    }
+  }
+}
 if (mode === "--support-only") {
   for (const route of ["/app.html", "/flutter_bootstrap.js", "/main.dart.js", "/assets/AssetManifest.bin.json"]) {
     delete files[route];

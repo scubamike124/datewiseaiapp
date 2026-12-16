@@ -39,6 +39,7 @@ try {
   x=stage("accepted-fixture");
   assert.equal(x.result.status,0,x.result.stderr);
   assert(existsSync(path.join(x.out,"app.html")));
+  assert.match(readFileSync(path.join(x.out, "index.html"), "utf8"), /href="\/app">Open app preview/);
   assert.match(readFileSync(path.join(x.out,"_headers"),"utf8"),/X-Robots-Tag: noindex, nofollow/);
   const english = readFileSync(path.join(x.out, "support.html"), "utf8");
   const spanish = readFileSync(path.join(x.out, "es/support.html"), "utf8");
@@ -54,6 +55,7 @@ try {
   assert.equal(readFileSync(path.join(supportOut, "index.html"), "utf8"), english);
   assert.equal(readFileSync(path.join(supportOut, "es/support.html"), "utf8"), spanish);
   assert(!existsSync(path.join(supportOut, "app.html")));
+  assert.doesNotMatch(readFileSync(path.join(supportOut, "index.html"), "utf8"), /Open app preview/);
   console.log("PASS: stale version rejected, incomplete bundle rejected, synthetic complete fixture staged.");
 } finally {
   rmSync(fixture,{recursive:true,force:true});

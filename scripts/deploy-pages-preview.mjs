@@ -9,6 +9,7 @@ import path from "node:path";
 const project = "datewise-site";
 const [requested, wrangler, ...flags] = process.argv.slice(2);
 const supportOnly = flags.includes("--support-only");
+const verifyOnly = flags.includes("--verify-only");
 const branch = supportOnly ? "datewise-support-preview" : "datewise-security-preview";
 const account = process.env.CLOUDFLARE_ACCOUNT_ID?.trim();
 const token = process.env.CLOUDFLARE_API_TOKEN?.trim();
@@ -18,18 +19,19 @@ if (!supportOnly) checks.push("/app.html", "/flutter_bootstrap.js", "/main.dart.
 const expected = ["content-security-policy", "x-content-type-options", "permissions-policy", "referrer-policy"];
 
 async function main() {
+  const allowedFlags = new Set(["--create-isolated-project", "--support-only", "--verify-only"]);
   assert(requested && wrangler && path.isAbsolute(wrangler) &&
-    (flags.length === 0 || (flags.length === 1 && ["--create-isolated-project", "--support-only"].includes(flags[0]))),
-    "Usage: deploy-pages-preview.mjs CANDIDATE /absolute/wrangler [--support-only|--create-isolated-project]");
-  assert(/^[a-f0-9]{32}$/i.test(account ?? "") && token, "LaunchReady Pages runtime credentials are not available.");
+    flags.every((flag) => allowedFlags.has(flag)) && new Set(flags).size === flags.length &&
+    !(flags.includes("--create-isolated-project") && (supportOnly || verifyOnly)),
+    "Usage: deploy-pages-preview.mjs CANDIDATE /absolute/wrangler [--support-only] [--verify-only|--create-isolated-project]");
   const root = await realpath(requested);
   if (supportOnly) {
     const entries = await readdir(root);
-    assert(!entries.some((name) => /^(?:app\.html|main\.dart\.js|flutter_)/.test(name)),
+    assert(!entries.some((name) => /^(?:app\.html|flutter\.js|main\.dart\.js|flutter_)/.test(name)),
       "A support-only preview must not contain a web app bundle.");
   }
   const hash = createHash("sha256");
-  const allowed = /^(?:_headers|_redirects|index\.html|app\.html|favicon\.png|manifest\.json|version\.json|flutter_(?:bootstrap|service_worker)\.js|main\.dart\.js|(?:privacy|terms|support)(?:-es)?\.html|privacy-policy\.html|terms-of-service\.html|es\/support\.html|(?:assets|icons|fonts|img)\/[\w./-]+)$/;
+  const allowed = /^(?:_headers|_redirects|index\.html|app\.html|favicon\.png|manifest\.json|version\.json|flutter_(?:bootstrap|service_worker)\.js|flutter\.js|main\.dart\.js|(?:privacy|terms|support)(?:-es)?\.html|privacy-policy\.html|terms-of-service\.html|es\/support\.html|canvaskit\/(?:(?:chromium|webparagraph)\/)?(?:canvaskit|skwasm|skwasm_heavy|wimp)\.(?:js|wasm)|(?:assets|icons|fonts|img)\/[\w./-]+)$/;
   async function inventory(dir, prefix = "") {
     for (const name of (await readdir(dir)).sort()) {
       assert(/^[\w.-]+$/.test(name) && !name.startsWith("."), "Unexpected Pages asset name.");
@@ -37,7 +39,7 @@ async function main() {
       const relative = prefix + name;
       const info = await lstat(location);
       if (info.isDirectory()) {
-        assert((relative === "es" || /^(?:assets|icons|fonts|img)(?:\/|$)/.test(relative)), "Unexpected Pages asset directory.");
+        assert((["es", "canvaskit", "canvaskit/chromium", "canvaskit/webparagraph"].includes(relative) || /^(?:assets|icons|fonts|img)(?:\/|$)/.test(relative)), "Unexpected Pages asset directory.");
         await inventory(location, relative + "/");
       } else {
         assert(info.isFile() && allowed.test(relative) && info.size <= 25 * 1024 * 1024, "Unexpected Pages file.");
@@ -51,6 +53,11 @@ async function main() {
   const headers = await readFile(path.join(root, "_headers"), "utf8");
   assert(/X-Robots-Tag:\s*noindex, nofollow/i.test(headers), "The candidate must carry the preview indexing policy.");
 
+  if (verifyOnly) {
+    console.log(JSON.stringify({ project, branch, revision, mode: "local-inventory" }));
+    return;
+  }
+  assert(/^[a-f0-9]{32}$/i.test(account ?? "") && token, "LaunchReady Pages runtime credentials are not available.");
   const base = `https://api.cloudflare.com/client/v4/accounts/${account}/pages/projects`;
   const api = (url, init = {}) => fetch(url, {
     ...init, redirect: "error", signal: AbortSignal.timeout(20_000),

@@ -14,6 +14,13 @@ if [[ "$build" != --support-only ]]; then
 fi
 destination=$(realpath -m "$2")
 scripts/stage-website.sh "$build" "$destination"
+if [[ "$build" != --support-only ]]; then
+  rm -f -- "$destination/.last_build_id" "$destination/assets/assets/voices/supertonic-3/.gitkeep"
+  if [[ -d "$destination/canvaskit" ]]; then
+    find "$destination/canvaskit" -type f -name '*.symbols' -delete
+  fi
+  sed -i '/<a class="btn ghost" href="#coaches">Meet the coaches<\/a>/a\            <a class="btn ghost" href="/app">Open app preview</a>' "$destination/index.html"
+fi
 # Pages canonicalizes .html paths; materialize clean legal aliases.
 cp "$destination/privacy.html" "$destination/privacy-policy.html"
 cp "$destination/terms.html" "$destination/terms-of-service.html"
