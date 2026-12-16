@@ -5,7 +5,7 @@ permissions:
   contents: read
 jobs:
   capture:
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     timeout-minutes: 35
     strategy:
       fail-fast: false
@@ -15,7 +15,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
-          fetch-depth: 6
+          fetch-depth: 7
       - name: Confirm exact approved application source
         run: |
           git merge-base --is-ancestor c922b13d0187546d85b7c2eda5094ea18f907f5e HEAD
