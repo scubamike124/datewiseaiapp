@@ -21,11 +21,13 @@ permissions:
 
 jobs:
   status:
-    name: Report Apple processing state
+    name: Check scoped DateWise API access
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - name: Prepare the existing ASC API client
         run: |
           python3 -m venv "$RUNNER_TEMP/asc-status"
@@ -42,4 +44,4 @@ jobs:
           [[ "$BUILD" =~ ^[0-9]{5}$ ]] || { echo "::error::build_number must be 5 digits"; exit 1; }
           test "$BUILD" = 55411
           test "$PREPARE_DRAFT" = false
-          "$RUNNER_TEMP/asc-status/bin/python" tool/asc/inventory_draft.py | tee -a "$GITHUB_STEP_SUMMARY"
+          "$RUNNER_TEMP/asc-status/bin/python" tool/asc/scoped_access.py | tee -a "$GITHUB_STEP_SUMMARY"
