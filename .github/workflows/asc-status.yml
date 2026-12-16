@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       prepare_draft:
-        description: Apply the four documented questionnaire answers to the exclusive 55411 draft only
+        description: Apply the documented questionnaire answers to the exclusive 55411 draft only
         type: boolean
         default: false
       build_number:
