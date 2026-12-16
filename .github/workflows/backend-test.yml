@@ -65,15 +65,17 @@ jobs:
   android-native-validation:
     if: github.event_name == 'workflow_dispatch' && github.event.repository.private == false
     runs-on: ubuntu-latest
+    env:
+      FLUTTER_VERSION: '3.47.9'
     timeout-minutes: 65
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with:
           channel: stable
-          flutter-version: '3.47.9'
+          flutter-version: ${{ env.FLUTTER_VERSION }}
       - name: Prepare the Android test environment
         run: |
           set -euo pipefail
@@ -89,6 +91,9 @@ jobs:
       - name: Build debug instrumentation only
         run: |
           set -euo pipefail
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          flutter config --jdk-dir="$JAVA_HOME"
           python3 tool/voices/fetch_voices.py
           python3 tool/voices/verify_accepted.py assets/voices
           flutter pub get --enforce-lockfile
@@ -105,7 +110,7 @@ jobs:
           adb install -t build/app/outputs/flutter-apk/app-debug.apk
           adb install -t build/app/outputs/apk/androidTest/debug/app-debug-androidTest.apk
           bash tool/white_glove/android_capture.sh com.datewise.ai captures
-      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
         if: always()
         with:
           path: captures/
