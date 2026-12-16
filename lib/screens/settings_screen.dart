@@ -286,7 +286,7 @@ class SettingsScreen extends StatelessWidget {
                 // never squeezes the label at large text.
                 subtitle: AppLinks.supportEmail,
                 subtitleOneLine: true,
-                onTap: () => _open(context, 'mailto:${AppLinks.supportEmail}'),
+                onTap: () => _open(context, AppLinks.supportUrlFor(Localizations.localeOf(context).languageCode)),
               ),
             ]),
             // Debug builds only (kDebugMode is a compile-time constant, so release

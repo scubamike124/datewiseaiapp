@@ -66,7 +66,9 @@ void main() {
       expect(html, contains('<a href="mailto:${AppLinks.supportEmail}">'), reason: '${p.file}: support email');
       expect(html, contains('reportaproblem.apple.com'), reason: '${p.file}: refunds');
     }
-    expect(AppLinks.supportUrl, 'https://datewise-legal.lovable.app/support.html');
+    expect(AppLinks.supportUrlFor('en'), 'https://datewise-site.pages.dev/support');
+    expect(AppLinks.supportUrlFor('es'), 'https://datewise-site.pages.dev/support-es');
+    expect(AppLinks.supportUrlFor('fr'), AppLinks.supportUrl);
     expect(AppLinks.supportUrl, isNot(AppLinks.termsUrl));
   });
 

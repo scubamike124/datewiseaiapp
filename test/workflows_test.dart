@@ -65,8 +65,8 @@ void main() {
     expect(access, contains('set -o pipefail'));
     // Each secret value is mapped only into the step(s) that use it.
     // The .p8: the cloud-signing export, the API-signing create and cleanup
-    // steps, TestFlight build number allocation, and upload.
-    expect(RegExp(r'secrets\.APP_STORE_CONNECT_API_KEY_P8 \}\}').allMatches(job).length, 5);
+    // steps, TestFlight build number allocation, upload, and the read-only Apple check.
+    expect(RegExp(r'secrets\.APP_STORE_CONNECT_API_KEY_P8 \}\}').allMatches(job).length, 6);
     expect(RegExp(r'secrets\.IOS_DIST_CERT_P12_BASE64 \}\}').allMatches(job).length, 1);
     final cleanup = job.substring(job.indexOf('- name: Clean up signing material'));
     expect(cleanup, contains('if: always()'));
@@ -135,6 +135,14 @@ void main() {
       expect(job.substring(upload), contains('Staging upload requires an internal-only TestFlight export.'));
       expect(job, contains("!(inputs.coach_backend == 'staging' && inputs.upload_testflight)"));
       expect(unsigned, contains("!(inputs.signed_build && inputs.upload_testflight && inputs.coach_backend == 'staging')"));
+    });
+
+    test('App Store candidate keeps only a sealed IPA and verifies the Apple audience', () {
+      expect(job, contains('bash tool/asc/seal_candidate.sh'));
+      expect(job, contains('name: datewise-55408-encrypted-ipa-and-evidence'));
+      expect(job, contains('name: Verify Apple\'s exact App Store build record'));
+      expect(job, contains('APP_STORE_ELIGIBLE'));
+      expect(job, contains('Apple has not confirmed processing; check this upload without rebuilding'));
     });
 
     test('coach_backend is a choice input, staging by default for internal TestFlight (never a free-form URL)', () {

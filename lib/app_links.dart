@@ -16,11 +16,12 @@ class AppLinks {
   static const String privacyPolicyUrl = 'https://datewise-legal.lovable.app/privacy-policy';
   static const String termsUrl = 'https://datewise-legal.lovable.app/terms-of-service';
 
-  /// Customer support page: the App Store Connect Support URL. It serves
-  /// web/support.html (generated from lib/content/support_text.dart by
-  /// tool/legal_pages.dart; Spanish at /support-es.html), published by the
-  /// owner on the same Lovable site as the legal pages.
-  static const String supportUrl = 'https://datewise-legal.lovable.app/support.html';
+  /// Public support pages on the default DateWise Pages hostname.
+  static const String supportUrl = 'https://datewise-site.pages.dev/support';
+  static const String supportUrlEs = 'https://datewise-site.pages.dev/support-es';
+
+  static String supportUrlFor(String languageCode) =>
+      languageCode == 'es' ? supportUrlEs : supportUrl;
 
   /// Android Play Store listing (for "Rate the app"). Matches the release
   /// `applicationId` in android/app/build.gradle.kts.
