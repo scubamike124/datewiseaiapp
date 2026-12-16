@@ -9,8 +9,7 @@ plugins {
 }
 
 // Release signing is read from android/key.properties (git-ignored). When that
-// file is absent (e.g. a fresh clone or CI without secrets), the release build
-// falls back to debug signing so `flutter run --release` still works locally.
+// file is absent, no release may be produced.
 val keystoreProperties = Properties()
 val keystorePropertiesFile = rootProject.file("key.properties")
 val hasReleaseKeystore = keystorePropertiesFile.exists()
@@ -34,6 +33,7 @@ android {
 
     defaultConfig {
         applicationId = "com.datewise.ai"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
@@ -55,17 +55,23 @@ android {
 
     buildTypes {
         release {
-            // Use the real upload keystore when key.properties is present;
-            // otherwise fall back to debug signing for local release runs.
-            signingConfig = if (hasReleaseKeystore) {
-                signingConfigs.getByName("release")
-            } else {
-                signingConfigs.getByName("debug")
-            }
+            signingConfig = signingConfigs.getByName("release")
         }
     }
 }
 
 flutter {
     source = "../.."
+}
+
+gradle.taskGraph.whenReady {
+    if (!hasReleaseKeystore && allTasks.any { it.name.contains("Release") && it.project.path == ":app" }) {
+        throw GradleException("A protected Play upload keystore is required for a release")
+    }
+}
+
+dependencies {
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test:rules:1.6.1")
+    androidTestImplementation("androidx.test.espresso:espresso-core:3.6.1")
 }

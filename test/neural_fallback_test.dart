@@ -300,7 +300,7 @@ void main() {
     expect(synth.loaded, {'es-f'});
   });
 
-  test('Android and the web have no neural voice: the factory returns null', () async {
+  test('Android without a verified pack returns no neural voice', () async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
     expect(await createNeuralBackend(keepSession: () => false), isNull);

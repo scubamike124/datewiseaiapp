@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
@@ -10,15 +11,18 @@ import 'neural_speech_audio_backend.dart';
 import 'pcm_player.dart';
 import 'sherpa_neural_synth.dart';
 
-/// The neural voice for this device: iPhone and iPad only (Android keeps its system voices; the code is guarded, not
-/// removed). The voices are inside the app, so it is ready from the first launch. Null when anything needed is missing,
-/// so the app speaks with the Apple voice exactly as before.
+/// Android materializes verified bundled assets in private, backup-excluded storage.
 Future<NeuralSpeechAudioBackend?> createNeuralBackend({required bool Function() keepSession}) async {
-  if (defaultTargetPlatform != TargetPlatform.iOS) return null;
+  final android = defaultTargetPlatform == TargetPlatform.android;
+  if (!android && defaultTargetPlatform != TargetPlatform.iOS) return null;
   try {
+    final root = android
+        ? await const MethodChannel('datewise/pcm_player').invokeMethod<String>('voiceAssets')
+        : BundledVoices.appAssetsRoot();
+    if (root == null || root.isEmpty) return null;
     unawaited(_removeOldDownloads());
     return NeuralSpeechAudioBackend(
-        library: BundledVoices(BundledVoices.appAssetsRoot()), synth: SherpaNeuralSynth(), player: ChannelPcmPlayer(), keepSession: keepSession);
+        library: BundledVoices(root), synth: SherpaNeuralSynth(), player: ChannelPcmPlayer(), keepSession: keepSession);
   } catch (_) {
     return null;
   }

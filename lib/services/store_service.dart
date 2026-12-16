@@ -585,6 +585,7 @@ class AppStoreService extends StoreService {
   int _entitlementGen = 0;
 
   void _applyEntitlement(bool entitled) {
+    if (!_isIOS && !entitled) EntitlementToken.updatePlay(null);
     if (_entitled == entitled) return;
     _entitled = entitled;
     _notify();
@@ -688,7 +689,14 @@ class AppStoreService extends StoreService {
               }
             }
           } else {
-            _entitled = true;
+            EntitlementToken.updatePlay(p.verificationData.serverVerificationData);
+            _entitled = EntitlementToken.playToken != null;
+            if (!_entitled) {
+              _error = StoreError.purchaseFailed;
+              _settlePurchaseEvent(attempt, PurchaseResult.failed);
+              _notify();
+              continue;
+            }
             final wait = _restoreWait;
             if (wait != null) {
               _restoreSeen = true;

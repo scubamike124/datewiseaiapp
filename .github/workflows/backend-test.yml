@@ -61,3 +61,50 @@ jobs:
           console.log(`staging bundle reports version=${version}`);
           if (version !== 'chat-v7-cost-guard') { console.log(`::error::expected chat-v7-cost-guard, got ${version}`); process.exit(1); }
           JS
+
+  android-native-validation:
+    if: github.event_name == 'workflow_dispatch' && github.event.repository.private == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        with:
+          channel: stable
+          flutter-version: '3.47.9'
+      - name: Prepare the Android test environment
+        run: |
+          set -euo pipefail
+          echo "$ANDROID_HOME/emulator" >> "$GITHUB_PATH"
+          sudo chown "$(id -un)" /dev/kvm
+          sdkmanager "system-images;android-35;google_apis;x86_64"
+          echo no | avdmanager create avd -n wg -k "system-images;android-35;google_apis;x86_64" --device pixel_6
+          python3 -m pip install pillow==11.3.0
+      - name: Build debug instrumentation only
+        run: |
+          set -euo pipefail
+          python3 tool/voices/fetch_voices.py
+          python3 tool/voices/verify_accepted.py assets/voices
+          flutter pub get --enforce-lockfile
+          flutter build apk --debug --target-platform android-x64 -t integration_test/android_store_test.dart --dart-define=DW_AVATAR_AUDIO_PATH=true
+          cd android
+          ./gradlew app:assembleAndroidTest -Ptarget="$GITHUB_WORKSPACE/integration_test/android_store_test.dart" -Ptarget-platform=android-x64
+      - name: Exercise real screens and audio on an ephemeral emulator
+        run: |
+          set -euo pipefail
+          emulator -avd wg -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          trap 'adb emu kill || true' EXIT
+          timeout 300 bash -c 'until adb shell getprop sys.boot_completed 2>/dev/null | grep -q 1; do sleep 3; done' || { tail -30 "$RUNNER_TEMP/emulator.log"; exit 1; }
+          adb shell input keyevent 82
+          adb install -t build/app/outputs/flutter-apk/app-debug.apk
+          adb install -t build/app/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          bash tool/white_glove/android_capture.sh com.datewise.ai captures
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
+        if: always()
+        with:
+          path: captures/
+          name: android-native
+          if-no-files-found: warn
+          retention-days: 5

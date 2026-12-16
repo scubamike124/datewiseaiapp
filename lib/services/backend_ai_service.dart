@@ -75,6 +75,7 @@ class BackendAIService implements AIService {
     'Content-Type': 'application/json',
     'Accept': accept,
     if (EntitlementToken.current case final token?) 'X-DateWise-Entitlement': token,
+    if (EntitlementToken.playToken case final play?) 'X-DateWise-Play': play,
     if (OwnerAccess.token case final token?) 'X-DateWise-Owner': token,
   };
 

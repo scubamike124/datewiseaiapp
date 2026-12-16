@@ -1,12 +1,13 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- Required to load the hero image and reach the AI provider. -->
     <uses-permission android:name="android.permission.INTERNET"/>
-    <!-- Hold-to-talk voice mode (speech_to_text). -->
+    <!-- Foreground voice mode (speech_to_text). -->
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
     <!-- Nothing the app stores may leave the phone in a backup or a
          device-to-device transfer: conversations and the profile are
          encrypted under a Keystore key that never leaves this device. -->
     <application
+        android:usesCleartextTraffic="false"
         android:allowBackup="false"
         android:fullBackupContent="false"
         android:dataExtractionRules="@xml/data_extraction_rules"

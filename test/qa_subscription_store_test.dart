@@ -47,7 +47,7 @@ PurchaseDetails _details(PurchaseStatus status, {String productId = StoreConfig.
     productID: productId,
     verificationData: PurchaseVerificationData(
       localVerificationData: 'jws',
-      serverVerificationData: 'jws',
+      serverVerificationData: 'fixture-play-purchase-token',
       source: 'app_store',
     ),
     transactionDate: '0',

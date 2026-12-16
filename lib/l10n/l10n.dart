@@ -1,4 +1,9 @@
+import 'dart:io' show Platform;
+
 import 'package:flutter/widgets.dart';
+import 'package:flutter/foundation.dart';
+
+import 'android_store.dart';
 
 import '../models/coach.dart';
 import '../models/user_profile.dart';
@@ -8,7 +13,14 @@ export 'app_localizations.dart';
 
 /// `context.l10n.getStarted` instead of `AppLocalizations.of(context)...`.
 extension L10nContext on BuildContext {
-  AppLocalizations get l10n => AppLocalizations.of(this);
+  static final _english = PlayEnglish();
+  static final _spanish = PlaySpanish();
+
+  AppLocalizations get l10n {
+    final current = AppLocalizations.of(this);
+    if (kIsWeb || !Platform.isAndroid) return current;
+    return current.localeName.startsWith('es') ? _spanish : _english;
+  }
 }
 
 /// The two app languages. The UI language is the user's choice (onboarding or

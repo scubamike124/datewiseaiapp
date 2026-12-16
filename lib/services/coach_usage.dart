@@ -12,6 +12,11 @@ class EntitlementToken {
   EntitlementToken._();
 
   static String? _jws;
+  static String? _play;
+  static String? get playToken => _play;
+  static void updatePlay(String? token) {
+    _play = token != null && RegExp(r'^[A-Za-z0-9._~-]{12,4096}$').hasMatch(token) ? token : null;
+  }
 
   /// The JWS to send as `X-DateWise-Entitlement`, or null.
   static String? get current => _jws;
