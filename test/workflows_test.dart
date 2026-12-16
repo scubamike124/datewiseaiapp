@@ -137,11 +137,14 @@ void main() {
       expect(unsigned, contains("!(inputs.signed_build && inputs.upload_testflight && inputs.coach_backend == 'staging')"));
     });
 
-    test('Internal candidate keeps only a sealed IPA and verifies the Apple audience', () {
+    test('App Store candidate keeps only a sealed IPA and verifies the Apple audience', () {
       expect(job, contains('bash tool/asc/seal_candidate.sh'));
-      expect(job, contains('name: datewise-55410-encrypted-ipa-and-evidence'));
-      expect(job, contains('name: Verify Apple\'s exact internal TestFlight build record'));
-      expect(job, contains('INTERNAL_ONLY'));
+      expect(job, contains('name: datewise-55411-encrypted-ipa-and-evidence'));
+      expect(job, contains('name: Verify Apple\'s exact App Store-eligible build record'));
+      expect(job, contains('APP_STORE_ELIGIBLE'));
+      expect(job, contains('internalOnly: false'));
+      expect(job, contains('reviewed=13f55593bdf425c3f896d6c8996c66dc7564180f'));
+      expect(job, contains('Verify existing Owner internal TestFlight group (read-only)'));
       expect(job, contains('Apple has not confirmed processing; check this upload without rebuilding'));
     });
 
