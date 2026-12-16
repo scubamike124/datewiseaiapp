@@ -1,14 +1,12 @@
-name: ASC status
-
-# Read-only App Store Connect report (no builds, no uploads, no changes):
-# Apple's real processing state and errors for DateWise builds. Runs on
-# ubuntu, so it uses no Mac minutes. Only ids, states and Apple error text
-# are printed; the key and token never are.
+name: DateWise Premium coverage
+concurrency:
+  group: datewise-premium-55411
+  cancel-in-progress: false
 on:
   workflow_dispatch:
     inputs:
       prepare_draft:
-        description: Prepare DateWise 2.0.1 manual-release draft without submitting
+        description: Extend only draft Premium to the pinned 175 app territories at Apple equivalents
         type: boolean
         default: false
       build_number:
@@ -21,7 +19,7 @@ permissions:
 
 jobs:
   status:
-    name: Inspect Apple monthly plan and price equivalents
+    name: DateWise Premium coverage
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -32,7 +30,7 @@ jobs:
         run: |
           python3 -m venv "$RUNNER_TEMP/asc-status"
           "$RUNNER_TEMP/asc-status/bin/python" -I -m pip install 'PyJWT==2.10.1' 'cryptography==44.0.3'
-      - name: Read Apple's state (read-only)
+      - name: Apply monthly coverage and verify
         env:
           ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
@@ -43,5 +41,4 @@ jobs:
           set -o pipefail
           [[ "$BUILD" =~ ^[0-9]{5}$ ]] || { echo "::error::build_number must be 5 digits"; exit 1; }
           test "$BUILD" = 55411
-          test "$PREPARE_DRAFT" = false
           "$RUNNER_TEMP/asc-status/bin/python" tool/asc/premium.py | tee -a "$GITHUB_STEP_SUMMARY"

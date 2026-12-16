@@ -60,8 +60,81 @@ def prices(active):
     amounts['USA']='19.99'
     print('Point differences (storefront, scheduled, equivalent)',[(t,points[by[t]],amounts.get(t)) for t in changed])
     print('Current equivalent amount digest',fingerprint(amounts))
-    return by,eq
-if __name__=='__main__':
+    return by,eq,amounts
+# Protected against targeting any other version, bundle, SKU, territory list or price tier.
+ACTIVE_HASH='da32fe44ef49e48bf497146474e6cd80b96191e2d94b99b9aec2bd1633fe56d2'
+EQ_HASH='e6d163340a66eb68cd86e92fc47ea6ea66069fde9be1a881639578b863e7a8bc'
+AMOUNT_HASH='ebc7e0fe1957737e6e06505bcc6d206938561d4bb3e05d33ba7a5ead42958731'
+ORIGINAL=['CAN','ESP','MEX','USA']
+NEW_EQ={'COL','EGY','RWA','TUR'}
+def pin(active,current,new,by,eq,amounts):
+    require(fingerprint(active)==ACTIVE_HASH and current in (ORIGINAL,active) and new is False,'Market boundary changed')
+    require(fingerprint(eq)==EQ_HASH and fingerprint(amounts)==AMOUNT_HASH and amounts['USA']=='19.99',
+            'Apple equivalence table changed')
+    require(set(by)==set(eq)==set(active),'Price coverage incomplete')
+    diff={k for k in active if by[k]!=eq[k]}
+    require(diff<=NEW_EQ and not diff.intersection(current),'Refusing any change to an available price')
+    return sorted(diff)
+
+def post(resource,attributes,relationships):
+    import time,urllib.request,urllib.error,jwt
+    from api_signing import API,OPENER
+    require(resource in ('subscriptionPrices','subscriptionPlanAvailabilities'),'Out of scope')
+    require(os.environ.get('GITHUB_REPOSITORY')=='scubamike124/datewiseaiapp' and
+            os.environ.get('GITHUB_REF')=='refs/heads/codex/datewise-55411-premium' and
+            os.environ.get('GITHUB_EVENT_NAME')=='workflow_dispatch' and os.environ.get('GITHUB_RUN_ATTEMPT')=='1' and
+            os.environ.get('PREPARE_DRAFT')=='true' and os.environ.get('BUILD')=='55411','Unauthorized execution context')
+    guard()
+    path='/v1/'+resource
+    now=int(time.time())
+    token=jwt.encode(dict(iss=os.environ['ASC_ISSUER_ID'].strip(),iat=now,exp=now+90,
+        aud='appstoreconnect-v1',scope=['POST '+path]),os.environ['ASC_KEY_P8'].replace('\\n','\n'),
+        algorithm='ES256',headers=dict(kid=os.environ['ASC_KEY_ID'].strip(),typ='JWT'))
+    body=dict(data=dict(type=resource,attributes=attributes,relationships=relationships))
+    req=urllib.request.Request(API+path,headers={'Authorization':'Bearer '+token,'Content-Type':'application/json'},
+        data=json.dumps(body).encode(),method='POST')
+    try:
+        with OPENER.open(req,timeout=30) as r:
+            require(r.status==201 and json.load(r)['data']['type']==resource,'Unexpected Apple response')
+            print('Accepted by Apple',resource,r.status)
+    except urllib.error.HTTPError as e:
+        try:
+            errors=json.load(e).get('errors',[])
+            print('Apple error codes',[str(x.get('code',''))[:80] for x in errors[:4]])
+            print('Apple details',[str(x.get('detail',''))[:180] for x in errors[:2]])
+        except Exception:pass
+        raise SystemExit('Apple refused '+resource+' HTTP '+str(e.code)) from None
+    except Exception:raise SystemExit('Unknown result, read back before any retry') from None
+
+def relation(kind,identifier):
+    return dict(data=dict(type=kind,id=identifier))
+
+def apply():
+    import time
     guard()
     active,current,new=markets()
-    prices(active)
+    by,eq,amounts=prices(active)
+    diff=pin(active,current,new,by,eq,amounts)
+    if os.environ.get('PREPARE_DRAFT')=='true' and current!=active:
+        for t in diff:
+            require(markets()==(active,ORIGINAL,False),'Market state changed')
+            print('Align inactive territory only',t,amounts[t])
+            post('subscriptionPrices',dict(planType='UPFRONT'),dict(subscription=relation('subscriptions',SUB),
+                territory=relation('territories',t),subscriptionPricePoint=relation('subscriptionPricePoints',eq[t])))
+        for delay in (0,4,12,24):
+            time.sleep(delay)
+            if not pin(active,current,new,*prices(active)):break
+        else:raise SystemExit('Waiting for price confirmation')
+        require(markets()==(active,ORIGINAL,False),'Coverage changed before update')
+        post('subscriptionPlanAvailabilities',dict(availableInNewTerritories=False,planType='UPFRONT'),
+             dict(subscription=relation('subscriptions',SUB),availableTerritories=dict(data=[
+                 dict(type='territories',id=t) for t in active])))
+    for delay in (0,4,12,24):
+        time.sleep(delay)
+        if markets()==(active,active,False):break
+    else:raise SystemExit('Coverage not confirmed')
+    guard()
+    require(not pin(active,active,False,*prices(active)),'Price mismatch')
+    print('Verified DateWise Premium: unchanged app list, all 175 territories, USD 19.99 and Apple equivalents, Manual, 55411')
+
+if __name__=='__main__':apply()
