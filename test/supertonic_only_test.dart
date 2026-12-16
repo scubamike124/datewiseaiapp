@@ -2,6 +2,7 @@
 // on-device voice cannot speak is never read by the Apple voice (flutter_tts): the reply stays on screen, the service
 // reports the voice as unavailable so the chat can say so, the conversation goes on, and the next sentence tries again.
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:fake_async/fake_async.dart';
@@ -140,6 +141,47 @@ void main() {
       expect(appleSpoken(), isEmpty);
       async.elapse(const Duration(minutes: 2));
     });
+  });
+
+  test('pre-renders only the next sentence and waits for playback completion and a natural pause', () async {
+    final pause = Completer<void>();
+    final requestedPauses = <Duration>[];
+    DeviceVoiceService.pauseFor = (duration) {
+      requestedPauses.add(duration);
+      return pause.future;
+    };
+    await service.speak('First sentence. Second sentence. Third sentence.', Coaches.ava);
+    await pumpEventQueue();
+    expect(player.played, hasLength(1));
+    expect(synth.calls.map((call) => call.text), ['First sentence.', 'Second sentence.']);
+    expect(requestedPauses, isEmpty, reason: 'the inter-sentence pause begins at actual completion');
+
+    player.finish();
+    await pumpEventQueue();
+    expect(requestedPauses.single.inMilliseconds, inInclusiveRange(300, 450));
+    expect(player.played, hasLength(1), reason: 'prepared audio must wait for the pause');
+    pause.complete();
+    await pumpEventQueue();
+    expect(player.played, hasLength(2));
+    expect(synth.calls.map((call) => call.text), ['First sentence.', 'Second sentence.', 'Third sentence.']);
+    expect(appleSpoken(), isEmpty);
+    await service.stop();
+  });
+
+  test('pre-renders a sentence arriving during playback and discards it on interruption', () async {
+    final key = Object();
+    await service.speakStreaming('First sentence. S', Coaches.ava, done: false, key: key);
+    await pumpEventQueue();
+    expect(player.played, hasLength(1));
+
+    synth.delay = const Duration(milliseconds: 20);
+    await service.speakStreaming('First sentence. Second sentence.', Coaches.ava, done: true, key: key);
+    expect(synth.calls.map((call) => call.text), ['First sentence.', 'Second sentence.']);
+
+    await service.stop();
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(player.played, hasLength(1));
+    expect(service.speaking.value, isFalse);
   });
 
   test('stop() silences the coach at once (interruption and privacy shutdown)', () async {

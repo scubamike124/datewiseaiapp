@@ -5,13 +5,20 @@ import 'package:flutter/services.dart';
 
 /// Audio that has started playing.
 class PcmPlayback {
-  PcmPlayback({required this.latency, required this.finished});
+  PcmPlayback({required this.latency, required Future<bool> finished}) {
+    this.finished = finished.whenComplete(_clock.stop);
+  }
+
+  final _clock = Stopwatch()..start();
+
+  /// Time from the playback acknowledgement to its actual completion callback.
+  Duration get elapsed => _clock.elapsed;
 
   /// Seconds between now and the first sample being heard (larger on Bluetooth).
   final double latency;
 
   /// Completes true when the audio played to its end, false when it was stopped or cut off.
-  final Future<bool> finished;
+  late final Future<bool> finished;
 }
 
 /// Plays one sentence of speech. The real one is the `dw_pcm_player` iOS plugin (AVAudioPlayer in the app's existing
@@ -87,11 +94,16 @@ class ChannelPcmPlayer implements PcmPlayer {
 
   @override
   Future<void> stop() async {
-    await _channel.invokeMethod<void>('stop');
-    for (final c in _ends.values) {
-      if (!c.isCompleted) c.complete(false);
-    }
+    // A late stop acknowledgement belongs only to the playbacks active at the call.
+    final stopping = _ends.values.toList();
     _ends.clear();
+    try {
+      await _channel.invokeMethod<void>('stop');
+    } finally {
+      for (final c in stopping) {
+        if (!c.isCompleted) c.complete(false);
+      }
+    }
   }
 
   @override

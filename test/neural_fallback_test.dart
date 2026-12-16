@@ -3,6 +3,8 @@
 // is flushed by stop() (barge-in), and is turned off for the session after repeated misses.
 
 
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -310,6 +312,38 @@ void main() {
     expect(levels, hasLength(3));
     expect(levels[0], closeTo(0.5, 1e-6));
     expect(levels[2], closeTo(0.5, 1e-6));
+  });
+
+  test('PCM completion belongs to the playback ID even while a stop acknowledgement is pending', () async {
+    const pcm = MethodChannel('datewise/test_pcm_completion');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final stopAck = Completer<void>();
+    messenger.setMockMethodCallHandler(pcm, (call) async {
+      if (call.method == 'stop') await stopAck.future;
+      return call.method == 'play' ? 0.02 : null;
+    });
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(pcm, null);
+      pcm.setMethodCallHandler(null);
+    });
+
+    final player = ChannelPcmPlayer(pcm);
+    final first = await player.play(Float32List(1), 22050, keepSession: true);
+    final stopping = player.stop();
+    final next = await player.play(Float32List(1), 22050, keepSession: true);
+    stopAck.complete();
+    await stopping;
+    expect(await first.finished, isFalse);
+
+    await messenger.handlePlatformMessage(
+      pcm.name,
+      const StandardMethodCodec().encodeMethodCall(const MethodCall('ended', {'id': 1, 'completed': true})),
+      (_) {},
+    );
+    expect(await next.finished.timeout(const Duration(seconds: 2)), isTrue);
+    final elapsed = next.elapsed;
+    await pumpEventQueue();
+    expect(next.elapsed, elapsed, reason: 'the playback timer stops at the native completion callback');
   });
 
   test('WAV bytes: 16-bit mono PCM with a correct header', () {

@@ -12,18 +12,7 @@ import 'neural_voices.dart';
 import 'pcm_player.dart';
 import 'speech_text.dart';
 
-/// The on-device neural voice, behind the same [SpeechAudioBackend] contract as the other speech-audio paths, so
-/// [DeviceVoiceService], the lip-sync driver, the sentence sequencer and barge-in are unchanged.
-///
-/// One sentence at a time: render it (a few hundred milliseconds), send its measured loudness to the avatar, play it.
-/// The service gives each sentence a start budget ([DeviceVoiceService.neuralStartTimeout], 2.5 s); a sentence whose
-/// voice is missing, not ready in time or failed is spoken by the Apple voice instead, one sentence at a time.
-///
-/// Audio plays through the app's existing audio session ([PcmPlayer] never changes its category when [keepSession]
-/// says the hands-free microphone owns it), so there is still exactly one microphone engine.
-/// A sentence the neural voice could not speak. [countsAsMiss] is false when it was not the voice's fault (a cold model
-/// that was still loading, or nothing speakable such as an emoji): the Apple voice speaks that sentence and the neural
-/// voice is not marked as failing.
+/// A sentence the on-device neural voice could not speak.
 class NeuralSpeechError extends SpeechAudioError {
   const NeuralSpeechError(super.message, {super.started, this.countsAsMiss = true, this.nothingToSay = false});
   final bool countsAsMiss;
@@ -32,6 +21,10 @@ class NeuralSpeechError extends SpeechAudioError {
   final bool nothingToSay;
 }
 
+typedef _SentenceRender = ({NeuralAudio? audio, int milliseconds, NeuralSpeechError? error});
+
+/// Renders at most one sentence ahead. Only [speak] starts audio or publishes
+/// avatar events, so pre-rendering never changes ownership of the audio session.
 class NeuralSpeechAudioBackend with WidgetsBindingObserver implements SpeechAudioBackend {
   NeuralSpeechAudioBackend({
     required this.library,
@@ -54,6 +47,15 @@ class NeuralSpeechAudioBackend with WidgetsBindingObserver implements SpeechAudi
   final _events = StreamController<SpeechAudioEvent>.broadcast();
   int _gen = 0;
   String? _lastVoice;
+  ({String voice, String text, Future<_SentenceRender> render})? _next;
+  int _renderEpoch = 0;
+  Stopwatch? _sinceCompletion;
+
+  /// Time from PCM start acknowledgement to the player's completion callback.
+  int? lastPlaybackMillis;
+
+  /// Time from the previous normal completion to the next start acknowledgement.
+  int? lastGapMillis;
 
   /// Seconds to render one second of speech for the latest sentence (real-time factor; below 1 is faster than
   /// real time) and the milliseconds it took, for diagnostics. Null before the first sentence.
@@ -68,6 +70,7 @@ class NeuralSpeechAudioBackend with WidgetsBindingObserver implements SpeechAudi
   @override
   void didHaveMemoryPressure() {
     _warming.clear();
+    _clearPrefetch();
     unawaited(_synth.unloadAll());
   }
 
@@ -108,16 +111,35 @@ class NeuralSpeechAudioBackend with WidgetsBindingObserver implements SpeechAudi
     if (paths != null) await _synth.load(voice, paths);
   }
 
+  void preRenderNext(String voice, String text) {
+    if (_next != null) return;
+    final model = NeuralVoices.byId(voice);
+    if (model == null || !_synth.isLoaded(voice) || !library.isInstalled(model)) return;
+    _next = (voice: voice, text: text, render: _render(model, text, _renderEpoch));
+  }
+
+  void _clearPrefetch() {
+    _next = null;
+    _renderEpoch++;
+  }
+
   @override
   Future<void> speak({required String text, String? voice, required String language, required double rate, required double pitch}) async {
     final gen = ++_gen;
     _lastVoice = voice;
-    unawaited(_run(gen, NeuralVoices.byId(voice), text));
+    final next = _next;
+    _next = null;
+    final render = next != null && next.voice == voice && next.text == text
+        ? next.render
+        : _render(NeuralVoices.byId(voice), text, _renderEpoch);
+    unawaited(_run(gen, render));
   }
 
   @override
   Future<void> stop() async {
     _gen++;
+    _clearPrefetch();
+    _sinceCompletion = null;
     await _player.stop();
   }
 
@@ -125,47 +147,69 @@ class NeuralSpeechAudioBackend with WidgetsBindingObserver implements SpeechAudi
     if (gen == _gen && !_events.isClosed) _events.add(e);
   }
 
-  Future<void> _run(int gen, NeuralVoice? voice, String text) async {
-    var started = false;
+  Future<_SentenceRender> _render(NeuralVoice? voice, String text, int epoch) async {
+    _SentenceRender failed(NeuralSpeechError error) => (audio: null, milliseconds: 0, error: error);
     try {
       final paths = voice == null ? null : library.pathsOf(voice);
       if (voice == null || paths == null) {
-        return _emit(gen, const NeuralSpeechError('neural voice is not installed', countsAsMiss: false));
+        return failed(const NeuralSpeechError('neural voice is not installed', countsAsMiss: false));
       }
       final spoken = NeuralSpeechText.prepare(text);
-      // Nothing to say (an emoji, only symbols): the Apple voice handles the sentence; this is not a failure.
       if (spoken.isEmpty) {
-        return _emit(gen, const NeuralSpeechError('nothing speakable', countsAsMiss: false, nothingToSay: true));
+        return failed(const NeuralSpeechError('nothing speakable', countsAsMiss: false, nothingToSay: true));
+      }
+      if (!_synth.isLoaded(voice.id) && !await _synth.load(voice, paths)) {
+        return failed(const NeuralSpeechError('neural voice could not be loaded', countsAsMiss: false));
+      }
+      if (epoch != _renderEpoch) {
+        return failed(const NeuralSpeechError('neural render canceled', countsAsMiss: false));
       }
       final clock = Stopwatch()..start();
-      final cold = !_synth.isLoaded(voice.id);
-      if (!await _synth.load(voice, paths)) {
-        // A load that fails or is slow is the cold start, not a render failure: it is counted only when warm.
-        return _emit(gen, NeuralSpeechError('neural voice could not be loaded', countsAsMiss: !cold));
-      }
-      if (gen != _gen) return;
       final rendered = await _synth.synthesize(voice, text: spoken);
+      clock.stop();
+      if (rendered == null) {
+        return failed(NeuralSpeechError('neural voice failed to render', countsAsMiss: _synth.isLoaded(voice.id)));
+      }
+      if (rendered.samples.isEmpty) {
+        return failed(const NeuralSpeechError('neural voice made no audio', countsAsMiss: false));
+      }
+      return (
+        audio: NeuralAudio(atSpeakingLevel(rendered.samples), rendered.sampleRate),
+        milliseconds: clock.elapsedMilliseconds,
+        error: null,
+      );
+    } catch (e) {
+      return failed(NeuralSpeechError('$e'));
+    }
+  }
+
+  Future<void> _run(int gen, Future<_SentenceRender> render) async {
+    var started = false;
+    try {
+      final result = await render;
       if (gen != _gen) return;
-      // Null because the model was unloaded or replaced meanwhile (memory warning, another voice) is not a failure.
-      if (rendered == null) return _emit(gen, NeuralSpeechError('neural voice failed to render', countsAsMiss: _synth.isLoaded(voice.id)));
-      final audio = NeuralAudio(atSpeakingLevel(rendered.samples), rendered.sampleRate);
-      if (audio.samples.isEmpty) return _emit(gen, const NeuralSpeechError('neural voice made no audio', countsAsMiss: false));
-      lastRenderMillis = clock.elapsedMilliseconds;
-      lastRealTimeFactor = audio.seconds == 0 ? null : clock.elapsedMilliseconds / 1000 / audio.seconds;
-      debugPrint('DateWise neural voice ${voice.id}: $lastRenderMillis ms for ${audio.seconds.toStringAsFixed(2)} s of speech');
+      if (result.error case final error?) return _emit(gen, error);
+      final audio = result.audio!;
+      lastRenderMillis = result.milliseconds;
+      lastRealTimeFactor = audio.seconds == 0 ? null : result.milliseconds / 1000 / audio.seconds;
 
       final hop = math.max(1, (audio.sampleRate * 0.01).round());
       _emit(gen, SpeechAudioLevels(0, hop / audio.sampleRate, levelsOf(audio.samples, hop)));
       _emit(gen, const SpeechAudioSynthesized());
 
       final playback = await _player.play(audio.samples, audio.sampleRate, keepSession: _keepSession());
-      if (gen != _gen) {
-        unawaited(_player.stop());
-        return;
-      }
+      // stop() already told the player to stop. A late acknowledgement must not stop newer audio.
+      if (gen != _gen) return;
+      lastGapMillis = _sinceCompletion?.elapsedMilliseconds;
+      _sinceCompletion = null;
       started = true;
       _emit(gen, SpeechAudioStarted(latency: playback.latency));
       final completed = await playback.finished;
+      if (gen != _gen) return;
+      lastPlaybackMillis = playback.elapsed.inMilliseconds;
+      if (completed) _sinceCompletion = Stopwatch()..start();
+      debugPrint('DateWise neural playback: synthesis=$lastRenderMillis ms, '
+          'playback=$lastPlaybackMillis ms, previous gap=$lastGapMillis ms, completed=$completed');
       _emit(gen, SpeechAudioDone(interrupted: !completed));
     } catch (e) {
       _emit(gen, NeuralSpeechError('$e', started: started));
@@ -206,6 +250,7 @@ class NeuralSpeechAudioBackend with WidgetsBindingObserver implements SpeechAudi
 
   Future<void> dispose() async {
     _gen++;
+    _clearPrefetch();
     try {
       WidgetsBinding.instance.removeObserver(this);
     } catch (_) {}

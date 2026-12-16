@@ -375,6 +375,7 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
           ..start();
         _audioLatency = latency;
         _armEndWatchdog();
+        if (_reply case final reply?) _preRenderNext(reply);
       case SpeechAudioLevels(:final t0, :final hop, :final values):
         lipSync.addLevels(t0, hop, values);
         final end = t0 + values.length * hop;
@@ -395,6 +396,7 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
         _audioWatchdog?.cancel();
         _audioEndWatchdog?.cancel();
         _fallback = null;
+        _audioClock.stop();
         _chunkEnded(ok: !interrupted);
       case final SpeechAudioError error:
         _audioFailure(
@@ -825,6 +827,19 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
       reply.source = ready;
     }
     reply.add(done: done);
+    _preRenderNext(reply);
+  }
+
+  void _preRenderNext(_ReplySpeech reply) {
+    final audio = _audio;
+    final playing = reply.playing;
+    final language = reply.playingLanguage;
+    if (audio is! NeuralSpeechAudioBackend || reply.gen != _generation ||
+        _audioGeneration != _generation || !_audioClock.isRunning || _chunkDone == null ||
+        playing == null || language == null || playing + 1 >= reply.chunks.length) return;
+    final next = reply.chunks[playing + 1].text;
+    final nextLanguage = ReplyLanguage.detect(next, fallback: language);
+    audio.preRenderNext(NeuralSpeechAudioBackend.voiceIdFor(reply.coach, nextLanguage), next);
   }
 
   @override
@@ -880,8 +895,13 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
     for (var i = 0;; i++) {
       final ok = completer == null ? false : await completer.future;
       if (!ok || gen != _generation) return;
-      // A streamed reply may not have its next sentence yet: wait for it (the pause is then already over).
       final waited = i + 1 >= reply.chunks.length;
+      // Start the pause at actual playback completion, even if the next streamed
+      // sentence has not arrived. Do not stack a second pause on a late sentence.
+      final gap = reply.chunks[i].pause;
+      final neuralPause = _audio is NeuralSpeechAudioBackend && _audioGeneration == gen && (!waited || !reply.done)
+          ? pauseFor(gap == Duration.zero ? SpeechText.sentencePause : gap)
+          : null;
       if (!await reply.waitFor(i + 1)) {
         // The reply ended with the chunk just spoken.
         if (gen == _generation) {
@@ -891,7 +911,11 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
         return;
       }
       if (gen != _generation) return;
-      if (!waited) await pauseFor(reply.chunks[i].pause);
+      if (neuralPause != null) {
+        await neuralPause;
+      } else if (!waited) {
+        await pauseFor(gap);
+      }
       if (gen != _generation) return;
       final nextLanguage = ReplyLanguage.detect(reply.chunks[i + 1].text, fallback: currentLanguage);
       if (nextLanguage != currentLanguage) {
@@ -911,6 +935,7 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
       CoachVoiceProfile profile, Coach coach) async {
     final text = reply.chunks[i].text;
     reply.playing = i;
+    reply.playingLanguage = language;
     // Unknown while a streamed reply is still arriving: the speaking state then stays on until it ends.
     _lastChunk = reply.done && i == reply.chunks.length - 1;
     _chunkDone = Completer<bool>();
@@ -1176,6 +1201,7 @@ class _ReplySpeech {
 
   /// The chunk playing now.
   int? playing;
+  CoachLanguage? playingLanguage;
   Completer<void>? _more;
 
   /// More chunks (or the end) arrived: wakes [waitFor].
