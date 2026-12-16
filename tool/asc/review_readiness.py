@@ -93,3 +93,21 @@ for candidate in builds:
 import bundle_facts
 print('Processed Apple evidence',bundle_facts.inspect(call,'0d4e4eb0-ec69-4702-87bc-fbb99a82e6ad',
     'com.datewise.datewiseAi','23987624dc87169f8231035a02248e97d8a0b74ea76150bc83919905fb819ce5'))
+
+# Aggregate access only. Do not log identities, device identifiers or invitation URLs.
+from collections import Counter
+bid='0d4e4eb0-ec69-4702-87bc-fbb99a82e6ad'
+groups=read('/v1/betaGroups',**{'filter[app]':APP,'fields[betaGroups]':'name,isInternalGroup,publicLinkEnabled,hasAccessToAllBuilds','limit':'100'})
+if groups is not None:
+    print('Group counts',len(groups),'public link enabled',sum(bool(g['attributes'].get('publicLinkEnabled')) for g in groups))
+    for group in groups:
+        if group['attributes'].get('name')=='Owner' and group['attributes'].get('isInternalGroup'):
+            people=read('/v1/betaGroups/'+group['id']+'/betaTesters',**{'fields[betaTesters]':'state','limit':'100'})
+            if people is not None:
+                print('Owner enrollment states',dict(Counter(p['attributes'].get('state') for p in people)))
+for title,filters in [('specific build',{'filter[builds]':bid}),('DateWise',{'filter[apps]':APP})]:
+    people=read('/v1/betaTesters',**filters,**{'fields[betaTesters]':'state,appDevices','limit':'200'})
+    if people is None:continue
+    print(title,'enrollment states',dict(Counter(p['attributes'].get('state') for p in people)),
+          'iPad records',sum(1 for p in people for d in p['attributes'].get('appDevices') or []
+                             if (d.get('model') or '').lower().startswith('ipad')))
