@@ -11,10 +11,11 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
+          fetch-depth: 3
       - name: Confirm exact approved application source
         run: |
-          test "$(git rev-parse HEAD^)" = c922b13d0187546d85b7c2eda5094ea18f907f5e
-          git diff --exit-code HEAD^ HEAD -- . ':(exclude).github/workflows/ios-sim-release-e2e.yml'
+          git merge-base --is-ancestor c922b13d0187546d85b7c2eda5094ea18f907f5e HEAD
+          git diff --exit-code c922b13d0187546d85b7c2eda5094ea18f907f5e HEAD -- . ':(exclude).github/workflows/ios-sim-release-e2e.yml'
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
         with:
           channel: stable
@@ -26,10 +27,42 @@ jobs:
           python3 tool/voices/verify_accepted.py assets/voices
           flutter pub get
           flutter build ios --debug --simulator --no-codesign --build-name=2.0.1 --build-number=55411
+      - name: Install pinned Maestro for real app navigation
+        run: |
+          archive="$RUNNER_TEMP/maestro.zip"
+          curl -fsSL --retry 2 --proto '=https' \
+            https://github.com/mobile-dev-inc/Maestro/releases/download/cli-2.13.0/maestro.zip -o "$archive"
+          printf '%s  %s\n' ccc536679ed35e3a84b7e9e5c364f2371204c291fb331fec8c00e3e496dda5ff "$archive" | shasum -a 256 --check
+          unzip -q "$archive" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/maestro/bin" >> "$GITHUB_PATH"
       - name: Capture genuine screenshots on iPhone and iPad
         run: |
           set -euo pipefail
           mkdir -p screenshots
+          cat > "$RUNNER_TEMP/store-screens.yaml" <<'FLOW'
+          appId: com.datewise.datewiseAi
+          ---
+          - scrollUntilVisible:
+              element: "Get started|Empezar|Comenzar"
+              direction: DOWN
+          - tapOn: "Get started|Empezar|Comenzar"
+          - tapOn: "A stronger profile|Un perfil más atractivo"
+          - tapOn: "Continue|Continuar"
+          - tapOn: "(?s)^${LANGUAGE}.*"
+          - tapOn: "Continue|Continuar"
+          - tapOn: "I am 18 or older|Tengo 18 años o más"
+          - tapOn: "Continue|Continuar"
+          - scrollUntilVisible:
+              element: "Chat with Ava|Chatear con Sofía"
+              direction: DOWN
+          - takeScreenshot: "${PREFIX}-onboarding-coaches"
+          - tapOn: "Chat with Ava|Chatear con Sofía"
+          - tapOn: "Close|Cerrar"
+          - tapOn: "Coaches tab|Pestaña Coaches"
+          - takeScreenshot: "${PREFIX}-coaches"
+          - tapOn: "Home tab|Pestaña Inicio"
+          - takeScreenshot: "${PREFIX}-home"
+          FLOW
           xcrun simctl list devices available -j > "$RUNNER_TEMP/devices.json"
           python3 - "$RUNNER_TEMP/devices.json" > "$RUNNER_TEMP/targets" <<'PY'
           import json, re, sys
@@ -48,7 +81,9 @@ jobs:
             xcrun simctl install "$udid" build/ios/iphonesimulator/Runner.app
             xcrun simctl status_bar "$udid" override --time '9:41' --dataNetwork wifi --wifiMode active --wifiBars 3 --batteryState unplugged --batteryLevel 100
             for lang in en es; do
-              if [[ "$lang" = en ]]; then locale=en_US; else locale=es_MX; fi
+              if [[ "$lang" = en ]]; then locale=en_US; language=English; else locale=es_MX; language=Español; fi
+              xcrun simctl uninstall "$udid" com.datewise.datewiseAi
+              xcrun simctl install "$udid" build/ios/iphonesimulator/Runner.app
               xcrun simctl terminate "$udid" com.datewise.datewiseAi 2>/dev/null || true
               xcrun simctl spawn "$udid" defaults write NSGlobalDomain AppleLanguages -array "$lang"
               xcrun simctl spawn "$udid" defaults write NSGlobalDomain AppleLocale "$locale"
@@ -56,6 +91,10 @@ jobs:
               sleep 12
               xcrun simctl io "$udid" screenshot "screenshots/$kind-$lang.png"
               sips -g pixelWidth -g pixelHeight "screenshots/$kind-$lang.png"
+              if ! MAESTRO_CLI_NO_ANALYTICS=true maestro --device "$udid" test \
+                -e LANGUAGE="$language" -e PREFIX="$PWD/screenshots/$kind-$lang" "$RUNNER_TEMP/store-screens.yaml"; then
+                echo "::warning::Native navigation stopped for $kind $lang; preserving genuine captures already made."
+              fi
             done
             xcrun simctl shutdown "$udid"
           done < "$RUNNER_TEMP/targets"
