@@ -72,3 +72,7 @@ for candidate in builds:
         params={"filter[build]": candidate["id"], "limit": "1"})
     count = payload.get("meta", {}).get("paging", {}).get("total") if status == 200 else None
     print("TestFlight submitted crash reports for candidate", candidate["id"], "HTTP", status, "count", count)
+
+import beta_facts
+for candidate in builds:
+    print('TestFlight live build evidence', beta_facts.fetch(call,candidate))
