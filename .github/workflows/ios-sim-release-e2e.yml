@@ -6,12 +6,16 @@ permissions:
 jobs:
   capture:
     runs-on: macos-latest
-    timeout-minutes: 45
+    timeout-minutes: 27
+    strategy:
+      fail-fast: false
+      matrix:
+        device: [iphone, ipad]
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
-          fetch-depth: 4
+          fetch-depth: 5
       - name: Confirm exact approved application source
         run: |
           git merge-base --is-ancestor c922b13d0187546d85b7c2eda5094ea18f907f5e HEAD
@@ -35,7 +39,9 @@ jobs:
           printf '%s  %s\n' ccc536679ed35e3a84b7e9e5c364f2371204c291fb331fec8c00e3e496dda5ff "$archive" | shasum -a 256 --check
           unzip -q "$archive" -d "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/maestro/bin" >> "$GITHUB_PATH"
-      - name: Capture genuine screenshots on iPhone and iPad
+      - name: Capture genuine screenshots
+        env:
+          TARGET_DEVICE: ${{ matrix.device }}
         run: |
           set -euo pipefail
           mkdir -p screenshots
@@ -65,9 +71,11 @@ jobs:
           FLOW
           xcrun simctl list devices available -j > "$RUNNER_TEMP/devices.json"
           python3 - "$RUNNER_TEMP/devices.json" > "$RUNNER_TEMP/targets" <<'PY'
-          import json, re, sys
+          import json, os, re, sys
           ios = [(tuple(map(int, re.findall(r"\d+", k))), v) for k, v in json.load(open(sys.argv[1]))["devices"].items() if ".iOS-" in k]
           for kind, pattern in [('iphone', r'iPhone (1[6-9]) Pro Max'), ('ipad', r'iPad Pro 13-inch .*')]:
+              if kind != os.environ["TARGET_DEVICE"]:
+                  continue
               candidates = [(v, d) for v, ds in ios for d in ds if re.fullmatch(pattern, d['name'])]
               if not candidates:
                   raise SystemExit(f"No supported {kind} simulator found")
@@ -91,7 +99,7 @@ jobs:
               sleep 12
               xcrun simctl io "$udid" screenshot "screenshots/$kind-$lang.png"
               sips -g pixelWidth -g pixelHeight "screenshots/$kind-$lang.png"
-              if ! MAESTRO_CLI_NO_ANALYTICS=true maestro --device "$udid" test \
+              if ! MAESTRO_CLI_NO_ANALYTICS=true perl -e 'alarm shift; exec @ARGV' 85 maestro --device "$udid" test \
                 -e LANGUAGE="$language" -e PREFIX="$PWD/screenshots/$kind-$lang" "$RUNNER_TEMP/store-screens.yaml"; then
                 echo "::warning::Native navigation stopped for $kind $lang; preserving genuine captures already made."
               fi
@@ -102,6 +110,6 @@ jobs:
       - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         if: always()
         with:
-          name: datewise-55411-native-screenshots
+          name: datewise-55411-native-screenshots-${{ matrix.device }}
           path: screenshots/
           if-no-files-found: error
