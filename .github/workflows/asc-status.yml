@@ -21,7 +21,7 @@ permissions:
 
 jobs:
   status:
-    name: Check scoped DateWise API access
+    name: Inspect Apple monthly plan and price equivalents
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -44,4 +44,4 @@ jobs:
           [[ "$BUILD" =~ ^[0-9]{5}$ ]] || { echo "::error::build_number must be 5 digits"; exit 1; }
           test "$BUILD" = 55411
           test "$PREPARE_DRAFT" = false
-          "$RUNNER_TEMP/asc-status/bin/python" tool/asc/scoped_access.py | tee -a "$GITHUB_STEP_SUMMARY"
+          "$RUNNER_TEMP/asc-status/bin/python" tool/asc/premium.py | tee -a "$GITHUB_STEP_SUMMARY"

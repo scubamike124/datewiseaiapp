@@ -1,0 +1,60 @@
+"""DateWise draft Premium coverage only. No build, release, or app availability writes."""
+import hashlib,json,os,re
+from scoped_access import APP,BUILD,SUB,VERSION,get,require
+
+app='/v1/apps/'+APP
+sub='/v1/subscriptions/'+SUB
+def link(row,key):
+    return row['relationships'][key]['data']['id']
+def fingerprint(data):
+    return hashlib.sha256(json.dumps(data,sort_keys=True,separators=(',',':')).encode()).hexdigest()
+def guard():
+    versions=get(app+'/appStoreVersions',**{'filter[platform]':'IOS','filter[versionString]':'2.0.1'})['data']
+    require(len(versions)==1 and versions[0]['id']==VERSION and versions[0]['attributes']['releaseType']=='MANUAL'
+            and versions[0]['attributes']['appVersionState']=='PREPARE_FOR_SUBMISSION','Unexpected version')
+    b=get('/v1/appStoreVersions/'+VERSION+'/build')['data']
+    require(b['id']==BUILD and b['attributes']['version']=='55411' and b['attributes']['processingState']=='VALID','Unexpected build')
+    groups=get(app+'/subscriptionGroups',limit=50)['data']
+    require('22611877' in [r['id'] for r in groups],'Wrong group')
+    rows=get('/v1/subscriptionGroups/22611877/subscriptions',limit=50)['data']
+    require([r['id'] for r in rows if r['attributes']['productId']=='datewise_premium_monthly' and
+             r['attributes']['subscriptionPeriod']=='ONE_MONTH' and r['attributes']['state']=='READY_TO_SUBMIT']==[SUB],'Wrong SKU or subscription is live')
+def markets():
+    aa=get(app+'/appAvailabilityV2')['data']['id']
+    ts=get('/v2/appAvailabilities/'+aa+'/territoryAvailabilities',include='territory',limit=200)['data']
+    active=sorted(link(r,'territory') for r in ts if r['attributes']['available'])
+    require(len(active)==len(set(active))==175 and 'USA' in active,'App markets changed')
+    plans=get(sub+'/planAvailabilities')['data']
+    print('Plan types',[r['attributes']['planType'] for r in plans])
+    matches=[r for r in plans if r['attributes']['planType']=='MONTHLY']
+    require(len(matches)==1,'Ambiguous monthly plan')
+    plan=matches[0]
+    current=sorted(i['id'] for i in get('/v1/subscriptionPlanAvailabilities/'+plan['id']+'/availableTerritories',limit=200)['data'])
+    require(set(current)<=set(active) and 'USA' in current,'Unexpected subscription markets')
+    new=plan['attributes']['availableInNewTerritories']
+    print('App',len(active),fingerprint(active),'monthly',len(current),fingerprint(current),'future',new)
+    if len(current)<10:print('Existing monthly territories',current)
+    return active,current,new
+def prices(active):
+    prices=get(sub+'/prices',include='territory,subscriptionPricePoint',limit=200)
+    points={i['id']:i['attributes']['customerPrice'] for i in prices['included'] if i['type']=='subscriptionPricePoints'}
+    by={}
+    for r in prices['data']:
+        t=link(r,'territory')
+        require(t not in by and r['attributes'].get('planType') in (None,'MONTHLY'),'Unexpected price schedule')
+        by[t]=link(r,'subscriptionPricePoint')
+    require(points[by['USA']]=='19.99','US price changed')
+    print('USD 19.99 verified, scheduled territories',len(by))
+    equal=get('/v1/subscriptionPricePoints/'+by['USA']+'/equalizations',include='territory',limit=200)['data']
+    eq={link(r,'territory'):r['id'] for r in equal}
+    require(len(eq)==len(equal),'Ambiguous equivalents')
+    eq['USA']=by['USA']
+    missing=sorted(set(active)-by.keys())
+    changed=sorted(t for t in by if t in active and by[t]!=eq.get(t))
+    print('Apple equivalents',len(eq),'unpriced',len(missing),'different',len(changed),'without equivalent',len(set(active)-eq.keys()))
+    print('Price map',fingerprint(by),'equivalent map',fingerprint(eq))
+    return by,eq
+if __name__=='__main__':
+    guard()
+    active,current,new=markets()
+    prices(active)
