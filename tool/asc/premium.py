@@ -77,8 +77,7 @@ def pin(active,current,new,by,eq,amounts):
     return sorted(diff)
 
 def post(resource,attributes,relationships):
-    import time,urllib.request,urllib.error,jwt
-    from api_signing import API,OPENER
+    from api_signing import call,codes
     require(resource in ('subscriptionPrices','subscriptionPlanAvailabilities'),'Out of scope')
     require(os.environ.get('GITHUB_REPOSITORY')=='scubamike124/datewiseaiapp' and
             os.environ.get('GITHUB_REF')=='refs/heads/codex/datewise-55411-premium' and
@@ -86,25 +85,16 @@ def post(resource,attributes,relationships):
             os.environ.get('PREPARE_DRAFT')=='true' and os.environ.get('BUILD')=='55411','Unauthorized execution context')
     guard()
     path='/v1/'+resource
-    now=int(time.time())
-    token=jwt.encode(dict(iss=os.environ['ASC_ISSUER_ID'].strip(),iat=now,exp=now+90,
-        aud='appstoreconnect-v1',scope=['POST '+path]),os.environ['ASC_KEY_P8'].replace('\\n','\n'),
-        algorithm='ES256',headers=dict(kid=os.environ['ASC_KEY_ID'].strip(),typ='JWT'))
+    # Reuse the established draft client for writes. Apple scope filters are for reads.
     body=dict(data=dict(type=resource,attributes=attributes,relationships=relationships))
-    req=urllib.request.Request(API+path,headers={'Authorization':'Bearer '+token,'Content-Type':'application/json'},
-        data=json.dumps(body).encode(),method='POST')
-    try:
-        with OPENER.open(req,timeout=30) as r:
-            require(r.status==201 and json.load(r)['data']['type']==resource,'Unexpected Apple response')
-            print('Accepted by Apple',resource,r.status)
-    except urllib.error.HTTPError as e:
-        try:
-            errors=json.load(e).get('errors',[])
-            print('Apple error codes',[str(x.get('code',''))[:80] for x in errors[:4]])
-            print('Apple details',[str(x.get('detail',''))[:180] for x in errors[:2]])
-        except Exception:pass
-        raise SystemExit('Apple refused '+resource+' HTTP '+str(e.code)) from None
-    except Exception:raise SystemExit('Unknown result, read back before any retry') from None
+    status,doc=call('POST',path,body=body)
+    if status!=201:
+        print('Apple error codes',codes(doc))
+        for e in doc.get('errors',[])[:2]:
+            print('Apple response',str(e.get('detail',''))[:180])
+        raise SystemExit('Apple did not confirm '+resource+' HTTP '+str(status))
+    require(doc['data']['type']==resource,'Unexpected response')
+    print('Accepted by Apple',resource,status)
 
 def relation(kind,identifier):
     return dict(data=dict(type=kind,id=identifier))
