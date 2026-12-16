@@ -83,3 +83,9 @@ for candidate in builds:
 import beta_facts
 for candidate in builds:
     print('TestFlight live build evidence', beta_facts.fetch(call,candidate))
+
+for candidate in builds:
+    code, result = call('GET',f'/v1/apps/{APP}/betaFeedbackScreenshotSubmissions',
+        params={'filter[build]':candidate['id'],'limit':'1'})
+    print('TestFlight screenshot count', candidate['id'], 'HTTP',code,
+        result.get('meta',{}).get('paging',{}).get('total') if code==200 else None)
