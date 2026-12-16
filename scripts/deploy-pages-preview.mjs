@@ -7,20 +7,27 @@ import { spawnSync } from "node:child_process";
 import path from "node:path";
 
 const project = "datewise-site";
-const branch = "datewise-security-preview";
 const [requested, wrangler, ...flags] = process.argv.slice(2);
+const supportOnly = flags.includes("--support-only");
+const branch = supportOnly ? "datewise-support-preview" : "datewise-security-preview";
 const account = process.env.CLOUDFLARE_ACCOUNT_ID?.trim();
 const token = process.env.CLOUDFLARE_API_TOKEN?.trim();
 const checks = ["/", "/privacy-policy", "/terms-of-service", "/privacy-es.html", "/terms-es.html",
-  "/support.html", "/support-es.html", "/es/support.html", "/app.html", "/flutter_bootstrap.js", "/main.dart.js"];
+  "/support.html", "/support-es.html", "/es/support.html"];
+if (!supportOnly) checks.push("/app.html", "/flutter_bootstrap.js", "/main.dart.js");
 const expected = ["content-security-policy", "x-content-type-options", "permissions-policy", "referrer-policy"];
 
 async function main() {
   assert(requested && wrangler && path.isAbsolute(wrangler) &&
-    (flags.length === 0 || (flags.length === 1 && flags[0] === "--create-isolated-project")),
-    "Usage: deploy-pages-preview.mjs CANDIDATE /absolute/wrangler [--create-isolated-project]");
+    (flags.length === 0 || (flags.length === 1 && ["--create-isolated-project", "--support-only"].includes(flags[0]))),
+    "Usage: deploy-pages-preview.mjs CANDIDATE /absolute/wrangler [--support-only|--create-isolated-project]");
   assert(/^[a-f0-9]{32}$/i.test(account ?? "") && token, "LaunchReady Pages runtime credentials are not available.");
   const root = await realpath(requested);
+  if (supportOnly) {
+    const entries = await readdir(root);
+    assert(!entries.some((name) => /^(?:app\.html|main\.dart\.js|flutter_)/.test(name)),
+      "A support-only preview must not contain a web app bundle.");
+  }
   const hash = createHash("sha256");
   const allowed = /^(?:_headers|_redirects|index\.html|app\.html|favicon\.png|manifest\.json|version\.json|flutter_(?:bootstrap|service_worker)\.js|main\.dart\.js|(?:privacy|terms|support)(?:-es)?\.html|privacy-policy\.html|terms-of-service\.html|es\/support\.html|(?:assets|icons|fonts|img)\/[\w./-]+)$/;
   async function inventory(dir, prefix = "") {
@@ -98,10 +105,10 @@ async function main() {
     assert(response.status === 200 && new URL(response.url).origin === url.origin, `Preview route failed: ${route}.`);
     for (const header of expected) assert(response.headers.get(header), `Preview header missing at ${route}: ${header}.`);
     assert(response.headers.get("x-robots-tag")?.includes("noindex"), `Preview indexing policy missing at ${route}.`);
-    if (route === "/es/support.html") {
+    if (route === "/support.html" || route === "/es/support.html") {
       const actual = Buffer.from(await response.arrayBuffer());
-      assert(actual.equals(await readFile(path.join(root, "es/support.html"))),
-        "Preview Spanish support route served unexpected content.");
+      assert(actual.equals(await readFile(path.join(root, route.slice(1)))),
+        `Preview support route served unexpected content: ${route}.`);
     } else {
       await response.body?.cancel();
     }

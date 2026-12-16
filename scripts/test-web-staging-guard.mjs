@@ -46,6 +46,14 @@ try {
   assert.match(spanish, /<html lang="es">/);
   assert.equal(spanish, readFileSync(path.join(x.out, "support-es.html"), "utf8"));
   assert.doesNotMatch(english + spanish, /href="https:\/\/datewise-legal\.lovable\.app/);
+  const supportOut = path.join(fixture, "support-only");
+  const support = spawnSync("bash",
+    [path.join(root, "scripts/stage-pages-preview.sh"), "--support-only", supportOut],
+    { cwd: root, encoding: "utf8" });
+  assert.equal(support.status, 0, support.stderr);
+  assert.equal(readFileSync(path.join(supportOut, "index.html"), "utf8"), english);
+  assert.equal(readFileSync(path.join(supportOut, "es/support.html"), "utf8"), spanish);
+  assert(!existsSync(path.join(supportOut, "app.html")));
   console.log("PASS: stale version rejected, incomplete bundle rejected, synthetic complete fixture staged.");
 } finally {
   rmSync(fixture,{recursive:true,force:true});

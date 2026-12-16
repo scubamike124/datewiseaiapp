@@ -275,7 +275,8 @@ test('concurrency: each response carries its own request origin, even when reque
     return h.body;
   });
   const env = makeEnv({}, { ai });
-  const origins = ['https://datewiseai.com', 'https://www.datewiseai.com', 'https://datewiseai.pages.dev', 'https://pr-9.datewiseai.pages.dev'];
+  const origins = ['https://datewiseai.com', 'https://www.datewiseai.com', 'https://datewiseai.pages.dev', 'https://pr-9.datewiseai.pages.dev',
+    'https://datewise-site.pages.dev', 'https://datewise-security-preview.datewise-site.pages.dev'];
   const pending = [];
   for (const origin of origins) {
     const jws = await sign({ originalTransactionId: otid() });

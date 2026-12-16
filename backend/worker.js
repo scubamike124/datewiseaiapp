@@ -30,6 +30,8 @@ const ALLOWED_ORIGINS = new Set([
   'https://datewiseai.com',
   'https://www.datewiseai.com',
   'https://datewiseai.pages.dev',
+  'https://datewise-site.pages.dev',
+  'https://datewise-security-preview.datewise-site.pages.dev',
 ]);
 
 function isAllowedOrigin(origin) {

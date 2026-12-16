@@ -25,6 +25,15 @@ scripts/stage-pages-preview.sh build/web /private/datewise-pages-preview
 node scripts/deploy-pages-preview.mjs /private/datewise-pages-preview /absolute/wrangler
 ```
 
+For a support-only repair, run the following instead. This uses the existing
+project's separate `datewise-support-preview` branch and checks both support
+pages against the exact staged HTML. It does not publish the app shell.
+
+```sh
+scripts/stage-pages-preview.sh --support-only /private/datewise-support-preview
+node scripts/deploy-pages-preview.mjs /private/datewise-support-preview /absolute/wrangler --support-only
+```
+
 Verify the returned hash-specific Pages URL over TLS. Check the landing and
 Flutter app in Safari, all six English and Spanish legal/support pages,
 security headers, font/image requests, and app startup. Use an approved test

@@ -4,8 +4,9 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 
-const [root, miniflarePath] = process.argv.slice(2);
-assert(root && miniflarePath, "Usage: test-pages-preview.mjs CANDIDATE /absolute/miniflare/index.js");
+const [root, miniflarePath, mode] = process.argv.slice(2);
+assert(root && miniflarePath, "Usage: test-pages-preview.mjs CANDIDATE /absolute/miniflare/index.js [--support-only]");
+assert(mode === undefined || mode === "--support-only", "Unknown preview test mode.");
 const { Miniflare } = await import(pathToFileURL(miniflarePath));
 const origin = "https://datewise-fixture.pages.dev";
 const runtime = new Miniflare({ workers: [{ config: {
@@ -22,6 +23,11 @@ const files = {
   "/support-es.html": "support-es.html", "/es/support.html": "es/support.html", "/flutter_bootstrap.js": "flutter_bootstrap.js", "/main.dart.js": "main.dart.js",
   "/assets/AssetManifest.bin.json": "assets/AssetManifest.bin.json",
 };
+if (mode === "--support-only") {
+  for (const route of ["/app.html", "/flutter_bootstrap.js", "/main.dart.js", "/assets/AssetManifest.bin.json"]) {
+    delete files[route];
+  }
+}
 try {
   for (const [route, file] of Object.entries(files)) {
     let url = new URL(route, origin);
