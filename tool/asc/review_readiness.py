@@ -1,0 +1,61 @@
+"""Read-only App Store Connect release status for DateWise 2.0.1."""
+from api_signing import call
+
+APP = "6780110141"
+
+
+def read(path, **params):
+    code, body = call("GET", path, params=params)
+    if code != 200:
+        print(path, "HTTP", code, [r.get("code") for r in body.get("errors", [])])
+        return None
+    return body.get("data")
+
+
+def attributes(row, *keys):
+    attrs = (row or {}).get("attributes", {})
+    return {k: attrs.get(k) for k in keys}
+
+
+versions = read(f"/v1/apps/{APP}/appStoreVersions", **{
+    "filter[versionString]": "2.0.1", "filter[platform]": "IOS",
+}) or []
+print("Matching versions", len(versions))
+builds = read("/v1/builds", **{"filter[app]": APP, "filter[version]": "55411"}) or []
+for build in builds:
+    print("Candidate", attributes(build, "version", "processingState", "expired", "buildAudienceType"))
+for version in versions:
+    root = f"/v1/appStoreVersions/{version['id']}"
+    print("Version", version["id"], attributes(version, "appStoreState", "appVersionState", "releaseType"))
+    print("Attached build", attributes(read(root + "/build"), "version", "processingState"))
+    review = read(root + "/appStoreReviewDetail")
+    if review:
+        values = review["attributes"]
+        print("Review details", {k: bool(values.get(k)) for k in
+              ("contactFirstName", "contactLastName", "contactEmail", "contactPhone", "notes")},
+              "demo required", values.get("demoAccountRequired"))
+    for loc in read(root + "/appStoreVersionLocalizations", limit="50") or []:
+        attr = loc["attributes"]
+        print("Version locale", attr.get("locale"), "support", attr.get("supportUrl"),
+              "description/keywords/whatsNew", [bool(attr.get(k)) for k in ("description", "keywords", "whatsNew")])
+        sets = read(f"/v1/appStoreVersionLocalizations/{loc['id']}/appScreenshotSets", limit="50") or []
+        for item in sets:
+            shots = read(f"/v1/appScreenshotSets/{item['id']}/appScreenshots", limit="50") or []
+            print("Screenshots", attr.get("locale"), item["attributes"].get("screenshotDisplayType"),
+                  len(shots), [(s["attributes"].get("assetDeliveryState") or {}).get("state") for s in shots])
+for info in read(f"/v1/apps/{APP}/appInfos") or []:
+    for loc in read(f"/v1/appInfos/{info['id']}/appInfoLocalizations", limit="50") or []:
+        print("App info", attributes(loc, "locale", "privacyPolicyUrl"))
+for sub in read("/v1/reviewSubmissions", **{"filter[app]": APP, "filter[platform]": "IOS", "limit": "30"}) or []:
+    print("Review submission", sub["id"], attributes(sub, "state", "submittedDate"))
+for group in read(f"/v1/apps/{APP}/subscriptionGroups", limit="50") or []:
+    for sub in read(f"/v1/subscriptionGroups/{group['id']}/subscriptions", limit="50") or []:
+        print("Subscription", attributes(sub, "productId", "state", "subscriptionPeriod"))
+        if sub["attributes"].get("productId") == "datewise_premium_monthly":
+            root = f"/v1/subscriptions/{sub['id']}"
+            shot = read(root + "/appStoreReviewScreenshot")
+            print("Subscription review screenshot", attributes(shot, "fileName", "assetDeliveryState"))
+            print("Subscription localizations", [attributes(loc, "locale", "state") for loc in
+                  read(root + "/subscriptionLocalizations", limit="50") or []])
+            availability = read(root + "/subscriptionAvailability")
+            print("Subscription availability configured", bool(availability))
