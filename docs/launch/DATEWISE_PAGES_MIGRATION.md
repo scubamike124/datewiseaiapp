@@ -6,11 +6,7 @@ existing Lovable project.
 
 ## Prepare and verify the isolated preview
 
-Use the current approved DateWise website sources and website
-asset inventory from this branch. `scripts/stage-pages-preview.sh` copies the
-currently served Flutter web assets while retaining the approved landing,
-legal and support pages from the checkout. The Flutter shell is available at
-`/app.html`. The preview carries `X-Robots-Tag: noindex, nofollow`.
+Build the current DateWise source locally with the pinned Flutter SDK; do not copy the live legacy web bundle. `scripts/stage-pages-preview.sh` now requires the fresh Flutter output and rejects mismatched version metadata, missing compiled JavaScript, or missing original coach portraits. The Flutter shell is available at `/app.html`. The preview carries `X-Robots-Tag: noindex, nofollow`.
 
 Use the existing LaunchReady runtime's approved Cloudflare Pages credentials.
 `deploy-pages-preview.mjs` reads their established environment variable names,
@@ -23,7 +19,9 @@ Use the already-installed Wrangler executable and run this inside the existing
 authorized runtime without copying its credentials.
 
 ```sh
-scripts/stage-pages-preview.sh /private/datewise-pages-preview
+flutter pub get
+flutter build web --release --base-href /
+scripts/stage-pages-preview.sh build/web /private/datewise-pages-preview
 node scripts/deploy-pages-preview.mjs /private/datewise-pages-preview /absolute/wrangler
 ```
 
@@ -34,6 +32,10 @@ account if exercising account-specific flows. Verify that both the .html
 paths and clean legal aliases finish on the same preview host. Record the
 Pages deployment ID and exact revision. No production DNS approval is
 required for this preview stage.
+
+### Functional release gate — 15 December 2026
+
+The owner found that the deployed 1.0.0 preview lacks working coach profiles, chat and voice. A newer Flutter build alone is not enough: `store_service.dart` has no web purchase/entitlement path, `speech_service.dart` and `voice_service.dart` disable the browser, and the current `Permissions-Policy` denies browser microphone access. The backend requires server-verified subscription or authorized testing entitlement. Implement and verify secure browser entitlements, real streamed replies, original coach profiles and Supertonic 3 voices, iPhone Safari microphone lifecycle and avatar behavior, bilingual history/progress and the existing $19.99 plan. No mock store, mocked AI or public owner bypass. Do not weaken security headers; enable microphone only for the appropriate origin with explicit user consent when the real feature is implemented. The app's original Flutter iOS build 55407 remains the candidate; do not replace it with a Capacitor wrapper. White Glove's separate functional intake must remain BLOCKED until independently recorded real tests pass. Cloudflare preview and DNS staging are infrastructure checkpoints, not product readiness.
 
 ## Capture the production baseline
 
