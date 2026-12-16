@@ -17,6 +17,30 @@ if [[ ! -s "$build/flutter_bootstrap.js" ]] ||
   exit 2
 fi
 
+# Do not mistake a stale marketing website or partial bundle for DateWise v2.
+# Flutter version.json includes the app's semantic version (the build number
+# may legitimately vary by CI). All eight original coach portraits must exist.
+node --input-type=module - "$repo_root/pubspec.yaml" "$build" <<'JS'
+import fs from "node:fs";
+import path from "node:path";
+const [pubspec, build] = process.argv.slice(2);
+const expected = /^version:\s*([^+\s]+)(?:\+[^\s]+)?\s*$/m.exec(fs.readFileSync(pubspec, "utf8"))?.[1];
+if (!expected) throw Error("Cannot determine DateWise source version.");
+const version = JSON.parse(fs.readFileSync(path.join(build, "version.json"), "utf8"));
+if (version.version !== expected) {
+  throw Error(`Stale DateWise web build: expected ${expected}, got ${version.version ?? "missing"}.`);
+}
+for (const coach of ["ava", "ethan", "sofia", "diego"]) {
+  for (const portrait of ["hero", "avatar"]) {
+    const file = path.join(build, "assets", "assets", "coaches", `${coach}-${portrait}.jpg`);
+    if (!fs.statSync(file, { throwIfNoEntry: false })?.size) throw Error(`Missing coach portrait: ${file}`);
+  }
+}
+if (!fs.statSync(path.join(build, "main.dart.js"), { throwIfNoEntry: false })?.size) {
+  throw Error("Missing compiled Flutter application: main.dart.js.");
+}
+JS
+
 mkdir -- "$output"
 cp -R -- "$build/." "$output/"
 mv -- "$output/index.html" "$output/app.html"
