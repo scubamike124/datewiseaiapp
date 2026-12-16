@@ -11,7 +11,7 @@ def require(ok,msg):
     if not ok: raise SystemExit(msg)
 
 def get(path,**params):
-    require(re.fullmatch(r'/v[12]/[a-zA-Z0-9_/-]+',path),'Invalid Apple path')
+    require(re.fullmatch(r'/v[12]/[a-zA-Z0-9_/=-]+',path),'Invalid Apple path')
     query=urllib.parse.urlencode(params,safe="[],")
     route=path+("?"+query if query else "")
     now=int(time.time())

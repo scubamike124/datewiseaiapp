@@ -26,11 +26,14 @@ def markets():
     require(len(active)==len(set(active))==175 and 'USA' in active,'App markets changed')
     plans=get(sub+'/planAvailabilities')['data']
     print('Plan types',[r['attributes']['planType'] for r in plans])
-    matches=[r for r in plans if r['attributes']['planType']=='MONTHLY']
-    require(len(matches)==1,'Ambiguous monthly plan')
+    matches=[r for r in plans if r['attributes']['planType']=='UPFRONT']
+    require(len(plans)==len(matches)==1,'Ambiguous monthly plan')
     plan=matches[0]
     current=sorted(i['id'] for i in get('/v1/subscriptionPlanAvailabilities/'+plan['id']+'/availableTerritories',limit=200)['data'])
     require(set(current)<=set(active) and 'USA' in current,'Unexpected subscription markets')
+    old=get(sub+'/subscriptionAvailability')['data']
+    legacy=sorted(i['id'] for i in get('/v1/subscriptionAvailabilities/'+old['id']+'/availableTerritories',limit=200)['data'])
+    require(legacy==current,'Legacy and plan availability disagree')
     new=plan['attributes']['availableInNewTerritories']
     print('App',len(active),fingerprint(active),'monthly',len(current),fingerprint(current),'future',new)
     if len(current)<10:print('Existing monthly territories',current)
@@ -41,7 +44,7 @@ def prices(active):
     by={}
     for r in prices['data']:
         t=link(r,'territory')
-        require(t not in by and r['attributes'].get('planType') in (None,'MONTHLY'),'Unexpected price schedule')
+        require(t not in by and r['attributes'].get('planType') in (None,'UPFRONT'),'Unexpected price schedule')
         by[t]=link(r,'subscriptionPricePoint')
     require(points[by['USA']]=='19.99','US price changed')
     print('USD 19.99 verified, scheduled territories',len(by))
