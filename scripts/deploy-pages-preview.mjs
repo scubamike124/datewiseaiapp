@@ -12,7 +12,7 @@ const [requested, wrangler, ...flags] = process.argv.slice(2);
 const account = process.env.CLOUDFLARE_ACCOUNT_ID?.trim();
 const token = process.env.CLOUDFLARE_API_TOKEN?.trim();
 const checks = ["/", "/privacy-policy", "/terms-of-service", "/privacy-es.html", "/terms-es.html",
-  "/support.html", "/support-es.html", "/app.html", "/flutter_bootstrap.js", "/main.dart.js"];
+  "/support.html", "/support-es.html", "/es/support.html", "/app.html", "/flutter_bootstrap.js", "/main.dart.js"];
 const expected = ["content-security-policy", "x-content-type-options", "permissions-policy", "referrer-policy"];
 
 async function main() {
@@ -22,7 +22,7 @@ async function main() {
   assert(/^[a-f0-9]{32}$/i.test(account ?? "") && token, "LaunchReady Pages runtime credentials are not available.");
   const root = await realpath(requested);
   const hash = createHash("sha256");
-  const allowed = /^(?:_headers|_redirects|index\.html|app\.html|favicon\.png|manifest\.json|version\.json|flutter_(?:bootstrap|service_worker)\.js|main\.dart\.js|(?:privacy|terms|support)(?:-es)?\.html|privacy-policy\.html|terms-of-service\.html|(?:assets|icons|fonts|img)\/[\w./-]+)$/;
+  const allowed = /^(?:_headers|_redirects|index\.html|app\.html|favicon\.png|manifest\.json|version\.json|flutter_(?:bootstrap|service_worker)\.js|main\.dart\.js|(?:privacy|terms|support)(?:-es)?\.html|privacy-policy\.html|terms-of-service\.html|es\/support\.html|(?:assets|icons|fonts|img)\/[\w./-]+)$/;
   async function inventory(dir, prefix = "") {
     for (const name of (await readdir(dir)).sort()) {
       assert(/^[\w.-]+$/.test(name) && !name.startsWith("."), "Unexpected Pages asset name.");
@@ -30,7 +30,7 @@ async function main() {
       const relative = prefix + name;
       const info = await lstat(location);
       if (info.isDirectory()) {
-        assert(/^(?:assets|icons|fonts|img)(?:\/|$)/.test(relative), "Unexpected Pages asset directory.");
+        assert((relative === "es" || /^(?:assets|icons|fonts|img)(?:\/|$)/.test(relative)), "Unexpected Pages asset directory.");
         await inventory(location, relative + "/");
       } else {
         assert(info.isFile() && allowed.test(relative) && info.size <= 25 * 1024 * 1024, "Unexpected Pages file.");
@@ -98,7 +98,13 @@ async function main() {
     assert(response.status === 200 && new URL(response.url).origin === url.origin, `Preview route failed: ${route}.`);
     for (const header of expected) assert(response.headers.get(header), `Preview header missing at ${route}: ${header}.`);
     assert(response.headers.get("x-robots-tag")?.includes("noindex"), `Preview indexing policy missing at ${route}.`);
-    await response.body?.cancel();
+    if (route === "/es/support.html") {
+      const actual = Buffer.from(await response.arrayBuffer());
+      assert(actual.equals(await readFile(path.join(root, "es/support.html"))),
+        "Preview Spanish support route served unexpected content.");
+    } else {
+      await response.body?.cancel();
+    }
   }
   console.log(JSON.stringify({ previewUrl: url.origin, deploymentId: deployed.id, revision, checkedRoutes: checks.length }));
 }

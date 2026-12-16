@@ -50,5 +50,9 @@ cp -R -- "$repo_root/web/fonts" "$repo_root/web/img" "$output/"
 for page in privacy privacy-es terms terms-es support support-es; do
   cp -- "$repo_root/web/$page.html" "$output/"
 done
+sed -i 's@href="https://datewise-legal.lovable.app/@href="/@g' \
+  "$output/support.html" "$output/support-es.html"
+mkdir -p -- "$output/es"
+cp -- "$output/support-es.html" "$output/es/support.html"
 cp -- "$repo_root/web/.htaccess" "$repo_root/web/_headers" "$repo_root/web/_redirects" "$output/"
 sed -i 's@/index\.html       200@/app.html         200@' "$output/_redirects"

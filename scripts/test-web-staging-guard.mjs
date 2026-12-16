@@ -40,6 +40,12 @@ try {
   assert.equal(x.result.status,0,x.result.stderr);
   assert(existsSync(path.join(x.out,"app.html")));
   assert.match(readFileSync(path.join(x.out,"_headers"),"utf8"),/X-Robots-Tag: noindex, nofollow/);
+  const english = readFileSync(path.join(x.out, "support.html"), "utf8");
+  const spanish = readFileSync(path.join(x.out, "es/support.html"), "utf8");
+  assert.match(english, /<html lang="en">/);
+  assert.match(spanish, /<html lang="es">/);
+  assert.equal(spanish, readFileSync(path.join(x.out, "support-es.html"), "utf8"));
+  assert.doesNotMatch(english + spanish, /href="https:\/\/datewise-legal\.lovable\.app/);
   console.log("PASS: stale version rejected, incomplete bundle rejected, synthetic complete fixture staged.");
 } finally {
   rmSync(fixture,{recursive:true,force:true});

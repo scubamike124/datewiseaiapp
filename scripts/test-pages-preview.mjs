@@ -19,7 +19,7 @@ const runtime = new Miniflare({ workers: [{ config: {
 const files = {
   "/": "index.html", "/app.html": "app.html", "/privacy-policy": "privacy.html", "/terms-of-service": "terms.html",
   "/privacy-es.html": "privacy-es.html", "/terms-es.html": "terms-es.html", "/support.html": "support.html",
-  "/support-es.html": "support-es.html", "/flutter_bootstrap.js": "flutter_bootstrap.js", "/main.dart.js": "main.dart.js",
+  "/support-es.html": "support-es.html", "/es/support.html": "es/support.html", "/flutter_bootstrap.js": "flutter_bootstrap.js", "/main.dart.js": "main.dart.js",
   "/assets/AssetManifest.bin.json": "assets/AssetManifest.bin.json",
 };
 try {
