@@ -89,3 +89,7 @@ for candidate in builds:
         params={'filter[build]':candidate['id'],'limit':'1'})
     print('TestFlight screenshot count', candidate['id'], 'HTTP',code,
         result.get('meta',{}).get('paging',{}).get('total') if code==200 else None)
+
+import bundle_facts
+print('Processed Apple evidence',bundle_facts.inspect(call,'0d4e4eb0-ec69-4702-87bc-fbb99a82e6ad',
+    'com.datewise.datewiseAi','23987624dc87169f8231035a02248e97d8a0b74ea76150bc83919905fb819ce5'))
