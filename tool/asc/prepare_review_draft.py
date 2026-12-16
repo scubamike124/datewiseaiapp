@@ -61,10 +61,10 @@ for locale, attrs in LOCALIZATIONS.items():
     record = {"type": "appStoreVersionLocalizations"}
     if existing:
         loc = existing[0]
-        missing = {k: v for k, v in attrs.items() if not loc["attributes"].get(k)}
-        if missing:
+        changed = {k: v for k, v in attrs.items() if loc["attributes"].get(k) != v}
+        if changed:
             api("PATCH", f"/v1/appStoreVersionLocalizations/{loc['id']}", data={
-                **record, "id": loc["id"], "attributes": missing,
+                **record, "id": loc["id"], "attributes": changed,
             })
     else:
         api("POST", "/v1/appStoreVersionLocalizations", data={
@@ -72,6 +72,41 @@ for locale, attrs in LOCALIZATIONS.items():
             "relationships": {"appStoreVersion": {"data": {"type": "appStoreVersions", "id": vid}}},
         })
     print(f"Draft metadata present for {locale}")
+review = api("GET", root + "/appStoreReviewDetail")
+if review:
+    notes = (
+        "DateWise is an 18+ AI dating-coaching app. No DateWise account or login is required. "
+        "Complete onboarding, confirm you are 18 or older, then pick Ava, Ethan, Sofía or Diego. "
+        "Open DateWise Premium to exercise the monthly Apple in-app subscription in the review environment. "
+        "After access is granted, send a chat message and tap the microphone for hands-free coaching. "
+        "Speech output is generated on device using Supertonic 3. Apple speech recognition may process audio "
+        "for transcription. The app uses HTTPS and does not use non-exempt encryption. "
+        "Manage data and restore purchases from the You tab."
+    )
+    api("PATCH", f"/v1/appStoreReviewDetails/{review['id']}", data={
+        "type": "appStoreReviewDetails", "id": review["id"],
+        "attributes": {"demoAccountRequired": False, "notes": notes},
+    })
+    print("Updated review instructions and confirmed no app login is required")
+
+infos = api("GET", f"/v1/apps/{APP}/appInfos")
+editable = [r for r in infos if r["attributes"].get("appStoreState") == "PREPARE_FOR_SUBMISSION"
+            or r["attributes"].get("state") == "PREPARE_FOR_SUBMISSION"]
+if len(editable) == 1:
+    for loc in api("GET", f"/v1/appInfos/{editable[0]['id']}/appInfoLocalizations", {"limit": "50"}):
+        locale = loc["attributes"].get("locale")
+        if locale not in LOCALIZATIONS:
+            continue
+        path = "privacy-policy" if locale == "en-US" else "privacy-es.html"
+        desired = f"https://datewise-legal.lovable.app/{path}"
+        if loc["attributes"].get("privacyPolicyUrl") != desired:
+            api("PATCH", f"/v1/appInfoLocalizations/{loc['id']}", data={
+                "type": "appInfoLocalizations", "id": loc["id"], "attributes": {"privacyPolicyUrl": desired},
+            })
+        print(f"Draft privacy link verified for {locale}")
+else:
+    print(f"Editable app info count {len(editable)}; privacy URL update not applied")
+
 rows = api("GET", "/v1/builds", {
     "filter[app]": APP, "filter[version]": BUILD, "filter[preReleaseVersion.version]": VERSION,
     "filter[preReleaseVersion.platform]": "IOS",
