@@ -232,6 +232,9 @@ jobs:
           if-no-files-found: error
 
   signed-testflight:
+    permissions:
+      contents: read
+      actions: read
     name: Signed IPA / TestFlight (manual, needs secrets)
     if: github.event_name == 'workflow_dispatch' && inputs.signed_build && !(inputs.internal_build_number > 0)
     runs-on: macos-latest
@@ -277,13 +280,15 @@ jobs:
       - name: Enforce one internal TestFlight export
         if: inputs.coach_backend == 'production'
         env:
+          GH_TOKEN: ${{ github.token }}
           ALLOWED: ${{ inputs.signing == 'api' && inputs.revoke_api_cert && inputs.upload_testflight && !inputs.owner_access && !inputs.avatar_audio_path }}
         run: |
           test "$ALLOWED" = true
           test "$GITHUB_RUN_ATTEMPT" = 1
           test "$GITHUB_REF" = refs/heads/codex/datewise-55409-voice-continuity
-          # Public run metadata only. No actions:read grant or credential is needed.
+          # Authenticate the read to avoid the shared runner IP rate limit.
           curl --fail --silent --show-error --retry 2 --max-time 30 \
+            --header "Authorization: Bearer $GH_TOKEN" \
             'https://api.github.com/repos/scubamike124/datewiseaiapp/actions/runs/49498206062' \
             -o "$RUNNER_TEMP/datewise-worker-run.json"
           jq -e '.id == 49498206062 and .head_sha == "b6be5f89dc87644252f6a59bdf95678fe8ad651e" and
