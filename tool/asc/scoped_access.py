@@ -12,7 +12,7 @@ def require(ok,msg):
 
 def get(path,**params):
     require(re.fullmatch(r'/v[12]/[a-zA-Z0-9_/=-]+',path),'Invalid Apple path')
-    query=urllib.parse.urlencode(params,safe="[],")
+    query=urllib.parse.urlencode(params)
     route=path+("?"+query if query else "")
     now=int(time.time())
     token=jwt.encode(dict(iss=os.environ['ASC_ISSUER_ID'].strip(),iat=now,exp=now+120,
