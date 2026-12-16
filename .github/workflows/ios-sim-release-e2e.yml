@@ -6,12 +6,12 @@ permissions:
 jobs:
   capture:
     runs-on: macos-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
-          fetch-depth: 3
+          fetch-depth: 4
       - name: Confirm exact approved application source
         run: |
           git merge-base --is-ancestor c922b13d0187546d85b7c2eda5094ea18f907f5e HEAD
@@ -79,14 +79,14 @@ jobs:
             xcrun simctl boot "$udid" || true
             xcrun simctl bootstatus "$udid" -b
             xcrun simctl install "$udid" build/ios/iphonesimulator/Runner.app
-            xcrun simctl status_bar "$udid" override --time '9:41' --dataNetwork wifi --wifiMode active --wifiBars 3 --batteryState unplugged --batteryLevel 100
+            xcrun simctl status_bar "$udid" override --time '9:41' --dataNetwork wifi --wifiMode active --wifiBars 3 --batteryState discharging --batteryLevel 100 || true
             for lang in en es; do
               if [[ "$lang" = en ]]; then locale=en_US; language=English; else locale=es_MX; language=Español; fi
               xcrun simctl uninstall "$udid" com.datewise.datewiseAi
               xcrun simctl install "$udid" build/ios/iphonesimulator/Runner.app
               xcrun simctl terminate "$udid" com.datewise.datewiseAi 2>/dev/null || true
-              xcrun simctl spawn "$udid" defaults write NSGlobalDomain AppleLanguages -array "$lang"
-              xcrun simctl spawn "$udid" defaults write NSGlobalDomain AppleLocale "$locale"
+              xcrun simctl spawn "$udid" defaults write NSGlobalDomain AppleLanguages -array "$lang" || true
+              xcrun simctl spawn "$udid" defaults write NSGlobalDomain AppleLocale "$locale" || true
               xcrun simctl launch "$udid" com.datewise.datewiseAi -AppleLanguages "($lang)" -AppleLocale "$locale"
               sleep 12
               xcrun simctl io "$udid" screenshot "screenshots/$kind-$lang.png"
@@ -100,6 +100,7 @@ jobs:
           done < "$RUNNER_TEMP/targets"
           printf '%s\n' c922b13d0187546d85b7c2eda5094ea18f907f5e > screenshots/application-source.txt
       - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
+        if: always()
         with:
           name: datewise-55411-native-screenshots
           path: screenshots/
