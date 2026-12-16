@@ -6,7 +6,7 @@ permissions:
 jobs:
   capture:
     runs-on: macos-latest
-    timeout-minutes: 27
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
@@ -15,7 +15,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
-          fetch-depth: 5
+          fetch-depth: 6
       - name: Confirm exact approved application source
         run: |
           git merge-base --is-ancestor c922b13d0187546d85b7c2eda5094ea18f907f5e HEAD
@@ -96,16 +96,17 @@ jobs:
               xcrun simctl spawn "$udid" defaults write NSGlobalDomain AppleLanguages -array "$lang" || true
               xcrun simctl spawn "$udid" defaults write NSGlobalDomain AppleLocale "$locale" || true
               xcrun simctl launch "$udid" com.datewise.datewiseAi -AppleLanguages "($lang)" -AppleLocale "$locale"
-              sleep 12
+              sleep 32
               xcrun simctl io "$udid" screenshot "screenshots/$kind-$lang.png"
               sips -g pixelWidth -g pixelHeight "screenshots/$kind-$lang.png"
-              if ! MAESTRO_CLI_NO_ANALYTICS=true perl -e 'alarm shift; exec @ARGV' 85 maestro --device "$udid" test \
-                -e LANGUAGE="$language" -e PREFIX="$PWD/screenshots/$kind-$lang" "$RUNNER_TEMP/store-screens.yaml"; then
+              if ! MAESTRO_CLI_NO_ANALYTICS=true perl -e 'alarm shift; exec @ARGV' 245 maestro --device "$udid" test \
+                --test-output-dir "$PWD/screenshots" -e LANGUAGE="$language" -e PREFIX="$kind-$lang" "$RUNNER_TEMP/store-screens.yaml"; then
                 echo "::warning::Native navigation stopped for $kind $lang; preserving genuine captures already made."
               fi
             done
             xcrun simctl shutdown "$udid"
           done < "$RUNNER_TEMP/targets"
+          find screenshots -type f ! -name '*.png' -delete
           printf '%s\n' c922b13d0187546d85b7c2eda5094ea18f907f5e > screenshots/application-source.txt
       - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         if: always()
