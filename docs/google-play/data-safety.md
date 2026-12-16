@@ -22,3 +22,5 @@ Publish a public, accessible Android privacy policy in English and Spanish cover
 - No public rollout or invitation is authorized by this packet.
 
 [Google testing requirements](https://support.google.com/googleplay/android-developer/answer/14151465) · [Data safety guidance](https://support.google.com/googleplay/android-developer/answer/10787469) · [Test Lab quota](https://firebase.google.com/docs/test-lab/usage-quotas-pricing)
+
+The bilingual privacy drafts require verified developer identity, provider retention periods, usage counter and deletion timelines, SDK and network review, and matching in-app disclosures before publication. Confirm how the four supported device regions are classified in Data Safety.
