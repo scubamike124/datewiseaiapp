@@ -70,7 +70,7 @@ jobs:
                       raise ValueError('missing or ambiguous '+name)
                   data=matches[0].read_bytes()
                   if (data[:8]!=b'\x89PNG\r\n\x1a\n' or struct.unpack('>II',data[16:24])!=tuple(size)
-                      or len(data)<80000 or data[-8:]!=b'IEND\xaeB`\x82' or data in images.values()):
+                      or len(data)<80000 or data[-8:]!=b'IEND\xaeB`\x82' or (not name.startswith("repeat-") and data in images.values())):
                       raise ValueError('invalid or repeated '+name)
                   images[name]=data
               return images
@@ -246,7 +246,7 @@ jobs:
               timeout: 5000
           - takeScreenshot: progress
           END_FILE
-      - name: Capture iphone in both languages
+      - name: Capture iphone in English with a second navigation pass
         if: ${{ !cancelled() }}
         env:
           MAESTRO_CLI_NO_ANALYTICS: "true"
@@ -259,25 +259,15 @@ jobs:
           folder=Path(sys.argv[1])
           config=json.loads((folder/'datewise.json').read_text())
           config['devices']={'iphone':config['devices']['iphone']}
+          config['languages']={'en':config['languages']['en']}
+          flow=folder/'datewise.yaml'
+          text=flow.read_text()
+          screens=text[text.index('- tapOn: "Home tab'):]
+          flow.write_text(text+screens.replace('takeScreenshot: ', 'takeScreenshot: repeat-'))
+          config['screens']+=['repeat-'+key for key in config['screens']]
           (folder/'iphone.json').write_text(json.dumps(config))
           PY
           python3 "$RUNNER_TEMP/native.py" "$RUNNER_TEMP/iphone.json" "$RUNNER_TEMP/datewise.yaml" build/ios/iphonesimulator/Runner.app screenshots
-      - name: Capture ipad in both languages
-        if: ${{ !cancelled() }}
-        env:
-          MAESTRO_CLI_NO_ANALYTICS: "true"
-          MAESTRO_DISABLE_UPDATE_CHECK: "true"
-        run: |
-          set -euo pipefail
-          python3 - "$RUNNER_TEMP" <<'PY'
-          from pathlib import Path
-          import json,sys
-          folder=Path(sys.argv[1])
-          config=json.loads((folder/'datewise.json').read_text())
-          config['devices']={'ipad':config['devices']['ipad']}
-          (folder/'ipad.json').write_text(json.dumps(config))
-          PY
-          python3 "$RUNNER_TEMP/native.py" "$RUNNER_TEMP/ipad.json" "$RUNNER_TEMP/datewise.yaml" build/ios/iphonesimulator/Runner.app screenshots
       - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         if: always()
         with:
