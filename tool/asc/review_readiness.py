@@ -65,3 +65,10 @@ for group in read(f"/v1/apps/{APP}/subscriptionGroups", limit="50") or []:
             print("Subscription US prices HTTP", status, "customer prices",
                   [attributes(item, "customerPrice") for item in price.get("included", [])
                    if item.get("type") == "subscriptionPricePoints"])
+
+# Aggregate feedback only. An empty result does not rule out crashes.
+for candidate in builds:
+    status, payload = call("GET", f"/v1/apps/{APP}/betaFeedbackCrashSubmissions",
+        params={"filter[build]": candidate["id"], "limit": "1"})
+    count = payload.get("meta", {}).get("paging", {}).get("total") if status == 200 else None
+    print("TestFlight submitted crash reports for candidate", candidate["id"], "HTTP", status, "count", count)
