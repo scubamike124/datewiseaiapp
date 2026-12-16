@@ -126,7 +126,7 @@ void main() {
     });
 
     test('staging uploads require internal-only export and skip downloadable app artifacts', () {
-      final restrict = job.indexOf('Restrict staging export to internal TestFlight');
+      final restrict = job.indexOf('Restrict export to internal TestFlight');
       final upload = job.indexOf('Upload to App Store Connect (TestFlight)');
       expect(restrict, greaterThanOrEqualTo(0));
       expect(restrict, lessThan(job.indexOf('- name: flutter build ipa')));
@@ -137,11 +137,11 @@ void main() {
       expect(unsigned, contains("!(inputs.signed_build && inputs.upload_testflight && inputs.coach_backend == 'staging')"));
     });
 
-    test('App Store candidate keeps only a sealed IPA and verifies the Apple audience', () {
+    test('Internal candidate keeps only a sealed IPA and verifies the Apple audience', () {
       expect(job, contains('bash tool/asc/seal_candidate.sh'));
-      expect(job, contains('name: datewise-55409-encrypted-ipa-and-evidence'));
-      expect(job, contains('name: Verify Apple\'s exact App Store build record'));
-      expect(job, contains('APP_STORE_ELIGIBLE'));
+      expect(job, contains('name: datewise-55410-encrypted-ipa-and-evidence'));
+      expect(job, contains('name: Verify Apple\'s exact internal TestFlight build record'));
+      expect(job, contains('INTERNAL_ONLY'));
       expect(job, contains('Apple has not confirmed processing; check this upload without rebuilding'));
     });
 
