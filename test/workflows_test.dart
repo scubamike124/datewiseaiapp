@@ -65,8 +65,8 @@ void main() {
     expect(access, contains('set -o pipefail'));
     // Each secret value is mapped only into the step(s) that use it.
     // The .p8: the cloud-signing export, the API-signing create and cleanup
-    // steps, TestFlight build number allocation, upload, and the read-only Apple check.
-    expect(RegExp(r'secrets\.APP_STORE_CONNECT_API_KEY_P8 \}\}').allMatches(job).length, 6);
+    // steps, TestFlight build number allocation, upload, Apple processing, and group access.
+    expect(RegExp(r'secrets\.APP_STORE_CONNECT_API_KEY_P8 \}\}').allMatches(job).length, 7);
     expect(RegExp(r'secrets\.IOS_DIST_CERT_P12_BASE64 \}\}').allMatches(job).length, 1);
     final cleanup = job.substring(job.indexOf('- name: Clean up signing material'));
     expect(cleanup, contains('if: always()'));
