@@ -1,3 +1,4 @@
+import { checkPlay } from './play_entitlement.js';
 /**
  * DateWise cost guard (chat-v7): server-side fair-use limits, a global spending
  * circuit breaker and privacy-preserving subscription checks.
@@ -714,6 +715,8 @@ export async function admit(request, env, cors, { kind, model, inTokens, outToke
 
   // Who is asking: a verified subscriber, or (while allowed) an anonymous network bucket.
   const jws = request.headers.get('X-DateWise-Entitlement');
+  const play = request.headers.get('X-DateWise-Play');
+  if (play && jws) return { response: guardError('SUBSCRIPTION_INVALID', cors) };
   let key;
   let tx = null;
   let verified = null;
@@ -734,6 +737,14 @@ export async function admit(request, env, cors, { kind, model, inTokens, outToke
   } else if (owner) {
     key = await ownerKey(cfg, owner.deviceId);
     limits = { ...base, daily: cfg.DAILY_MESSAGE_LIMIT, monthly: cfg.MONTHLY_MESSAGE_LIMIT };
+  } else if (play) {
+    const result = await checkPlay(play, env.PLAY_VERIFIER, now, cfg.ALLOW_SANDBOX);
+    if (result.code) return { response: guardError(result.code, cors) };
+    verified = result.tx;
+    key = await subscriberKey(cfg, verified);
+    tx = await txHash(cfg, verified.transactionId);
+    const test = verified.environment === 'Sandbox';
+    limits = { ...base, daily: test ? cfg.SANDBOX_DAILY_LIMIT : cfg.DAILY_MESSAGE_LIMIT, monthly: cfg.MONTHLY_MESSAGE_LIMIT };
   } else if (jws) {
     let r = await checkEntitlement(jws, cfg, now);
     if (r.code === 'SUBSCRIPTION_EXPIRED' && r.tx && cfg.ASSN_ENABLED && hasGuard) {
@@ -779,7 +790,7 @@ export async function admit(request, env, cors, { kind, model, inTokens, outToke
     key = netKey;
     limits = { ...base, daily: cfg.ANON_DAILY_LIMIT, monthly: cfg.ANON_MONTHLY_LIMIT };
   }
-  const anon = !jws && !owner && !stagingProbe;
+  const anon = !play && !jws && !owner && !stagingProbe;
   const sandbox = stagingProbe || verified?.environment === 'Sandbox';
   const who = cfg.SALT_SET ? key.slice(0, key.indexOf(':') + 13) : undefined;
   // Reserved before the model runs, then settled to the measured cost. With
@@ -795,7 +806,7 @@ export async function admit(request, env, cors, { kind, model, inTokens, outToke
   // A Durable Object call threw: a verified Production subscriber may get the
   // opt-in bounded allowance (see failOpenAllowed); everyone else is refused.
   const unavailable = async (phase) => {
-    if (verified && !sandbox && (await failOpenAllowed(env, cfg, key, now))) {
+    if (!play && verified && !sandbox && (await failOpenAllowed(env, cfg, key, now))) {
       usage({ kind, who, outcome: 'fail_open', reserve: reserveNeurons });
       let done = false;
       const finish = async (actualNeurons, { refund = false } = {}) => {

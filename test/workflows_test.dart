@@ -65,8 +65,19 @@ void main() {
     expect(access, contains('set -o pipefail'));
     // Each secret value is mapped only into the step(s) that use it.
     // The .p8: the cloud-signing export, the API-signing create and cleanup
-    // steps, TestFlight build number allocation, upload, and the read-only Apple check.
-    expect(RegExp(r'secrets\.APP_STORE_CONNECT_API_KEY_P8 \}\}').allMatches(job).length, 6);
+    // steps, build number allocation, upload and two separate read-only Apple checks.
+    final keySteps = job.split('      - name: ').where((step) =>
+        step.contains(r'secrets.APP_STORE_CONNECT_API_KEY_P8 }}')).map((step) => step.split('\n').first.trim());
+    expect(keySteps, [
+      'API signing - create and install a temporary certificate and profile',
+      'Allocate a newer build number from App Store Connect',
+      'Export and sign the IPA with cloud-managed signing',
+      'Upload to App Store Connect (TestFlight)',
+      "Verify Apple's exact App Store-eligible build record",
+      'Verify existing Owner internal TestFlight group (read-only)',
+      'API signing - delete the profile and revoke the certificate',
+    ]);
+    expect(RegExp(r'secrets\.APP_STORE_CONNECT_API_KEY_P8 \}\}').allMatches(job).length, 7);
     expect(RegExp(r'secrets\.IOS_DIST_CERT_P12_BASE64 \}\}').allMatches(job).length, 1);
     final cleanup = job.substring(job.indexOf('- name: Clean up signing material'));
     expect(cleanup, contains('if: always()'));
@@ -207,7 +218,7 @@ void main() {
       final group = s.substring(s.indexOf('  group:'), s.indexOf('  cancel-in-progress:'));
       expect(group, contains('github.ref'));
       expect(group, contains("inputs.signed_build && inputs.upload_testflight && inputs.coach_backend == 'staging' && 'ios-build-staging-upload'"));
-      expect(s, contains("cancel-in-progress: \${{ !(inputs.signed_build && inputs.upload_testflight && inputs.coach_backend == 'staging') }}"));
+      expect(s, contains("cancel-in-progress: \${{ !(inputs.signed_build && inputs.upload_testflight) }}"));
       expect(group, contains("inputs.signed_build && 'signed' || 'unsigned'"));
       expect(group, contains("inputs.coach_backend || 'production'"));
       expect(group, contains("inputs.signing || 'manual'"));

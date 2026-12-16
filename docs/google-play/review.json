@@ -1,0 +1,24 @@
+{
+  "status": "DRAFT",
+  "packageName": "com.datewise.ai",
+  "versionName": "2.0.1",
+  "versionCode": null,
+  "categoryCandidate": "Lifestyle",
+  "audience": "18+",
+  "containsAds": false,
+  "supportEmail": "support@datewiseai.com",
+  "subscription": {
+    "productId": "datewise_premium_monthly",
+    "billingPeriod": "P1M",
+    "territory": "US",
+    "currency": "USD",
+    "price": "19.99",
+    "autoRenew": true,
+    "verifiedInConsole": false
+  },
+  "reviewAccess": "Restricted. Verify Play reviewer access to paid coaching before submission.",
+  "privacyPolicy": null,
+  "accountType": null,
+  "productionAccess": "UNVERIFIED",
+  "publicationAuthorized": false
+}

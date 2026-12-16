@@ -706,7 +706,7 @@ function legacyUpdateNotice(request, body) {
 async function handleChat(request, env, ctx, body, stagingProbe = false) {
   const cfg = guardConfig(env);
   const legacy =
-    (body.coachId === undefined || body.coachId === null) && !request.headers.get('X-DateWise-Entitlement') && !request.headers.get('X-DateWise-Owner');
+    (body.coachId === undefined || body.coachId === null) && !request.headers.get('X-DateWise-Entitlement') && !request.headers.get('X-DateWise-Play') && !request.headers.get('X-DateWise-Owner');
   let safe;
   if (legacy) {
     if (!cfg.LEGACY_CLIENTS) return legacyUpdateNotice(request, body);
@@ -940,7 +940,7 @@ async function route(request, env, ctx) {
 
     const subscriberPhoto = pathname === '/photo';
     const legacyServed = guardConfig(env).LEGACY_CLIENTS;
-    if (subscriberPhoto && !request.headers.get('X-DateWise-Entitlement') && !request.headers.get('X-DateWise-Owner')) {
+    if (subscriberPhoto && !request.headers.get('X-DateWise-Entitlement') && !request.headers.get('X-DateWise-Play') && !request.headers.get('X-DateWise-Owner')) {
       return guardError('SUBSCRIPTION_REQUIRED', corsHeaders());
     }
     const maxBody = subscriberPhoto ? MAX_IMAGE_BASE64_CHARS + 1024
@@ -949,7 +949,7 @@ async function route(request, env, ctx) {
     // base64 images well over the v2 cap. Once v1 is no longer served it gets the same "please update" notice as
     // a small v1 photo request (v1 shows the body text), not a bare 413 (code review M1). Nothing is parsed.
     const tooLarge = () =>
-      !legacyServed && !request.headers.get('X-DateWise-Entitlement') && !request.headers.get('X-DateWise-Owner')
+      !legacyServed && !request.headers.get('X-DateWise-Entitlement') && !request.headers.get('X-DateWise-Play') && !request.headers.get('X-DateWise-Owner')
         ? guardError('APP_UPDATE_REQUIRED', corsHeaders(), { message: 'Please update DateWise from the App Store.' })
         : json({ error: 'Request too large', code: 'PAYLOAD_TOO_LARGE' }, 413);
     const declared = Number(request.headers.get('Content-Length') || 0);
