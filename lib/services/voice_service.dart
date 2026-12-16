@@ -839,7 +839,9 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
     final language = reply.playingLanguage;
     if (audio is! NeuralSpeechAudioBackend || reply.gen != _generation ||
         _audioGeneration != _generation || !reply.renderReady ||
-        playing == null || language == null) return;
+        playing == null || language == null) {
+      return;
+    }
     var nextLanguage = language;
     for (var i = playing + 1; i < reply.chunks.length && i <= playing + NeuralSpeechAudioBackend.lookahead; i++) {
       final text = reply.chunks[i].text;
