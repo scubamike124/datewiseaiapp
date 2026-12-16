@@ -1,0 +1,47 @@
+{
+  "build": "55411",
+  "version": "2.0.1",
+  "bundleId": "com.datewise.datewiseAi",
+  "commit": "c922b13d0187546d85b7c2eda5094ea18f907f5e",
+  "artifactSha256": "23987624dc87169f8231035a02248e97d8a0b74ea76150bc83919905fb819ce5",
+  "providerBuildId": "0d4e4eb0-ec69-4702-87bc-fbb99a82e6ad",
+  "signingFile": "verification.json",
+  "appleFile": "datewise-apple-verification.json",
+  "signingZip": "e3549646a5fa88f7a4644e97d4140afa9732379a3724746757d92d6a4d73eef4",
+  "appleZip": "5f202f8f8c0d511bbfd5253e57519c14a787862edd038686de03770a9b230da2",
+  "repository": "scubamike124/datewiseaiapp",
+  "repositoryId": 1314484949,
+  "origin": {
+    "id": 49813267248,
+    "workflow": 427200254,
+    "job": 153475704894,
+    "commit": "c922b13d0187546d85b7c2eda5094ea18f907f5e",
+    "workflowSha256": "4caf3fffb802e4ba5acdba409552c31c01cc33a701a2ea0d1525c8845e0db8c3",
+    "signingArtifact": 17008345220,
+    "appleArtifact": 17006959407,
+    "contentOffset": 609,
+    "steps": [
+      "Enforce one App Store-eligible export",
+      "Check exact release source before signing",
+      "Verify accepted Supertonic 3 source and license before production signing",
+      "flutter build ipa",
+      "Verify and seal the App Store-eligible package",
+      "Upload to App Store Connect (TestFlight)",
+      "Verify Apple's exact App Store-eligible build record",
+      "API signing - delete the profile and revoke the certificate",
+      "Clean up signing material"
+    ]
+  },
+  "assetDigest": "c2de8e65a94832c416011893f0404f18c93f8fb7cce02ac8342fa95f9fdad9b6",
+  "tree": {
+    "assets": "9cfb80155c9bf3db424fa5b027c1428a6797d2c7",
+    "ios": "905a0ccb5fb2c61cb74da7d58ab4012178f9154b",
+    "lib": "d9d44ae4dddc9027e6c77d11c79decc38f7e81ec",
+    "backend": "9f217db0977efc13105b8aa8972156fc9a4deb0c",
+    "pubspec.yaml": "41be69ea6d7935485b4eb1a2b1670aaf7b97d9f1",
+    "pubspec.lock": "56347c8b417b9f883d1f40e94b4df098a62edd53"
+  },
+  "app": "datewise",
+  "appId": "6780110141",
+  "uploadSize": 167010094
+}

@@ -21,17 +21,22 @@ permissions:
 
 jobs:
   status:
-    name: Report Apple processing state
+    name: Verify independent Apple evidence
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Verify the original distribution job and immutable release inputs
+        run: python3 -I tool/asc/independent_review.py source
       - name: Prepare the existing ASC API client
         run: |
           python3 -m venv "$RUNNER_TEMP/asc-status"
           "$RUNNER_TEMP/asc-status/bin/python" -I -m pip install 'PyJWT==2.10.1' 'cryptography==44.0.3'
       - name: Read Apple's state (read-only)
         env:
+          ASC_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
           ASC_KEY_P8: ${{ secrets.APP_STORE_CONNECT_API_KEY_P8 }}
@@ -42,4 +47,28 @@ jobs:
           [[ "$BUILD" =~ ^[0-9]{5}$ ]] || { echo "::error::build_number must be 5 digits"; exit 1; }
           test "$BUILD" = 55411
           test "$PREPARE_DRAFT" = false
-          "$RUNNER_TEMP/asc-status/bin/python" tool/asc/inventory_draft.py | tee -a "$GITHUB_STEP_SUMMARY"
+          "$RUNNER_TEMP/asc-status/bin/python" tool/asc/independent_review.py provider | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
+        with:
+          name: wg-55411-config-signing-bundle
+          path: ${{ runner.temp }}/config-signing-bundle/white-glove-evidence.json
+          if-no-files-found: error
+          retention-days: 3
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
+        with:
+          name: wg-55411-security-privacy-scan
+          path: ${{ runner.temp }}/security-privacy-scan/white-glove-evidence.json
+          if-no-files-found: error
+          retention-days: 3
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
+        with:
+          name: wg-55411-build-uploaded-processed
+          path: ${{ runner.temp }}/build-uploaded-processed/white-glove-evidence.json
+          if-no-files-found: error
+          retention-days: 3
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
+        with:
+          name: wg-55411-crash-review
+          path: ${{ runner.temp }}/crash-review/white-glove-evidence.json
+          if-no-files-found: error
+          retention-days: 3
