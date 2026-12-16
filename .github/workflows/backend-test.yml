@@ -94,12 +94,15 @@ jobs:
           export JAVA_HOME="$JAVA_HOME_17_X64"
           export PATH="$JAVA_HOME/bin:$PATH"
           flutter config --jdk-dir="$JAVA_HOME"
+          mkdir -p "$HOME/.gradle"
+          echo "org.gradle.jvmargs=-Xmx4608m -XX:MaxMetaspaceSize=1024m -Dfile.encoding=UTF-8" >> "$HOME/.gradle/gradle.properties"
+          echo "android.enableJetifier=false" >> "$HOME/.gradle/gradle.properties"
           python3 tool/voices/fetch_voices.py
           python3 tool/voices/verify_accepted.py assets/voices
           flutter pub get --enforce-lockfile
           flutter build apk --debug --target-platform android-x64 -t integration_test/android_store_test.dart --dart-define=DW_AVATAR_AUDIO_PATH=true
           cd android
-          ./gradlew app:assembleAndroidTest -Ptarget="$GITHUB_WORKSPACE/integration_test/android_store_test.dart" -Ptarget-platform=android-x64
+          ./gradlew app:assembleDebugAndroidTest -Ptarget="$GITHUB_WORKSPACE/integration_test/android_store_test.dart" -Ptarget-platform=android-x64
       - name: Exercise real screens and audio on an ephemeral emulator
         run: |
           set -euo pipefail
