@@ -6,16 +6,12 @@ permissions:
 jobs:
   capture:
     runs-on: macos-26-intel
-    timeout-minutes: 35
-    strategy:
-      fail-fast: false
-      matrix:
-        device: [iphone, ipad]
+    timeout-minutes: 220
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
-          fetch-depth: 7
+          fetch-depth: 12
       - name: Confirm exact approved application source
         run: |
           git merge-base --is-ancestor c922b13d0187546d85b7c2eda5094ea18f907f5e HEAD
@@ -39,19 +35,100 @@ jobs:
           printf '%s  %s\n' ccc536679ed35e3a84b7e9e5c364f2371204c291fb331fec8c00e3e496dda5ff "$archive" | shasum -a 256 --check
           unzip -q "$archive" -d "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/maestro/bin" >> "$GITHUB_PATH"
-      - name: Capture genuine screenshots
+      - name: Navigate and validate every device and locale
         env:
-          TARGET_DEVICE: ${{ matrix.device }}
+          MAESTRO_CLI_NO_ANALYTICS: "true"
+          MAESTRO_DISABLE_UPDATE_CHECK: "true"
         run: |
           set -euo pipefail
-          mkdir -p screenshots
-          cat > "$RUNNER_TEMP/store-screens.yaml" <<'FLOW'
+          cat > "$RUNNER_TEMP/native.py" <<'END_FILE'
+          """Run from a clean hosted Mac with Maestro and an installed iOS runtime."""
+          from pathlib import Path
+          import hashlib, json, os, re, signal, struct, subprocess, tempfile, time
+
+          def run(*args, timeout=180, check=True):
+              with subprocess.Popen(args, start_new_session=True, stdout=subprocess.PIPE, text=True) as proc:
+                  try:
+                      out = proc.communicate(timeout=timeout)[0]
+                  except subprocess.TimeoutExpired:
+                      os.killpg(proc.pid, signal.SIGKILL)
+                      proc.wait()
+                      raise
+                  if check and proc.returncode:
+                      print(out[-600:])
+                      raise RuntimeError(f'{args[0]} exited {proc.returncode}')
+                  return out
+
+          def sim(*args, **kw):
+              return run('xcrun','simctl',*args,**kw)
+
+          def collect(folder, names, size):
+              images = {}
+              for name in names:
+                  matches = list(folder.rglob(name+'.png'))
+                  if len(matches)!=1:
+                      raise ValueError('missing or ambiguous '+name)
+                  data=matches[0].read_bytes()
+                  if (data[:8]!=b'\x89PNG\r\n\x1a\n' or struct.unpack('>II',data[16:24])!=tuple(size)
+                      or len(data)<80000 or data[-8:]!=b'IEND\xaeB`\x82' or data in images.values()):
+                      raise ValueError('invalid or repeated '+name)
+                  images[name]=data
+              return images
+
+          def capture(cfg, flow, app, output):
+              devices=json.loads(sim('list','devices','available','-j'))['devices']
+              failures=[]
+              output.mkdir(exist_ok=True)
+              for family, spec in cfg['devices'].items():
+                  choices=[(tuple(map(int,re.findall(r'\d+',osid))),d['name'],d['udid'])
+                           for osid,ds in devices.items() if '.iOS-' in osid for d in ds
+                           if re.fullmatch(spec['pattern'],d['name'])]
+                  _,model,uid=max(choices)
+                  for lang,locale in cfg['languages'].items():
+                      prefix=family+'-'+lang
+                      for attempt in range(2):
+                          print(prefix,model,'attempt',attempt+1,flush=True)
+                          try:
+                              if attempt:
+                                  sim('shutdown',uid,check=False)
+                              sim('boot',uid,check=False)
+                              sim('bootstatus',uid,'-b',timeout=480)
+                              sim('uninstall',uid,cfg['bundle'],check=False)
+                              sim('install',uid,app)
+                              sim('status_bar',uid,'override','--time','9:41','--dataNetwork','wifi','--wifiMode','active','--wifiBars','3','--batteryState','discharging','--batteryLevel','100',check=False)
+                              sim('launch',uid,cfg['bundle'],'-AppleLanguages','('+lang+')','-AppleLocale',locale)
+                              with tempfile.TemporaryDirectory() as tmp:
+                                  run('maestro','--device',uid,'test','--test-output-dir',tmp,'-e','LANGUAGE='+cfg['labels'][lang],flow,timeout=1080)
+                                  images=collect(Path(tmp),cfg['screens'],spec['size'])
+                                  for name,data in images.items():
+                                      (output/(prefix+'-'+name+'.png')).write_bytes(data)
+                                  break
+                          except (RuntimeError,ValueError,OSError,subprocess.TimeoutExpired) as error:
+                              print(prefix,error,flush=True)
+                      else:
+                          failures.append(prefix)
+                  sim('shutdown',uid,check=False)
+              if failures:
+                  raise RuntimeError('Incomplete: '+','.join(failures))
+              hashes={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in output.glob('*.png')}
+              (output/'capture-meta.json').write_text(json.dumps(dict(build=cfg['build'],commit=cfg['commit'],files=hashes),sort_keys=True))
+
+          if __name__=='__main__':
+              import sys
+              capture(json.loads(Path(sys.argv[1]).read_text()),sys.argv[2],sys.argv[3],Path(sys.argv[4]))
+          END_FILE
+          cat > "$RUNNER_TEMP/datewise.json" <<'END_FILE'
+          {"bundle":"com.datewise.datewiseAi","build":"55411","commit":"c922b13d0187546d85b7c2eda5094ea18f907f5e",
+           "devices":{"iphone":{"pattern":"iPhone (1[6-9]) Pro Max","size":[1320,2868]},"ipad":{"pattern":"iPad Pro 13-inch .*","size":[2064,2752]}},
+           "labels":{"es":"Español","en":"English"},"languages":{"es":"es_MX","en":"en_US"},"screens":["home","coaches","progress"]}
+          END_FILE
+          cat > "$RUNNER_TEMP/datewise.yaml" <<'END_FILE'
           appId: com.datewise.datewiseAi
           ---
-          - scrollUntilVisible:
-              element: "Get started|Empezar|Comenzar"
-              direction: DOWN
-          - tapOn: "Get started|Empezar|Comenzar"
+          - extendedWaitUntil:
+              visible: "Get started|Comenzar"
+              timeout: 90000
+          - tapOn: "Get started|Comenzar"
           - tapOn: "A stronger profile|Un perfil más atractivo"
           - tapOn: "Continue|Continuar"
           - tapOn: "(?s)^${LANGUAGE}.*"
@@ -61,56 +138,35 @@ jobs:
           - scrollUntilVisible:
               element: "Chat with Ava|Chatear con Sofía"
               direction: DOWN
-          - takeScreenshot: "${PREFIX}-onboarding-coaches"
+              timeout: 60000
           - tapOn: "Chat with Ava|Chatear con Sofía"
+          - extendedWaitUntil:
+              visible: "Close|Cerrar"
+              timeout: 90000
           - tapOn: "Close|Cerrar"
-          - tapOn: "Coaches tab|Pestaña Coaches"
-          - takeScreenshot: "${PREFIX}-coaches"
+          - extendedWaitUntil:
+              visible: "Coaches tab|Pestaña Coaches"
+              timeout: 60000
           - tapOn: "Home tab|Pestaña Inicio"
-          - takeScreenshot: "${PREFIX}-home"
-          FLOW
-          xcrun simctl list devices available -j > "$RUNNER_TEMP/devices.json"
-          python3 - "$RUNNER_TEMP/devices.json" > "$RUNNER_TEMP/targets" <<'PY'
-          import json, os, re, sys
-          ios = [(tuple(map(int, re.findall(r"\d+", k))), v) for k, v in json.load(open(sys.argv[1]))["devices"].items() if ".iOS-" in k]
-          for kind, pattern in [('iphone', r'iPhone (1[6-9]) Pro Max'), ('ipad', r'iPad Pro 13-inch .*')]:
-              if kind != os.environ["TARGET_DEVICE"]:
-                  continue
-              candidates = [(v, d) for v, ds in ios for d in ds if re.fullmatch(pattern, d['name'])]
-              if not candidates:
-                  raise SystemExit(f"No supported {kind} simulator found")
-              _, device = max(candidates, key=lambda item: (item[0], item[1]['name']))
-              print(kind, device['udid'], device['name'])
-          PY
-          while read -r kind udid name; do
-            echo "$kind $name"
-            xcrun simctl boot "$udid" || true
-            xcrun simctl bootstatus "$udid" -b
-            xcrun simctl install "$udid" build/ios/iphonesimulator/Runner.app
-            xcrun simctl status_bar "$udid" override --time '9:41' --dataNetwork wifi --wifiMode active --wifiBars 3 --batteryState discharging --batteryLevel 100 || true
-            for lang in en es; do
-              if [[ "$lang" = en ]]; then locale=en_US; language=English; else locale=es_MX; language=Español; fi
-              xcrun simctl uninstall "$udid" com.datewise.datewiseAi
-              xcrun simctl install "$udid" build/ios/iphonesimulator/Runner.app
-              xcrun simctl terminate "$udid" com.datewise.datewiseAi 2>/dev/null || true
-              xcrun simctl spawn "$udid" defaults write NSGlobalDomain AppleLanguages -array "$lang" || true
-              xcrun simctl spawn "$udid" defaults write NSGlobalDomain AppleLocale "$locale" || true
-              xcrun simctl launch "$udid" com.datewise.datewiseAi -AppleLanguages "($lang)" -AppleLocale "$locale"
-              sleep 32
-              xcrun simctl io "$udid" screenshot "screenshots/$kind-$lang.png"
-              sips -g pixelWidth -g pixelHeight "screenshots/$kind-$lang.png"
-              if ! MAESTRO_CLI_NO_ANALYTICS=true perl -e 'alarm shift; exec @ARGV' 245 maestro --device "$udid" test \
-                --test-output-dir "$PWD/screenshots" -e LANGUAGE="$language" -e PREFIX="$kind-$lang" "$RUNNER_TEMP/store-screens.yaml"; then
-                echo "::warning::Native navigation stopped for $kind $lang; preserving genuine captures already made."
-              fi
-            done
-            xcrun simctl shutdown "$udid"
-          done < "$RUNNER_TEMP/targets"
-          find screenshots -type f ! -name '*.png' -delete
-          printf '%s\n' c922b13d0187546d85b7c2eda5094ea18f907f5e > screenshots/application-source.txt
+          - waitForAnimationToEnd:
+              timeout: 5000
+          - takeScreenshot: home
+          - tapOn: "Coaches tab|Pestaña Coaches"
+          - assertVisible: "(?s).*Choose your dating coach.*|(?s).*Elige a tu coach de citas.*"
+          - waitForAnimationToEnd:
+              timeout: 5000
+          - takeScreenshot: coaches
+          - tapOn: "Progress tab|Pestaña Progreso"
+          - assertVisible: "(?s).*Counted on this device.*|(?s).*Calculado en este dispositivo.*"
+          - waitForAnimationToEnd:
+              timeout: 5000
+          - takeScreenshot: progress
+          END_FILE
+          python3 "$RUNNER_TEMP/native.py" "$RUNNER_TEMP/datewise.json" "$RUNNER_TEMP/datewise.yaml" build/ios/iphonesimulator/Runner.app screenshots
       - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         if: always()
         with:
-          name: datewise-55411-native-screenshots-${{ matrix.device }}
+          name: native-store-captures
           path: screenshots/
           if-no-files-found: error
+          retention-days: 5
