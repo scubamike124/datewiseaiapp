@@ -1,10 +1,14 @@
-name: DateWise Apple transport contract
+name: DateWise age rating draft
 concurrency:
   group: datewise-premium-55411
   cancel-in-progress: false
 on:
   workflow_dispatch:
     inputs:
+      prepare_draft:
+        description: Apply the four documented questionnaire answers to the exclusive 55411 draft only
+        type: boolean
+        default: false
       build_number:
         description: Build number to report on (a window around it is shown too)
         required: true
@@ -15,7 +19,7 @@ permissions:
 
 jobs:
   status:
-    name: DateWise Apple transport contract
+    name: DateWise age rating draft
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -26,14 +30,15 @@ jobs:
         run: |
           python3 -m venv "$RUNNER_TEMP/asc-status"
           "$RUNNER_TEMP/asc-status/bin/python" -I -m pip install 'PyJWT==2.10.1' 'cryptography==44.0.3'
-      - name: Verify read-only Apple endpoint contracts
+      - name: Apply documented draft questionnaire and verify
         env:
           ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
           ASC_KEY_P8: ${{ secrets.APP_STORE_CONNECT_API_KEY_P8 }}
           BUILD: ${{ inputs.build_number }}
+          PREPARE_DRAFT: ${{ inputs.prepare_draft }}
         run: |
           set -o pipefail
           [[ "$BUILD" =~ ^[0-9]{5}$ ]] || { echo "::error::build_number must be 5 digits"; exit 1; }
           test "$BUILD" = 55411
-          "$RUNNER_TEMP/asc-status/bin/python" tool/asc/transport_check.py | tee -a "$GITHUB_STEP_SUMMARY"
+          "$RUNNER_TEMP/asc-status/bin/python" tool/asc/rating_draft.py | tee -a "$GITHUB_STEP_SUMMARY"
