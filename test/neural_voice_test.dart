@@ -164,4 +164,15 @@ void main() {
     expect(faint[1], closeTo(-0.08, 1e-6), reason: 'never more than four times louder');
     expect(NeuralSpeechAudioBackend.atSpeakingLevel(Float32List(3)), everyElement(0));
   });
+
+  test('edge trimming keeps quiet speech, safety margins and internal pauses', () {
+    final samples = Float32List(2000)
+      ..[500] = 0.002
+      ..[600] = 0.5
+      ..[1200] = -0.002;
+    final trimmed = NeuralSpeechAudioBackend.trimEdgePadding(samples, 1000);
+    expect(trimmed, orderedEquals(samples.sublist(460, 1241)));
+    expect(NeuralSpeechAudioBackend.trimEdgePadding(Float32List(100), 1000), hasLength(100));
+  });
+
 }

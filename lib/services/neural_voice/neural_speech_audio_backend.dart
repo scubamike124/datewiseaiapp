@@ -23,7 +23,7 @@ class NeuralSpeechError extends SpeechAudioError {
 
 typedef _SentenceRender = ({NeuralAudio? audio, int milliseconds, NeuralSpeechError? error});
 
-/// Renders at most one sentence ahead. Only [speak] starts audio or publishes
+/// Renders up to two upcoming chunks in order. Only [speak] starts audio or publishes
 /// avatar events, so pre-rendering never changes ownership of the audio session.
 class NeuralSpeechAudioBackend with WidgetsBindingObserver implements SpeechAudioBackend {
   NeuralSpeechAudioBackend({
@@ -47,7 +47,10 @@ class NeuralSpeechAudioBackend with WidgetsBindingObserver implements SpeechAudi
   final _events = StreamController<SpeechAudioEvent>.broadcast();
   int _gen = 0;
   String? _lastVoice;
-  ({String voice, String text, Future<_SentenceRender> render})? _next;
+  static const lookahead = 2;
+  static const sentencePause = Duration(milliseconds: 300);
+  final _prepared = <int, ({String voice, String text, Future<_SentenceRender> render})>{};
+  Future<_SentenceRender>? _renderTail;
   int _renderEpoch = 0;
   Stopwatch? _sinceCompletion;
 
@@ -111,27 +114,45 @@ class NeuralSpeechAudioBackend with WidgetsBindingObserver implements SpeechAudi
     if (paths != null) await _synth.load(voice, paths);
   }
 
-  void preRenderNext(String voice, String text) {
-    if (_next != null) return;
+  void preRender(int chunkIndex, String voice, String text) {
+    if (_prepared.containsKey(chunkIndex) || _prepared.length >= lookahead) return;
     final model = NeuralVoices.byId(voice);
     if (model == null || !_synth.isLoaded(voice) || !library.isInstalled(model)) return;
-    _next = (voice: voice, text: text, render: _render(model, text, _renderEpoch));
+    final epoch = _renderEpoch;
+    final tail = _renderTail;
+    final render = tail == null
+        ? _render(model, text, epoch)
+        : tail.then((_) => _render(model, text, epoch));
+    _renderTail = render;
+    _prepared[chunkIndex] = (voice: voice, text: text, render: render);
   }
 
   void _clearPrefetch() {
-    _next = null;
+    _prepared.clear();
+    _renderTail = null;
     _renderEpoch++;
   }
 
   @override
-  Future<void> speak({required String text, String? voice, required String language, required double rate, required double pitch}) async {
+  Future<void> speak({
+    required String text,
+    String? voice,
+    required String language,
+    required double rate,
+    required double pitch,
+    int? chunkIndex,
+  }) async {
     final gen = ++_gen;
     _lastVoice = voice;
-    final next = _next;
-    _next = null;
-    final render = next != null && next.voice == voice && next.text == text
-        ? next.render
-        : _render(NeuralVoices.byId(voice), text, _renderEpoch);
+    final next = _prepared.remove(chunkIndex);
+    final Future<_SentenceRender> render;
+    if (next != null && next.voice == voice && next.text == text) {
+      render = next.render;
+    } else {
+      if (next != null || _prepared.isNotEmpty) _clearPrefetch();
+      render = _render(NeuralVoices.byId(voice), text, _renderEpoch);
+      _renderTail = render;
+    }
     unawaited(_run(gen, render));
   }
 
@@ -150,6 +171,9 @@ class NeuralSpeechAudioBackend with WidgetsBindingObserver implements SpeechAudi
   Future<_SentenceRender> _render(NeuralVoice? voice, String text, int epoch) async {
     _SentenceRender failed(NeuralSpeechError error) => (audio: null, milliseconds: 0, error: error);
     try {
+      if (epoch != _renderEpoch) {
+        return failed(const NeuralSpeechError('neural render canceled', countsAsMiss: false));
+      }
       final paths = voice == null ? null : library.pathsOf(voice);
       if (voice == null || paths == null) {
         return failed(const NeuralSpeechError('neural voice is not installed', countsAsMiss: false));
@@ -174,7 +198,10 @@ class NeuralSpeechAudioBackend with WidgetsBindingObserver implements SpeechAudi
         return failed(const NeuralSpeechError('neural voice made no audio', countsAsMiss: false));
       }
       return (
-        audio: NeuralAudio(atSpeakingLevel(rendered.samples), rendered.sampleRate),
+        audio: NeuralAudio(
+          trimEdgePadding(atSpeakingLevel(rendered.samples), rendered.sampleRate),
+          rendered.sampleRate,
+        ),
         milliseconds: clock.elapsedMilliseconds,
         error: null,
       );
@@ -197,9 +224,11 @@ class NeuralSpeechAudioBackend with WidgetsBindingObserver implements SpeechAudi
       _emit(gen, SpeechAudioLevels(0, hop / audio.sampleRate, levelsOf(audio.samples, hop)));
       _emit(gen, const SpeechAudioSynthesized());
 
+      final handoff = Stopwatch()..start();
       final playback = await _player.play(audio.samples, audio.sampleRate, keepSession: _keepSession());
       // stop() already told the player to stop. A late acknowledgement must not stop newer audio.
       if (gen != _gen) return;
+      handoff.stop();
       lastGapMillis = _sinceCompletion?.elapsedMilliseconds;
       _sinceCompletion = null;
       started = true;
@@ -209,7 +238,8 @@ class NeuralSpeechAudioBackend with WidgetsBindingObserver implements SpeechAudi
       lastPlaybackMillis = playback.elapsed.inMilliseconds;
       if (completed) _sinceCompletion = Stopwatch()..start();
       debugPrint('DateWise neural playback: synthesis=$lastRenderMillis ms, '
-          'playback=$lastPlaybackMillis ms, previous gap=$lastGapMillis ms, completed=$completed');
+          'PCM start handoff=${handoff.elapsedMilliseconds} ms, playback=$lastPlaybackMillis ms, '
+          'previous gap=$lastGapMillis ms, completed=$completed');
       _emit(gen, SpeechAudioDone(interrupted: !completed));
     } catch (e) {
       _emit(gen, NeuralSpeechError('$e', started: started));
@@ -231,6 +261,27 @@ class NeuralSpeechAudioBackend with WidgetsBindingObserver implements SpeechAudi
       out[i] = samples[i] * gain;
     }
     return out;
+  }
+
+  /// Supertonic adds quiet samples at both edges of a render. Keep 40 ms on
+  /// each side of any signal above -60 dBFS, including breaths and soft tails.
+  /// Internal pauses and the remaining samples are left intact.
+  @visibleForTesting
+  static Float32List trimEdgePadding(Float32List samples, int sampleRate) {
+    const quiet = 0.001;
+    var first = 0;
+    while (first < samples.length && samples[first].abs() <= quiet) {
+      first++;
+    }
+    if (first == samples.length) return samples;
+    var last = samples.length - 1;
+    while (samples[last].abs() <= quiet) {
+      last--;
+    }
+    final margin = (sampleRate * 0.04).round();
+    final start = math.max(0, first - margin);
+    final end = math.min(samples.length, last + 1 + margin);
+    return Float32List.sublistView(samples, start, end);
   }
 
   /// RMS loudness of [samples], one value per [hop] samples (what the avatar's jaw follows).

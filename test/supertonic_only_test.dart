@@ -143,17 +143,17 @@ void main() {
     });
   });
 
-  test('pre-renders only the next sentence and waits for playback completion and a natural pause', () async {
+  test('pre-renders two upcoming sentences and waits for playback completion and a natural pause', () async {
     final pause = Completer<void>();
     final requestedPauses = <Duration>[];
     DeviceVoiceService.pauseFor = (duration) {
       requestedPauses.add(duration);
       return pause.future;
     };
-    await service.speak('First sentence. Second sentence. Third sentence.', Coaches.ava);
+    await service.speak('First sentence. Second sentence. Second sentence. Fourth sentence.', Coaches.ava);
     await pumpEventQueue();
     expect(player.played, hasLength(1));
-    expect(synth.calls.map((call) => call.text), ['First sentence.', 'Second sentence.']);
+    expect(synth.calls.map((call) => call.text), ['First sentence.', 'Second sentence.', 'Second sentence.']);
     expect(requestedPauses, isEmpty, reason: 'the inter-sentence pause begins at actual completion');
 
     player.finish();
@@ -163,7 +163,7 @@ void main() {
     pause.complete();
     await pumpEventQueue();
     expect(player.played, hasLength(2));
-    expect(synth.calls.map((call) => call.text), ['First sentence.', 'Second sentence.', 'Third sentence.']);
+    expect(synth.calls.map((call) => call.text), ['First sentence.', 'Second sentence.', 'Second sentence.', 'Fourth sentence.']);
     expect(appleSpoken(), isEmpty);
     await service.stop();
   });
@@ -176,6 +176,7 @@ void main() {
 
     synth.delay = const Duration(milliseconds: 20);
     await service.speakStreaming('First sentence. Second sentence.', Coaches.ava, done: true, key: key);
+    await Future<void>.delayed(Duration.zero);
     expect(synth.calls.map((call) => call.text), ['First sentence.', 'Second sentence.']);
 
     await service.stop();

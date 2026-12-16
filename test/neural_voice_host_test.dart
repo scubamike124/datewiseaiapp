@@ -10,6 +10,7 @@
 
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 
@@ -36,6 +37,14 @@ const _spanish = [
   'Tienes 3 opciones: esperar un día, enviar un mensaje corto o dejarlo pasar.',
 ];
 
+({int leading, int trailing}) _quietEdges(Float32List samples) {
+  const threshold = 0.001;
+  return (
+    leading: samples.indexWhere((sample) => sample.abs() > threshold),
+    trailing: samples.length - 1 - samples.lastIndexWhere((sample) => sample.abs() > threshold),
+  );
+}
+
 void main() {
   final bundle = BundledVoices('assets/voices');
   final lib = Platform.environment['NEURAL_VOICE_LIB'];
@@ -59,6 +68,8 @@ void main() {
       var renderMs = 0.0, audioSeconds = 0.0;
       final sentences = v.language == CoachLanguage.en ? _english : _spanish;
       final lines = <String>[];
+      int? previousTrailing;
+      int? previousTrimmedTrailing;
       for (var i = 0; i < sentences.length; i++) {
         final text = sentences[i];
         final t = Stopwatch()..start();
@@ -74,6 +85,19 @@ void main() {
           renderMs += t.elapsedMilliseconds;
           audioSeconds += audio.seconds;
         }
+        final normalized = NeuralSpeechAudioBackend.atSpeakingLevel(audio.samples);
+        final trimmed = NeuralSpeechAudioBackend.trimEdgePadding(normalized, audio.sampleRate);
+        final before = _quietEdges(normalized);
+        final after = _quietEdges(trimmed);
+        if (previousTrailing != null && previousTrimmedTrailing != null) {
+          final baselineMs = 380 + (previousTrailing + before.leading) * 1000 / audio.sampleRate;
+          final queuedMs = NeuralSpeechAudioBackend.sentencePause.inMilliseconds +
+              (previousTrimmedTrailing + after.leading) * 1000 / audio.sampleRate;
+          expect(queuedMs, inInclusiveRange(300, 400));
+          lines.add('    PCM gap ${baselineMs.round()} ms → ${queuedMs.round()} ms (audio ready)');
+        }
+        previousTrailing = before.trailing;
+        previousTrimmedTrailing = after.trailing;
         if (out != null) {
           Directory(out).createSync(recursive: true);
           File('$out/${v.id}-${v.style}-$i.wav').writeAsBytesSync(wavBytes(audio.samples, audio.sampleRate));

@@ -375,7 +375,6 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
           ..start();
         _audioLatency = latency;
         _armEndWatchdog();
-        if (_reply case final reply?) _preRenderNext(reply);
       case SpeechAudioLevels(:final t0, :final hop, :final values):
         lipSync.addLevels(t0, hop, values);
         final end = t0 + values.length * hop;
@@ -384,6 +383,10 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
       case SpeechAudioMarker(:final charStart, :final t):
         lipSync.addMarker(charStart, t);
       case SpeechAudioSynthesized():
+        if (_reply case final reply?) {
+          reply.renderReady = true;
+          _preRenderUpcoming(reply);
+        }
         lipSync.audioComplete();
         _armEndWatchdog();
       case SpeechAudioDone(:final interrupted, :final reason) when interrupted && reason == 'engine' && _fallback != null:
@@ -827,19 +830,22 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
       reply.source = ready;
     }
     reply.add(done: done);
-    _preRenderNext(reply);
+    _preRenderUpcoming(reply);
   }
 
-  void _preRenderNext(_ReplySpeech reply) {
+  void _preRenderUpcoming(_ReplySpeech reply) {
     final audio = _audio;
     final playing = reply.playing;
     final language = reply.playingLanguage;
     if (audio is! NeuralSpeechAudioBackend || reply.gen != _generation ||
-        _audioGeneration != _generation || !_audioClock.isRunning || _chunkDone == null ||
-        playing == null || language == null || playing + 1 >= reply.chunks.length) return;
-    final next = reply.chunks[playing + 1].text;
-    final nextLanguage = ReplyLanguage.detect(next, fallback: language);
-    audio.preRenderNext(NeuralSpeechAudioBackend.voiceIdFor(reply.coach, nextLanguage), next);
+        _audioGeneration != _generation || !reply.renderReady ||
+        playing == null || language == null) return;
+    var nextLanguage = language;
+    for (var i = playing + 1; i < reply.chunks.length && i <= playing + NeuralSpeechAudioBackend.lookahead; i++) {
+      final text = reply.chunks[i].text;
+      nextLanguage = ReplyLanguage.detect(text, fallback: nextLanguage);
+      audio.preRender(i, NeuralSpeechAudioBackend.voiceIdFor(reply.coach, nextLanguage), text);
+    }
   }
 
   @override
@@ -900,7 +906,9 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
       // sentence has not arrived. Do not stack a second pause on a late sentence.
       final gap = reply.chunks[i].pause;
       final neuralPause = _audio is NeuralSpeechAudioBackend && _audioGeneration == gen && (!waited || !reply.done)
-          ? pauseFor(gap == Duration.zero ? SpeechText.sentencePause : gap)
+          ? pauseFor(gap == Duration.zero || gap == SpeechText.sentencePause
+              ? NeuralSpeechAudioBackend.sentencePause
+              : gap)
           : null;
       if (!await reply.waitFor(i + 1)) {
         // The reply ended with the chunk just spoken.
@@ -934,6 +942,7 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
   Future<void> _speakChunk(int gen, _ReplySpeech reply, int i, Map<String, String>? voice, CoachLanguage language,
       CoachVoiceProfile profile, Coach coach) async {
     final text = reply.chunks[i].text;
+    reply.renderReady = false;
     reply.playing = i;
     reply.playingLanguage = language;
     // Unknown while a streamed reply is still arriving: the speaking state then stays on until it ends.
@@ -994,14 +1003,24 @@ class DeviceVoiceService implements VoiceService, LipSyncSource {
         if (_audioGeneration == _generation && _fallback != null) _audioFailure(replay: true, timeout: true);
       });
       try {
-        final started = audio.speak(
-          text: text,
-          voice: isNeural ? NeuralSpeechAudioBackend.voiceIdFor(coach, language) : voice?['identifier'],
-          language: voice?['locale'] ?? language.locale,
-          rate: profile.rate,
-          pitch: profile.pitch,
-        );
-        await started;
+        if (isNeural) {
+          await audio.speak(
+            text: text,
+            voice: NeuralSpeechAudioBackend.voiceIdFor(coach, language),
+            language: language.locale,
+            rate: profile.rate,
+            pitch: profile.pitch,
+            chunkIndex: i,
+          );
+        } else {
+          await audio.speak(
+            text: text,
+            voice: voice?['identifier'],
+            language: voice?['locale'] ?? language.locale,
+            rate: profile.rate,
+            pitch: profile.pitch,
+          );
+        }
         return;
       } catch (_) {
         // No native channel (MissingPluginException) or it refused: use
@@ -1202,6 +1221,7 @@ class _ReplySpeech {
   /// The chunk playing now.
   int? playing;
   CoachLanguage? playingLanguage;
+  bool renderReady = false;
   Completer<void>? _more;
 
   /// More chunks (or the end) arrived: wakes [waitFor].
