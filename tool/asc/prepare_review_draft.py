@@ -107,6 +107,25 @@ if len(editable) == 1:
 else:
     print(f"Editable app info count {len(editable)}; privacy URL update not applied")
 
+groups = api("GET", f"/v1/apps/{APP}/subscriptionGroups", {"limit": "50"})
+products = [sub for group in groups for sub in api(
+    "GET", f"/v1/subscriptionGroups/{group['id']}/subscriptions", {"limit": "50"},
+) if sub["attributes"].get("productId") == "datewise_premium_monthly"]
+if len(products) == 1:
+    product = products[0]
+    sub_root = f"/v1/subscriptions/{product['id']}"
+    locales = api("GET", sub_root + "/subscriptionLocalizations", {"limit": "50"})
+    if not any(loc["attributes"].get("locale") == "es-MX" for loc in locales):
+        api("POST", "/v1/subscriptionLocalizations", data={
+            "type": "subscriptionLocalizations", "attributes": {
+                "locale": "es-MX", "name": "DateWise Premium Mensual",
+                "description": "Coaching por chat y voz con los cuatro coaches con IA.",
+            }, "relationships": {"subscription": {"data": {"type": "subscriptions", "id": product["id"]}}},
+        })
+    print("Spanish subscription metadata present; price and availability were left as configured")
+else:
+    print(f"Cannot resolve exact subscription product; matching records: {len(products)}")
+
 rows = api("GET", "/v1/builds", {
     "filter[app]": APP, "filter[version]": BUILD, "filter[preReleaseVersion.version]": VERSION,
     "filter[preReleaseVersion.platform]": "IOS",

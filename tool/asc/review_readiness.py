@@ -59,3 +59,9 @@ for group in read(f"/v1/apps/{APP}/subscriptionGroups", limit="50") or []:
                   read(root + "/subscriptionLocalizations", limit="50") or []])
             availability = read(root + "/subscriptionAvailability")
             print("Subscription availability configured", bool(availability))
+            status, price = call("GET", root + "/prices", params={
+                "filter[territory]": "USA", "include": "subscriptionPricePoint", "limit": "25",
+            })
+            print("Subscription US prices HTTP", status, "customer prices",
+                  [attributes(item, "customerPrice") for item in price.get("included", [])
+                   if item.get("type") == "subscriptionPricePoints"])
