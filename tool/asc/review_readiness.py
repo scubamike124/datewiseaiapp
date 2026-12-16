@@ -44,15 +44,22 @@ for version in versions:
             print("Screenshots", attr.get("locale"), item["attributes"].get("screenshotDisplayType"),
                   len(shots), [(s["attributes"].get("assetDeliveryState") or {}).get("state") for s in shots])
 for info in read(f"/v1/apps/{APP}/appInfos") or []:
+    print("App info state",attributes(info,'appStoreState','state','appStoreAgeRating','ageRatingForBrazil'))
     for loc in read(f"/v1/appInfos/{info['id']}/appInfoLocalizations", limit="50") or []:
         print("App info", attributes(loc, "locale", "privacyPolicyUrl"))
 for sub in read("/v1/reviewSubmissions", **{"filter[app]": APP, "filter[platform]": "IOS", "limit": "30"}) or []:
     print("Review submission", sub["id"], attributes(sub, "state", "submittedDate"))
 for group in read(f"/v1/apps/{APP}/subscriptionGroups", limit="50") or []:
+    group_versions = read(f"/v1/subscriptionGroups/{group['id']}/versions", limit="50")
+    if group_versions is not None:
+        print("Subscription group versions",group['id'],[(r['id'],attributes(r,'state','version')) for r in group_versions])
     for sub in read(f"/v1/subscriptionGroups/{group['id']}/subscriptions", limit="50") or []:
         print("Subscription", attributes(sub, "productId", "state", "subscriptionPeriod"))
         if sub["attributes"].get("productId") == "datewise_premium_monthly":
             root = f"/v1/subscriptions/{sub['id']}"
+            product_versions = read(root+'/versions',limit="50")
+            if product_versions is not None:
+                print("Product versions",sub['id'],[(r['id'],attributes(r,'state','version')) for r in product_versions])
             shot = read(root + "/appStoreReviewScreenshot")
             print("Subscription review screenshot", attributes(shot, "fileName", "assetDeliveryState"))
             print("Subscription localizations", [attributes(loc, "locale", "state") for loc in
