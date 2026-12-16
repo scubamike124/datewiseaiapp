@@ -12,12 +12,13 @@ def require(ok,msg):
 
 def get(path,**params):
     require(re.fullmatch(r'/v[12]/[a-zA-Z0-9_/-]+',path),'Invalid Apple path')
-    query=urllib.parse.urlencode(params)
+    query=urllib.parse.urlencode(params,safe="[],")
+    route=path+("?"+query if query else "")
     now=int(time.time())
     token=jwt.encode(dict(iss=os.environ['ASC_ISSUER_ID'].strip(),iat=now,exp=now+120,
-        aud='appstoreconnect-v1',scope=['GET '+path]),os.environ['ASC_KEY_P8'].replace('\\n','\n'),
+        aud='appstoreconnect-v1',scope=['GET '+route]),os.environ['ASC_KEY_P8'].replace('\\n','\n'),
         algorithm='ES256',headers=dict(kid=os.environ['ASC_KEY_ID'].strip(),typ='JWT'))
-    req=urllib.request.Request(API+path+('?'+query if query else ''),headers={'Authorization':'Bearer '+token},method='GET')
+    req=urllib.request.Request(API+route,headers={'Authorization':'Bearer '+token},method='GET')
     try:
         with OPENER.open(req,timeout=30) as response:
             doc=json.load(response)
