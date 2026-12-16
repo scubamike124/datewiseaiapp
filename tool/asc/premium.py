@@ -76,28 +76,28 @@ def pin(active,current,new,by,eq,amounts):
     require(diff<=NEW_EQ and not diff.intersection(current),'Refusing any change to an available price')
     return sorted(diff)
 
-def post(resource,attributes,relationships):
+def extend(active):
     from api_signing import call,codes
-    require(resource in ('subscriptionPrices','subscriptionPlanAvailabilities'),'Out of scope')
+    require(fingerprint(active)==ACTIVE_HASH,'Unexpected app coverage')
     require(os.environ.get('GITHUB_REPOSITORY')=='scubamike124/datewiseaiapp' and
             os.environ.get('GITHUB_REF')=='refs/heads/codex/datewise-55411-premium' and
             os.environ.get('GITHUB_EVENT_NAME')=='workflow_dispatch' and os.environ.get('GITHUB_RUN_ATTEMPT')=='1' and
             os.environ.get('PREPARE_DRAFT')=='true' and os.environ.get('BUILD')=='55411','Unauthorized execution context')
     guard()
-    path='/v1/'+resource
-    # Reuse the established draft client for writes. Apple scope filters are for reads.
-    body=dict(data=dict(type=resource,attributes=attributes,relationships=relationships))
-    status,doc=call('POST',path,body=body)
-    if status!=201:
+    plans=get(sub+'/planAvailabilities')['data']
+    require(len(plans)==1 and plans[0]['attributes']['planType']=='UPFRONT' and
+            plans[0]['attributes']['availableInNewTerritories'] is False and
+            re.fullmatch(r'[A-Za-z0-9_=-]+',plans[0]['id']),'Plan identity changed')
+    root='/v1/subscriptionPlanAvailabilities/'+plans[0]['id']
+    path=root+'/relationships/availableTerritories'
+    require(sorted(t['id'] for t in get(path,limit=200)['data'])==ORIGINAL,'Concurrent change')
+    body=dict(data=[dict(type='territories',id=t) for t in active])
+    status,doc=call('PATCH',path,body=body)
+    if status!=204:
         print('Apple error codes',codes(doc))
-        for e in doc.get('errors',[])[:2]:
-            print('Apple response',str(e.get('detail',''))[:180])
-        raise SystemExit('Apple did not confirm '+resource+' HTTP '+str(status))
-    require(doc['data']['type']==resource,'Unexpected response')
-    print('Accepted by Apple',resource,status)
-
-def relation(kind,identifier):
-    return dict(data=dict(type=kind,id=identifier))
+        for e in doc.get('errors',[])[:2]:print('Apple response',str(e.get('detail',''))[:180])
+        raise SystemExit('Apple did not confirm territory update HTTP '+str(status))
+    print('Accepted by Apple monthly plan territory relationship HTTP 204')
 
 def apply():
     import time
@@ -105,20 +105,10 @@ def apply():
     active,current,new=markets()
     by,eq,amounts=prices(active)
     diff=pin(active,current,new,by,eq,amounts)
+    require(not diff,'Apple pricing is not aligned')
     if os.environ.get('PREPARE_DRAFT')=='true' and current!=active:
-        for t in diff:
-            require(markets()==(active,ORIGINAL,False),'Market state changed')
-            print('Align inactive territory only',t,amounts[t])
-            post('subscriptionPrices',dict(planType='UPFRONT'),dict(subscription=relation('subscriptions',SUB),
-                territory=relation('territories',t),subscriptionPricePoint=relation('subscriptionPricePoints',eq[t])))
-        for delay in (0,4,12,24):
-            time.sleep(delay)
-            if not pin(active,current,new,*prices(active)):break
-        else:raise SystemExit('Waiting for price confirmation')
         require(markets()==(active,ORIGINAL,False),'Coverage changed before update')
-        post('subscriptionPlanAvailabilities',dict(availableInNewTerritories=False,planType='UPFRONT'),
-             dict(subscription=relation('subscriptions',SUB),availableTerritories=dict(data=[
-                 dict(type='territories',id=t) for t in active])))
+        extend(active)
     for delay in (0,4,12,24):
         time.sleep(delay)
         if markets()==(active,active,False):break
