@@ -139,7 +139,7 @@ void main() {
 
     test('App Store candidate keeps only a sealed IPA and verifies the Apple audience', () {
       expect(job, contains('bash tool/asc/seal_candidate.sh'));
-      expect(job, contains('name: datewise-55408-encrypted-ipa-and-evidence'));
+      expect(job, contains('name: datewise-55409-encrypted-ipa-and-evidence'));
       expect(job, contains('name: Verify Apple\'s exact App Store build record'));
       expect(job, contains('APP_STORE_ELIGIBLE'));
       expect(job, contains('Apple has not confirmed processing; check this upload without rebuilding'));
