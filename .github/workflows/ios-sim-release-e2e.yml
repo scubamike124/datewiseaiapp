@@ -5,8 +5,8 @@ permissions:
   contents: read
 jobs:
   capture:
-    runs-on: macos-26-intel
-    timeout-minutes: 220
+    runs-on: macos-latest
+    timeout-minutes: 305
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
@@ -55,7 +55,7 @@ jobs:
                       proc.wait()
                       raise
                   if check and proc.returncode:
-                      print(out[-600:])
+                      print(out[:1400],out[-1500:])
                       raise RuntimeError(f'{args[0]} exited {proc.returncode}')
                   return out
 
@@ -76,6 +76,7 @@ jobs:
               return images
 
           def capture(cfg, flow, app, output):
+              os.environ.setdefault('MAESTRO_DRIVER_STARTUP_TIMEOUT','480000')
               devices=json.loads(sim('list','devices','available','-j'))['devices']
               failures=[]
               output.mkdir(exist_ok=True)
@@ -89,21 +90,22 @@ jobs:
                       for attempt in range(2):
                           print(prefix,model,'attempt',attempt+1,flush=True)
                           try:
-                              if attempt:
+                              if attempt and not isinstance(last_error, RuntimeError):
                                   sim('shutdown',uid,check=False)
                               sim('boot',uid,check=False)
-                              sim('bootstatus',uid,'-b',timeout=480)
+                              sim('bootstatus',uid,'-b',timeout=720)
                               sim('uninstall',uid,cfg['bundle'],check=False)
-                              sim('install',uid,app)
+                              sim('install',uid,app,timeout=540)
                               sim('status_bar',uid,'override','--time','9:41','--dataNetwork','wifi','--wifiMode','active','--wifiBars','3','--batteryState','discharging','--batteryLevel','100',check=False)
                               sim('launch',uid,cfg['bundle'],'-AppleLanguages','('+lang+')','-AppleLocale',locale)
                               with tempfile.TemporaryDirectory() as tmp:
-                                  run('maestro','--device',uid,'test','--test-output-dir',tmp,'-e','LANGUAGE='+cfg['labels'][lang],flow,timeout=1080)
+                                  run('maestro','--device',uid,'test','--test-output-dir',tmp,'-e','LANGUAGE='+cfg['labels'][lang],flow,timeout=1500)
                                   images=collect(Path(tmp),cfg['screens'],spec['size'])
                                   for name,data in images.items():
                                       (output/(prefix+'-'+name+'.png')).write_bytes(data)
                                   break
                           except (RuntimeError,ValueError,OSError,subprocess.TimeoutExpired) as error:
+                              last_error=error
                               print(prefix,error,flush=True)
                       else:
                           failures.append(prefix)
@@ -118,15 +120,97 @@ jobs:
               capture(json.loads(Path(sys.argv[1]).read_text()),sys.argv[2],sys.argv[3],Path(sys.argv[4]))
           END_FILE
           cat > "$RUNNER_TEMP/datewise.json" <<'END_FILE'
-          {"bundle":"com.datewise.datewiseAi","build":"55411","commit":"c922b13d0187546d85b7c2eda5094ea18f907f5e",
-           "devices":{"iphone":{"pattern":"iPhone (1[6-9]) Pro Max","size":[1320,2868]},"ipad":{"pattern":"iPad Pro 13-inch .*","size":[2064,2752]}},
-           "labels":{"es":"Español","en":"English"},"languages":{"es":"es_MX","en":"en_US"},"screens":["home","coaches","progress"]}
+          {
+            "bundle": "com.datewise.datewiseAi",
+            "build": "55411",
+            "commit": "c922b13d0187546d85b7c2eda5094ea18f907f5e",
+            "devices": {
+              "iphone": {
+                "pattern": "iPhone (1[6-9]) Pro Max",
+                "size": [
+                  1320,
+                  2868
+                ],
+                "display": "APP_IPHONE_67"
+              },
+              "ipad": {
+                "pattern": "iPad Pro 13-inch .*",
+                "size": [
+                  2064,
+                  2752
+                ],
+                "display": "APP_IPAD_PRO_3GEN_129"
+              }
+            },
+            "labels": {
+              "es": "Español",
+              "en": "English"
+            },
+            "languages": {
+              "es": "es_MX",
+              "en": "en_US"
+            },
+            "screens": [
+              "home",
+              "coaches",
+              "progress"
+            ],
+            "anchors": {
+              "en": {
+                "home": [
+                  "good (morning|afternoon|evening)",
+                  "talk to ava",
+                  "ready when you are"
+                ],
+                "coaches": [
+                  "choose your dating coach",
+                  "chat with ava",
+                  "pick a style"
+                ],
+                "progress": [
+                  "counted on this device",
+                  "days in a row",
+                  "conversations",
+                  "days with a coach"
+                ]
+              },
+              "es": {
+                "home": [
+                  "buen(os dias|as tardes|as noches)",
+                  "hablar con sofia",
+                  "para cuando tu quieras"
+                ],
+                "coaches": [
+                  "elige a tu coach",
+                  "chatear con sofia",
+                  "elige un estilo"
+                ],
+                "progress": [
+                  "calculado en este dispositivo",
+                  "dias de racha",
+                  "conversaciones",
+                  "dias con un coach"
+                ]
+              }
+            },
+            "app": "datewise",
+            "appId": "6780110141",
+            "version": "2.0.1",
+            "providerBuildId": "0d4e4eb0-ec69-4702-87bc-fbb99a82e6ad",
+            "artifactSha256": "23987624dc87169f8231035a02248e97d8a0b74ea76150bc83919905fb819ce5",
+            "monthly": {
+              "product": "datewise_premium_monthly",
+              "territory": "USA",
+              "price": "19.99"
+            }
+          }
           END_FILE
           cat > "$RUNNER_TEMP/datewise.yaml" <<'END_FILE'
           appId: com.datewise.datewiseAi
           ---
-          - extendedWaitUntil:
-              visible: "Get started|Comenzar"
+          - scrollUntilVisible:
+              element: "Get started|Comenzar"
+              direction: DOWN
               timeout: 90000
           - tapOn: "Get started|Comenzar"
           - tapOn: "A stronger profile|Un perfil más atractivo"
