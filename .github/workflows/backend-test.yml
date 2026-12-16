@@ -78,10 +78,14 @@ jobs:
         run: |
           set -euo pipefail
           echo "$ANDROID_HOME/emulator" >> "$GITHUB_PATH"
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           sudo chown "$(id -un)" /dev/kvm
           sdkmanager "system-images;android-35;google_apis;x86_64"
-          echo no | avdmanager create avd -n wg -k "system-images;android-35;google_apis;x86_64" --device pixel_6
-          python3 -m pip install pillow==11.3.0
+          echo no | avdmanager create avd -n wg -k "system-images;android-35;google_apis;x86_64" --device pixel
+          python3 -m venv "$RUNNER_TEMP/images"
+          "$RUNNER_TEMP/images/bin/pip" install pillow==12.2.0
+          echo "$RUNNER_TEMP/images/bin" >> "$GITHUB_PATH"
       - name: Build debug instrumentation only
         run: |
           set -euo pipefail
