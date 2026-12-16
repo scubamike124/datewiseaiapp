@@ -56,6 +56,10 @@ def prices(active):
     changed=sorted(t for t in by if t in active and by[t]!=eq.get(t))
     print('Apple equivalents',len(eq),'unpriced',len(missing),'different',len(changed),'without equivalent',len(set(active)-eq.keys()))
     print('Price map',fingerprint(by),'equivalent map',fingerprint(eq))
+    amounts={link(r,'territory'):r['attributes']['customerPrice'] for r in equal}
+    amounts['USA']='19.99'
+    print('Point differences (storefront, scheduled, equivalent)',[(t,points[by[t]],amounts.get(t)) for t in changed])
+    print('Current equivalent amount digest',fingerprint(amounts))
     return by,eq
 if __name__=='__main__':
     guard()
