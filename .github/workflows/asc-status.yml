@@ -1,18 +1,15 @@
-name: ASC status
-
-# Read-only App Store Connect report (no builds, no uploads, no changes):
-# Apple's real processing state and errors for DateWise builds. Runs on
-# ubuntu, so it uses no Mac minutes. Only ids, states and Apple error text
-# are printed; the key and token never are.
+name: DateWise manual public release 2.0.1
+run-name: DateWise public release 2.0.1 build 55411
+concurrency: datewise-owner-release-55411
 on:
   workflow_dispatch:
     inputs:
       prepare_draft:
-        description: Prepare DateWise 2.0.1 manual-release draft without submitting
+        description: Must be false
         type: boolean
         default: false
       build_number:
-        description: Build number to report on (a window around it is shown too)
+        description: Approved release build 55411
         required: true
         type: number
 
@@ -21,7 +18,8 @@ permissions:
 
 jobs:
   status:
-    name: DateWise 55411 owner review receipt only
+    name: Release approved DateWise 55411 once
+    if: github.ref == 'refs/heads/codex/datewise-public-release-55411' && github.run_attempt == '1'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -38,7 +36,7 @@ jobs:
           curl -fsSL --proto '=https' --proto-redir '=https' https://github.com/rorkai/App-Store-Connect-CLI/releases/download/7.19.2/asc_7.19.2_linux_amd64 -o asc-read
           echo "d0b6819e246b67f16fc1e4e15fe888711657c4d1536c0892b9258c50a69764c1  asc-read" | sha256sum -c -
           chmod 500 asc-read
-      - name: Read Apple's state (read-only)
+      - name: Verify price, gallery and build then release once
         env:
           ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
@@ -50,4 +48,4 @@ jobs:
           [[ "$BUILD" =~ ^[0-9]{5}$ ]] || { echo "::error::build_number must be 5 digits"; exit 1; }
           test "$BUILD" = 55411
           test "$PREPARE_DRAFT" = false
-          "$RUNNER_TEMP/asc-status/bin/python" tool/asc/cli_evaluation.py | tee -a "$GITHUB_STEP_SUMMARY"
+          "$RUNNER_TEMP/asc-status/bin/python" tool/asc/release_55411.py | tee -a "$GITHUB_STEP_SUMMARY"
