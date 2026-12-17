@@ -1,29 +1,25 @@
-name: ASC status
-
-# Read-only App Store Connect report (no builds, no uploads, no changes):
-# Apple's real processing state and errors for DateWise builds. Runs on
-# ubuntu, so it uses no Mac minutes. Only ids, states and Apple error text
-# are printed; the key and token never are.
+name: DateWise approved draft media
 on:
   workflow_dispatch:
     inputs:
-      prepare_draft:
-        description: Prepare DateWise 2.0.1 manual-release draft without submitting
-        type: boolean
-        default: false
       build_number:
-        description: Build number to report on (a window around it is shown too)
         required: true
         type: number
-
+      prepare_draft:
+        type: boolean
+        default: false
 permissions:
+  actions: read
   contents: read
-
+concurrency:
+  group: datewise-55411-draft-media
+  cancel-in-progress: false
 jobs:
   status:
-    name: DateWise 55411 owner review receipt only
+    if: github.repository_id == '1314484949' && github.ref == 'refs/heads/codex/datewise-55411-draft-media' && inputs.build_number == 55411 && !inputs.prepare_draft && github.run_attempt == 1
+    name: DateWise draft images only, never submit or release
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 18
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -38,7 +34,21 @@ jobs:
           curl -fsSL --proto '=https' --proto-redir '=https' https://github.com/rorkai/App-Store-Connect-CLI/releases/download/7.19.2/asc_7.19.2_linux_amd64 -o asc-read
           echo "d0b6819e246b67f16fc1e4e15fe888711657c4d1536c0892b9258c50a69764c1  asc-read" | sha256sum -c -
           chmod 500 asc-read
-      - name: Read Apple's state (read-only)
+      - name: Authenticate prior owner approval and open transient encrypted transfer
+        id: receive
+        env:
+          GH_READ: ${{ github.token }}
+        run: '"$RUNNER_TEMP/asc-status/bin/python" tool/asc/media_intake.py start'
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
+        with:
+          name: recipient-${{ steps.receive.outputs.recipient }}
+          path: ${{ runner.temp }}/verified-media/receipt.txt
+          retention-days: 1
+      - name: Authenticate pinned private gallery
+        env:
+          GH_READ: ${{ github.token }}
+        run: '"$RUNNER_TEMP/asc-status/bin/python" tool/asc/media_intake.py receive'
+      - name: Stage approved gallery on Manual draft and verify delivery
         env:
           ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
@@ -50,4 +60,4 @@ jobs:
           [[ "$BUILD" =~ ^[0-9]{5}$ ]] || { echo "::error::build_number must be 5 digits"; exit 1; }
           test "$BUILD" = 55411
           test "$PREPARE_DRAFT" = false
-          "$RUNNER_TEMP/asc-status/bin/python" tool/asc/cli_evaluation.py | tee -a "$GITHUB_STEP_SUMMARY"
+          "$RUNNER_TEMP/asc-status/bin/python" tool/asc/draft_media.py | tee -a "$GITHUB_STEP_SUMMARY"
