@@ -9,7 +9,7 @@ import tempfile
 VERSION='7.19.2'
 SHA='d0b6819e246b67f16fc1e4e15fe888711657c4d1536c0892b9258c50a69764c1'
 ID=r'[a-zA-Z0-9_-]+'
-ROUTES=re.compile(r'/v1/(?:apps/ID(?:/appInfos|/reviewSubmissions)?|appInfos/ID/ageRatingDeclaration|appStoreVersions/ID(?:/build|/appStoreVersionLocalizations)?|appStoreVersionLocalizations/ID/appScreenshotSets|appScreenshotSets/ID/appScreenshots|subscriptions/ID(?:/subscriptionAvailability)?|reviewSubmissions/ID/items|reviewSubmissionItems/ID/relationships/appStoreVersion)'.replace('ID',ID))
+ROUTES=re.compile(r'/v1/(?:apps/ID(?:/appInfos|/reviewSubmissions)?|appInfos/ID/ageRatingDeclaration|appStoreVersions/ID(?:/build|/appStoreVersionLocalizations)?|appStoreVersionLocalizations/ID/appScreenshotSets|appScreenshotSets/ID/appScreenshots|subscriptions/ID(?:/subscriptionAvailability)?|reviewSubmissions/ID/items\?include=appStoreVersion)'.replace('ID',ID))
 
 def check(ok, reason):
     if not ok:
@@ -71,9 +71,9 @@ def inspect(c,p):
                   hashlib.sha256(json.dumps(sig,separators=(',',':')).encode()).hexdigest(),flush=True)
     matches=[]
     for rev in c.all(app+'/reviewSubmissions'):
-        for item in c.all('/v1/reviewSubmissions/'+rev['id']+'/items'):
+        for item in c.all('/v1/reviewSubmissions/'+rev['id']+'/items?include=appStoreVersion'):
             if item['attributes'].get('state')=='REMOVED':continue
-            link=one('/v1/reviewSubmissionItems/'+item['id']+'/relationships/appStoreVersion')
+            link=item['relationships']['appStoreVersion']['data']
             if link and link['id']==p['versionId']:
                 matches.append((rev['id'],rev['attributes']['state'],rev['attributes'].get('submittedDate')))
     print('Review records matching candidate',matches,flush=True)
