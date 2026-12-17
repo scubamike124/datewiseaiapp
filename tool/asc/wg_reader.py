@@ -9,7 +9,7 @@ import tempfile
 VERSION='7.19.2'
 SHA='d0b6819e246b67f16fc1e4e15fe888711657c4d1536c0892b9258c50a69764c1'
 ID=r'[a-zA-Z0-9_-]+'
-ROUTES=re.compile(r'/v1/(?:apps/ID(?:/appInfos|/reviewSubmissions)?|appInfos/ID/ageRatingDeclaration|appStoreVersions/ID(?:/build|/appStoreVersionLocalizations)?|appStoreVersionLocalizations/ID/appScreenshotSets|appScreenshotSets/ID/appScreenshots|subscriptions/ID(?:/subscriptionAvailability)?|reviewSubmissions/ID/items\?include=appStoreVersion)'.replace('ID',ID))
+ROUTES=re.compile(r'/v1/(?:apps/ID(?:/appInfos|/reviewSubmissions)?|appInfos/ID/(?:ageRatingDeclaration|appInfoLocalizations|primaryCategory)|subscriptionGroups/22611877/(?:versions|subscriptionGroupLocalizations)|appStoreVersions/ID(?:/build|/appStoreReviewDetail|/appStoreVersionLocalizations)?|appStoreVersionLocalizations/ID/appScreenshotSets|appScreenshotSets/ID/appScreenshots|subscriptions/ID(?:/subscriptionAvailability|/appStoreReviewScreenshot|/subscriptionLocalizations|/versions)?|reviewSubmissions/ID/items\?include=appStoreVersion)'.replace('ID',ID))
 
 def check(ok, reason):
     if not ok:

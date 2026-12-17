@@ -21,7 +21,7 @@ permissions:
 
 jobs:
   status:
-    name: White Glove ASC CLI read-only evaluation
+    name: DateWise 55411 owner readiness reads
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
