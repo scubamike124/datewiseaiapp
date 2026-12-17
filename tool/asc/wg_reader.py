@@ -70,6 +70,7 @@ def inspect(c,p):
             actual[key]=hashlib.sha256(json.dumps(pairs,separators=(',',':')).encode()).hexdigest() if ready else None
             print('Screenshot set',key,len(rows),'complete',ready,'approved order',ready and actual[key]==expected.get(key))
     print('Exact gallery',actual==expected)
+    check(actual==expected,"gallery not verified")
     matches=[]
     for rev in c.all(app+'/reviewSubmissions'):
         if rev['attributes'].get('platform')!='IOS':continue

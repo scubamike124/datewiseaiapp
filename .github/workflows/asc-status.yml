@@ -1,8 +1,6 @@
 name: ASC status
 
-# Read-only App Store Connect report (no builds, no uploads, no changes):
-# Apple's real processing state and errors for DateWise builds. Runs on
-# ubuntu, so it uses no Mac minutes. Only ids, states and Apple error text
+# Owner-controlled draft only. No review submission or release.
 # are printed; the key and token never are.
 on:
   workflow_dispatch:
@@ -19,9 +17,11 @@ on:
 permissions:
   contents: read
 
+concurrency: datewise-55411-draft-media
 jobs:
   status:
-    name: DateWise 55411 owner review receipt only
+    if: github.repository_id == '1314484949' && github.ref == 'refs/heads/codex/datewise-55411-prepare-owner-review' && github.run_attempt == 1
+    name: Prepare unsubmitted DateWise review items for owner only
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -38,7 +38,7 @@ jobs:
           curl -fsSL --proto '=https' --proto-redir '=https' https://github.com/rorkai/App-Store-Connect-CLI/releases/download/7.19.2/asc_7.19.2_linux_amd64 -o asc-read
           echo "d0b6819e246b67f16fc1e4e15fe888711657c4d1536c0892b9258c50a69764c1  asc-read" | sha256sum -c -
           chmod 500 asc-read
-      - name: Read Apple's state (read-only)
+      - name: Verify and prepare owner draft only
         env:
           ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
@@ -49,5 +49,5 @@ jobs:
           set -o pipefail
           [[ "$BUILD" =~ ^[0-9]{5}$ ]] || { echo "::error::build_number must be 5 digits"; exit 1; }
           test "$BUILD" = 55411
-          test "$PREPARE_DRAFT" = false
+          test "$PREPARE_DRAFT" = true
           "$RUNNER_TEMP/asc-status/bin/python" tool/asc/cli_evaluation.py | tee -a "$GITHUB_STEP_SUMMARY"
