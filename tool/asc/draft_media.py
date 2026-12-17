@@ -75,16 +75,20 @@ def inventory():
 def mutate(method,path,body=None):
     valid()
     require(re.fullmatch('/v1/appScreenshot(?:Sets|s)(?:/[a-zA-Z0-9_-]+)?',path),'Non-media route')
-    cmd=[str(c.binary),'--no-telemetry','api',method,path,'--confirm']
-    if body is not None:cmd+=['--body-file','-']
-    with tempfile.TemporaryDirectory() as tmp:
-        env=dict(PATH='/usr/bin:/bin',HOME=tmp,ASC_TELEMETRY_DISABLED='1',ASC_MAX_RETRIES='0',CI='true',ASC_BEARER_TOKEN=issue(method+' '+path))
-        r=subprocess.run(cmd,env=env,input=json.dumps(body).encode() if body else b'',capture_output=True,cwd=tmp,timeout=60)
-    if r.returncode:
-        code=re.findall(rb'\b(?:400|401|403|404|409|422|429|5[0-9][0-9]|[A-Z_]+[.][A-Z_.]+)\b',r.stderr)
-        print('ASC failure',method,path.split('/')[2],r.returncode,[i.decode() for i in code[:4]])
-        raise SystemExit('No blind retry')
-    return json.loads(r.stdout) if r.stdout.strip() else {}
+    # Reuse the existing authorized DateWise Apple write client in process.
+    # Neither credentials nor its JWT enter ASC or the pre-signed PUT.
+    from api_signing import call
+    require((method=='POST' and path in ('/v1/appScreenshots','/v1/appScreenshotSets')) or
+            (method=='PATCH' and path.startswith('/v1/appScreenshots/')) or
+            (method=='DELETE' and path.startswith('/v1/appScreenshotSets/') and body is None),'Refused operation')
+    status,doc=call(method,path,body=body)
+    print('Apple',method,path.split('/')[2],status,flush=True)
+    if status not in {'POST':(201,), 'DELETE':(204,), 'PATCH':(200,204)}[method]:
+        for err in doc.get('errors',[])[:2]:
+            code=str(err.get('code',''))
+            if re.fullmatch(r'[A-Za-z_.0-9-]{1,85}',code):print('Apple code',code)
+        raise SystemExit('Mutation unconfirmed. Inspect inventory before any further action.')
+    return doc
 class Media:
     def __init__(self):
         self.sets=set()
