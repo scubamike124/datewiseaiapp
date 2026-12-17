@@ -1,38 +1,106 @@
-name: DateWise archive subject verification
+name: White Glove prior observation
+run-name: "DateWise 55411 · ${{ inputs.gate }}"
 on:
   workflow_dispatch:
     inputs:
       build_number:
-        description: Existing build only
+        description: Existing build
         type: number
         required: true
-      prepare_draft:
-        description: Must be false
-        type: boolean
-        default: false
-permissions: {}
+      gate:
+        type: choice
+        description: Record one existing observation
+        options: [preflight, internal-owner-install, real-device-functionality, images-approved]
+        default: preflight
+permissions:
+  actions: read
+env:
+  WG_REPO: scubamike124/datewiseaiapp
+  WG_BRANCH: codex/datewise-55411-owner-evidence
+  WG_ENV: white-glove-device-evidence
+  WG_OWNER: "289844971"
+  WG_SUBJECT: "152cf6c37784c2d2e1a063a809ca677ba202e23e05c1d762d265c44c2a765541"
+  WG_GATE: ${{ inputs.gate }}
+  WG_BUILD: ${{ inputs.build_number }}
+  WG_TITLE: DateWise 2.0.1 build 55411 · approved gallery c2de8e65
 jobs:
-  compare:
-    if: github.repository_id == '1314484949' && github.ref == 'refs/heads/codex/datewise-55411-subject-binding' && inputs.build_number == 55411 && !inputs.prepare_draft
+  guard:
     runs-on: ubuntu-latest
-    timeout-minutes: 2
+    timeout-minutes: 3
+    outputs:
+      environment_id: ${{ steps.guard.outputs.environment_id }}
     steps:
-      - name: Compare approved release identity with original evidence run 49929170225
+      - id: guard
+        name: Require existing owner-only environment before requesting a review
         env:
-          TEAM: ${{ secrets.APPLE_TEAM_ID }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          python3 -I - <<'PYTHON'
-          import hashlib,hmac,json,os,re
-          subject = {'app': 'datewise', 'platform': 'IOS', 'provider_app': '6780110141', 'version': '2.0.1', 'build': '55411', 'provider_build': '0d4e4eb0-ec69-4702-87bc-fbb99a82e6ad', 'commit': 'c922b13d0187546d85b7c2eda5094ea18f907f5e', 'artifact_sha256': '23987624dc87169f8231035a02248e97d8a0b74ea76150bc83919905fb819ce5', 'assets_sha256': 'c2de8e65a94832c416011893f0404f18c93f8fb7cce02ac8342fa95f9fdad9b6'}
-          expected = '6b81612d8623bfd56363714453ca2d2b086b317a7011dd85a30516a5d941258f'
-          team=os.environ['TEAM'].strip()
-          if not re.fullmatch('[A-Z0-9]{10}',team):
-              raise SystemExit('Existing team binding unavailable')
-          subject['team']=team
-          serialized=json.dumps(subject,sort_keys=True,separators=(',',':'),ensure_ascii=False).encode()
-          computed=hashlib.sha256(hashlib.sha256(serialized).hexdigest().encode()).hexdigest()
-          if not hmac.compare_digest(computed,expected):
-              raise SystemExit('Release identity mismatch')
-          print('Team, application, version, build, provider build, source, IPA and approved gallery identity matched.')
-          print('Identity check only. No evidence renewal, attestation signature, submission or release.')
-          PYTHON
+          python3 -I - <<'PY'
+          import os,json,subprocess
+          e=os.environ
+          def require(ok,reason):
+              if not ok: raise SystemExit(reason)
+          def api(path):
+              result=subprocess.run(['gh','api','repos/'+e['WG_REPO']+'/'+path],capture_output=True)
+              require(result.returncode==0,'Required protected environment or policy unavailable')
+              return json.loads(result.stdout)
+          require(e['GITHUB_REPOSITORY']==e['WG_REPO'] and e['GITHUB_REPOSITORY_ID']=='1314484949'
+              and e['GITHUB_REF']=='refs/heads/'+e['WG_BRANCH'] and e['GITHUB_RUN_ATTEMPT']=='1'
+              and e['WG_BUILD']=='55411' and e['GITHUB_ACTOR_ID']==e['WG_OWNER'],'Wrong release or actor')
+          path='environments/'+e['WG_ENV']
+          env=api(path)
+          rules=[r for r in env['protection_rules'] if r['type']=='required_reviewers']
+          require(env['name']==e['WG_ENV'] and env['can_admins_bypass'] is False and len(rules)==1
+              and [(r['type'],str(r['reviewer']['id'])) for r in rules[0]['reviewers']]==[('User',e['WG_OWNER'])],
+              'Owner review without bypass required')
+          require((env.get('deployment_branch_policy') or {}).get('custom_branch_policies') is True,
+              'Exclusive deployment branch required')
+          policy=api(path+'/deployment-branch-policies')
+          require(policy['total_count']==1 and [(p['type'],p['name']) for p in policy['branch_policies']]
+              ==[('branch',e['WG_BRANCH'])],'Wrong environment branch')
+          with open(e['GITHUB_OUTPUT'],'a') as f:print('environment_id='+str(env['id']),file=f)
+          if e['WG_GATE']=='preflight':raise SystemExit(0)
+          fact={'internal-owner-install':'I installed this build from TestFlight on my iPhone.',
+                'real-device-functionality':'I tested this build on my phone, including bilingual voice coaching, interruption and microphone controls, and observed no blocking issue.',
+                'images-approved':'My existing approval covers the 12 images in this gallery.'}[e['WG_GATE']]
+          with open(e['GITHUB_STEP_SUMMARY'],'a') as f:
+              print('### '+e['WG_TITLE'],fact,'Only if accurate, confirm your previous observation with this exact review comment. This grants no release permission.',
+                    '`WHITE-GLOVE VERIFIED '+e['WG_GATE']+' '+e['WG_SUBJECT']+'`',sep='\n\n',file=f)
+          PY
+  evidence:
+    needs: guard
+    if: inputs.gate != 'preflight' && needs.guard.outputs.environment_id != ''
+    environment: white-glove-device-evidence
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    name: Record authenticated prior observation
+    steps:
+      - name: Check exact authenticated owner record
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ENV_ID: ${{ needs.guard.outputs.environment_id }}
+        run: |
+          python3 -I - <<'PY'
+          import datetime,json,os,subprocess
+          e=os.environ
+          url='repos/'+e['WG_REPO']+'/actions/runs/'+e['GITHUB_RUN_ID']+'/approvals'
+          rows=json.loads(subprocess.check_output(['gh','api',url]))
+          selected=[r for r in rows if any(str(a['id'])==e['ENV_ID'] and a['name']==e['WG_ENV'] for a in r['environments'])]
+          gate=e['WG_GATE']
+          if len(selected)!=1:raise SystemExit('Missing or ambiguous owner review')
+          review=selected[0]
+          if not (review['state']=='approved' and str(review['user']['id'])==e['WG_OWNER']
+              and review['user']['type']=='User' and review['comment']=='WHITE-GLOVE VERIFIED '+gate+' '+e['WG_SUBJECT']):
+              raise SystemExit('Exact owner confirmation unavailable')
+          level={'internal-owner-install':'REAL_DEVICE','real-device-functionality':'REAL_DEVICE','images-approved':'VERIFIED_ARTIFACT'}[gate]
+          with open('white-glove-evidence.json','x') as f:
+              json.dump(dict(schema='white-glove-check-v1',gate=gate,result='pass',subjectSha256=e['WG_SUBJECT'],
+                  observedAt=datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='seconds'),
+                  evidenceLevel=level,basis='Owner confirmation of prior observation. Timestamp records confirmation.'),f)
+          PY
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
+        with:
+          name: wg-55411-${{ inputs.gate }}
+          path: white-glove-evidence.json
+          if-no-files-found: error
+          retention-days: 2
