@@ -21,7 +21,7 @@ permissions:
 
 jobs:
   status:
-    name: Check scoped DateWise API access
+    name: Verify DateWise Premium regional prices read only
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
