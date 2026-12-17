@@ -21,7 +21,7 @@ permissions:
 
 jobs:
   status:
-    name: Check scoped DateWise API access
+    name: White Glove ASC CLI read-only evaluation
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -32,6 +32,12 @@ jobs:
         run: |
           python3 -m venv "$RUNNER_TEMP/asc-status"
           "$RUNNER_TEMP/asc-status/bin/python" -I -m pip install 'PyJWT==2.10.1' 'cryptography==44.0.3'
+      - name: Verify pinned ASC Linux release
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --proto '=https' --proto-redir '=https' https://github.com/rorkai/App-Store-Connect-CLI/releases/download/7.19.2/asc_7.19.2_linux_amd64 -o asc-read
+          echo "d0b6819e246b67f16fc1e4e15fe888711657c4d1536c0892b9258c50a69764c1  asc-read" | sha256sum -c -
+          chmod 500 asc-read
       - name: Read Apple's state (read-only)
         env:
           ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
@@ -44,4 +50,4 @@ jobs:
           [[ "$BUILD" =~ ^[0-9]{5}$ ]] || { echo "::error::build_number must be 5 digits"; exit 1; }
           test "$BUILD" = 55411
           test "$PREPARE_DRAFT" = false
-          "$RUNNER_TEMP/asc-status/bin/python" tool/asc/scoped_access.py | tee -a "$GITHUB_STEP_SUMMARY"
+          "$RUNNER_TEMP/asc-status/bin/python" tool/asc/cli_evaluation.py | tee -a "$GITHUB_STEP_SUMMARY"
