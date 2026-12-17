@@ -21,7 +21,7 @@ permissions:
 
 jobs:
   status:
-    name: DateWise 55411 owner readiness reads
+    name: DateWise 55411 owner review receipt only
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

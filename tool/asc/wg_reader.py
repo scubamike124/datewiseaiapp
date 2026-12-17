@@ -56,24 +56,29 @@ def inspect(c,p):
     sub=one('/v1/subscriptions/'+p['subscription'])['attributes']
     check(sub['productId']==p['sku'] and sub['subscriptionPeriod']=='ONE_MONTH','product mismatch')
     print('Subscription',sub['subscriptionPeriod'],sub['state'],flush=True)
-    for info in c.all(app+'/appInfos'):
-        if info['attributes'].get('state')=='PREPARE_FOR_SUBMISSION':
-            age=one('/v1/appInfos/'+info['id']+'/ageRatingDeclaration')['attributes']
-            print('Draft rating',json.dumps({k:age.get(k) for k in ('datingAndRelationships','sharedLocation','ageAssurance','ageRatingOverrideV2')}),flush=True)
+    expected={'es-MX/APP_IPHONE_67': 'e633912d8cae5947c23643b5b4bb6e5a7edc0290c7cc403c886122059ba5b612', 'en-US/APP_IPHONE_67': 'cb8a56c3732d3fbea0442300f3a25b5ae176909ff6ba83f03b3a78879457766d', 'es-MX/APP_IPAD_PRO_3GEN_129': '7b21a2658acd053dac46478aa0f4b42dd8b050c322c0a48614578d7b45f00112', 'en-US/APP_IPAD_PRO_3GEN_129': 'bd32be411997cbed81c3c060d075ff6f4571177d7e9feaa8ef1200bf2867d741'}
+    actual={}
     for loc in c.all(version+'/appStoreVersionLocalizations'):
-        attrs=loc['attributes']
-        print('Locale',attrs['locale'],'missing', [k for k in ('description','keywords','supportUrl','whatsNew') if not attrs.get(k)],flush=True)
         for group in c.all('/v1/appStoreVersionLocalizations/'+loc['id']+'/appScreenshotSets'):
             rows=c.all('/v1/appScreenshotSets/'+group['id']+'/appScreenshots')
-            sig=[[i['id'],i['attributes'].get('sourceFileChecksum') or '',i['attributes']['fileSize']] for i in rows]
-            print('Images',attrs['locale'],group['attributes']['screenshotDisplayType'],len(rows),
-                  sum(i['attributes']['assetDeliveryState']['state']=='COMPLETE' for i in rows),
-                  hashlib.sha256(json.dumps(sig,separators=(',',':')).encode()).hexdigest(),flush=True)
+            if not rows:continue
+            key=loc['attributes']['locale']+'/'+group['attributes']['screenshotDisplayType']
+            check(key not in actual,'duplicate display target')
+            attrs=[r['attributes'] for r in rows]
+            ready=all(i['assetDeliveryState']['state']=='COMPLETE' and not i['assetDeliveryState'].get('errors') for i in attrs)
+            pairs=[[i.get('sourceFileChecksum') or '',i['fileSize']] for i in attrs]
+            actual[key]=hashlib.sha256(json.dumps(pairs,separators=(',',':')).encode()).hexdigest() if ready else None
+            print('Screenshot set',key,len(rows),'complete',ready,'approved order',ready and actual[key]==expected.get(key))
+    print('Exact gallery',actual==expected)
     matches=[]
     for rev in c.all(app+'/reviewSubmissions'):
-        for item in c.all('/v1/reviewSubmissions/'+rev['id']+'/items?include=appStoreVersion'):
+        if rev['attributes'].get('platform')!='IOS':continue
+        rows=c.all('/v1/reviewSubmissions/'+rev['id']+'/items?include=appStoreVersion')
+        for item in rows:
             if item['attributes'].get('state')=='REMOVED':continue
-            link=item['relationships']['appStoreVersion']['data']
+            link=(item.get('relationships') or {}).get('appStoreVersion',{}).get('data')
             if link and link['id']==p['versionId']:
-                matches.append((rev['id'],rev['attributes']['state'],rev['attributes'].get('submittedDate')))
-    print('Review records matching candidate',matches,flush=True)
+                matches.append(dict(reviewId=rev['id'],state=rev['attributes']['state'],
+                    submittedDate=rev['attributes'].get('submittedDate'),itemState=item['attributes'].get('state'),
+                    build=b['id'],version=v['id'],release=a['releaseType']))
+    print('Matching reviews',json.dumps(matches))
