@@ -11,7 +11,7 @@ p=dict(
     versionId='e3987f1b-f61e-41d9-a8b1-74b0685d84cc',buildId='0d4e4eb0-ec69-4702-87bc-fbb99a82e6ad',
     subscription='6838585314',sku='datewise_premium_monthly')
 import json,urllib.request,urllib.error,urllib.parse,io,contextlib
-from api_signing import API,OPENER
+from api_signing import API,OPENER,token
 from wg_reader import check
 check(os.getenv('BUILD')=='55411' and os.getenv('GITHUB_RUN_ATTEMPT')=='1' and os.getenv('GITHUB_REF')=='refs/heads/codex/datewise-public-release-55411','unexpected dispatch')
 report=io.StringIO()
@@ -55,7 +55,7 @@ def state():
 check(state()=='PENDING_DEVELOPER_RELEASE','not pending manual release')
 path='/v1/appStoreVersionReleaseRequests'
 body={'data':{'type':'appStoreVersionReleaseRequests','relationships':{'appStoreVersion':{'data':{'type':'appStoreVersions','id':p['versionId']}}}}}
-req=urllib.request.Request(API+path,data=json.dumps(body).encode(),method='POST',headers={'Authorization':'Bearer '+issue('POST '+path),'Content-Type':'application/json'})
+req=urllib.request.Request(API+path,data=json.dumps(body).encode(),method='POST',headers={'Authorization':'Bearer '+token(),'Content-Type':'application/json'})
 print('Sending one release request for 2.0.1 build 55411',flush=True)
 try:
     with OPENER.open(req,timeout=45) as r:
@@ -63,5 +63,9 @@ try:
         check(r.status in (200,201,202,204),'unexpected response')
 except urllib.error.HTTPError as e:
     print('Apple release refused HTTP',e.code,flush=True)
-    raise SystemExit(1) from None
+    try:
+        for err in json.load(e).get('errors',[]):
+            if re.fullmatch('[A-Z0-9_.-]+',err.get('code','')):print('Apple error code',err['code'])
+    finally:
+        raise SystemExit(1) from None
 print('Apple version state after release request',state(),flush=True)
