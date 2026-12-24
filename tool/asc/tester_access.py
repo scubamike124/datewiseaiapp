@@ -1,4 +1,5 @@
-"""Read-only: is each private app's build installable by the owner's own tester account?
+"""Is each private app's build installable by the owner's own tester account? Resends the invitation of the
+two apps the owner asked for (2026-12-24) when it is not accepted yet; changes nothing else.
 
 This repository's logs are public. Testers are printed as T1, T2, ... (same label = same Apple account): never an
 email, name or tester id.
@@ -13,7 +14,7 @@ labels = {}
 
 
 def rows(path, **params):
-    status, body = call("GET", path, params={"limit": "200", **params})
+    status, body = call("GET", path, params=params if path.endswith("buildBetaDetail") else {"limit": "200", **params})
     if status != 200:
         print(f"    {path.split('/')[2]}: HTTP {status} {[e.get('code') for e in body.get('errors', [])]}")
         return []
@@ -48,3 +49,9 @@ for name, app in APPS.items():
     for t in rows("/v1/betaTesters", **{"filter[apps]": app, "fields[betaTesters]": "email,state,inviteType"}):
         a = t["attributes"]
         print(f"  tester {label(a.get('email'))}: state={a.get('state')} invite={a.get('inviteType')}")
+        if name == "reference" or a.get("state") not in ("INVITED", "NOT_INVITED") or label(a.get("email")) != "T1":
+            continue
+        status, body = call("POST", "/v1/betaTesterInvitations", body={"data": {"type": "betaTesterInvitations", "relationships": {
+            "app": {"data": {"type": "apps", "id": app}}, "betaTester": {"data": {"type": "betaTesters", "id": t["id"]}}}}})
+        print(f"  invitation resent to {label(a.get('email'))}: HTTP {status} "
+              f"{[(e.get('code'), e.get('title')) for e in body.get('errors', [])]}")
