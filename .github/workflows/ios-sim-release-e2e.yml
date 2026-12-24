@@ -273,9 +273,11 @@ jobs:
           set -o pipefail
           flutter test integration_test/bundled_voices_e2e_test.dart -d "${{ steps.sim.outputs.udid }}" -r expanded | tee bundled-voices-e2e.log
 
-      - name: The voices in the installed app are the SHA-256 checked files
+      - name: The voices in the tested app are the SHA-256 checked files
         run: |
-          APP=$(xcrun simctl get_app_container "${{ steps.sim.outputs.udid }}" com.datewise.datewiseAi app)
+          # flutter test uninstalls the app when it finishes, so read the exact bundle it built and installed.
+          APP=build/ios/iphonesimulator/Runner.app
+          test -d "$APP"
           {
             echo "### Fresh-install natural voices (iOS simulator)"
             grep '\[bundled-voices-e2e\]' bundled-voices-e2e.log || true
