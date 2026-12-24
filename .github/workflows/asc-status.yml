@@ -11,6 +11,10 @@ on:
         description: Build number to report on (a window around it is shown too)
         required: true
         type: number
+      payload:
+        description: Listing text (base64 JSON). Kept out of this public log until the owner releases the app
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -34,4 +38,4 @@ jobs:
           BUILD: ${{ inputs.build_number }}
         run: |
           set -o pipefail
-          "$RUNNER_TEMP/asc-status/bin/python" -I tool/asc/store_name.py | tee -a "$GITHUB_STEP_SUMMARY"
+          "$RUNNER_TEMP/asc-status/bin/python" -I tool/asc/fill_listing.py | tee -a "$GITHUB_STEP_SUMMARY"
