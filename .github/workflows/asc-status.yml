@@ -34,4 +34,4 @@ jobs:
           BUILD: ${{ inputs.build_number }}
         run: |
           set -o pipefail
-          "$RUNNER_TEMP/asc-status/bin/python" -I tool/asc/submission_readiness.py | tee -a "$GITHUB_STEP_SUMMARY"
+          "$RUNNER_TEMP/asc-status/bin/python" -I tool/asc/store_name.py | tee -a "$GITHUB_STEP_SUMMARY"
