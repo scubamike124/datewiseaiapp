@@ -64,7 +64,7 @@ on:
         type: boolean
         default: false
       coach_backend:
-        description: 'Coach backend of a signed build. "staging" (default) = the isolated staging Worker, for internal TestFlight only (build number +50000, internal-only export; never submit it for App Store review). On this branch production exports one App Store-eligible successor of approved build 55410. The unsigned build always targets production. See docs/qa/IPHONE_E2E_DEMO.md.'
+        description: 'Coach backend of a signed build. "staging" (default) = the isolated staging Worker, for internal TestFlight only (build number +50000, internal-only export; never submit it for App Store review). On this branch production also exports for internal TestFlight only (build 55412, never submittable to the App Store). The unsigned build always targets production. See docs/qa/IPHONE_E2E_DEMO.md.'
         type: choice
         options:
           - production
@@ -277,7 +277,7 @@ jobs:
             echo "ready=true" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Enforce one App Store-eligible export
+      - name: Enforce one internal TestFlight export
         if: inputs.coach_backend == 'production'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -285,7 +285,7 @@ jobs:
         run: |
           test "$ALLOWED" = true
           test "$GITHUB_RUN_ATTEMPT" = 1
-          test "$GITHUB_REF" = refs/heads/codex/datewise-app-store-55411
+          test "$GITHUB_REF" = refs/heads/claude/datewise-2.0.2-testflight
           # Authenticate the read to avoid the shared runner IP rate limit.
           curl --fail --silent --show-error --retry 2 --max-time 30 \
             --header "Authorization: Bearer $GH_TOKEN" \
@@ -313,14 +313,13 @@ jobs:
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           python3 tool/voices/verify_accepted.py
-          reviewed=13f55593bdf425c3f896d6c8996c66dc7564180f
+          reviewed=754bdf6fec93ff33b381dfef7e096dab59a40cf8
           test "$(git rev-parse HEAD^)" = "$reviewed"
           git diff --exit-code --quiet "$reviewed" HEAD -- . ':(exclude).github/workflows/ios-build.yml' ':(exclude)test/workflows_test.dart'
           curl --fail --silent --show-error --max-time 15 https://datewise-site.pages.dev/support -o "$RUNNER_TEMP/support-en.html"
           curl --fail --silent --show-error --max-time 15 https://datewise-site.pages.dev/support-es -o "$RUNNER_TEMP/support-es.html"
           grep -q '<html lang="en">' "$RUNNER_TEMP/support-en.html"
           grep -q '<html lang="es">' "$RUNNER_TEMP/support-es.html"
-          openssl x509 -in tool/asc/rc-recipient.crt -checkend 3600 -noout
           git diff --quiet HEAD -- lib ios assets pubspec.yaml pubspec.lock
 
       - name: Install certificate and provisioning profile
@@ -375,11 +374,11 @@ jobs:
           status, body = api["call"]("GET", "/v1/apps/6780110141/buildUploads", params={"limit": "200"})
           if status != 200 or not isinstance(body.get("data"), list):
               raise SystemExit("Unable to verify existing build uploads.")
-          if any(str(row["attributes"]["cfBundleVersion"]) == "55411" for row in body["data"]):
-              raise SystemExit("Apple already has an upload for 55411.")
+          if any(str(row["attributes"]["cfBundleVersion"]) == "55412" for row in body["data"]):
+              raise SystemExit("Apple already has an upload for 55412.")
           PYTHON
-            next_number=$(DATEWISE_BUILD_FLOOR=55411 "$W/venv/bin/python" -I tool/asc/api_signing.py next-build)
-            test "$next_number" = 55411
+            next_number=$(DATEWISE_BUILD_FLOOR=55412 "$W/venv/bin/python" -I tool/asc/api_signing.py next-build)
+            test "$next_number" = 55412
           fi
           # 1. A fresh RSA 2048 key and CSR, made on the runner.
           openssl req -new -newkey rsa:2048 -nodes -sha256 \
@@ -496,7 +495,7 @@ jobs:
         run: python3 tool/voices/verify_accepted.py
 
       - name: Restrict export to internal TestFlight
-        if: steps.secrets.outputs.ready == 'true' && inputs.coach_backend == 'staging'
+        if: steps.secrets.outputs.ready == 'true'
         run: |
           xcodebuild -help > "$RUNNER_TEMP/xcodebuild-help.txt" 2>&1
           grep -q testFlightInternalTestingOnly "$RUNNER_TEMP/xcodebuild-help.txt"
@@ -519,7 +518,7 @@ jobs:
           fi
           FLOOR=$((55100 + GITHUB_RUN_NUMBER))
           if (( FLOOR < 55324 )); then FLOOR=55324; fi
-          if [ "$COACH_BACKEND" = production ]; then FLOOR=55411; fi
+          if [ "$COACH_BACKEND" = production ]; then FLOOR=55412; fi
           NUMBER=$(DATEWISE_BUILD_FLOOR="$FLOOR" "$VENV/bin/python" -I tool/asc/api_signing.py next-build)
           [[ "$NUMBER" =~ ^[5-9][0-9]{4}$ ]]
           echo "ASC_NEXT_BUILD=$NUMBER" >> "$GITHUB_ENV"
@@ -575,7 +574,7 @@ jobs:
           fi
           if [ "$COACH_BACKEND" = production ]; then
             : "${ASC_NEXT_BUILD:?Missing Apple build number}"
-            test "$ASC_NEXT_BUILD" = 55411
+            test "$ASC_NEXT_BUILD" = 55412
           fi
           BUILD_NUMBER=${ASC_NEXT_BUILD:-$BUILD_NUMBER}
           echo "Coach backend: $COACH_BACKEND" >> "$GITHUB_STEP_SUMMARY"
@@ -687,7 +686,7 @@ jobs:
             echo "### Supertonic 3 verified. Internal staging builds are ineligible for distribution. Public submission requires final owner approval."
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
-      - name: Verify and seal the App Store-eligible package
+      - name: Verify the internal TestFlight package
         if: steps.secrets.outputs.ready == 'true' && inputs.coach_backend == 'production' && inputs.upload_testflight
         run: |
           set -euo pipefail
@@ -708,8 +707,8 @@ jobs:
           python3 tool/voices/verify_accepted.py "$app/Frameworks/App.framework/flutter_assets/assets/voices"
           grep -a -q 'datewise-photo-coach.scubamike124.workers.dev' "$app/Frameworks/App.framework/App"
           if grep -a -q 'datewise-coach-staging' "$app/Frameworks/App.framework/App"; then exit 1; fi
-          test "$BUILD_NUMBER" = 55411
-          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Info.plist")" = 2.0.1
+          test "$BUILD_NUMBER" = 55412
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Info.plist")" = 2.0.2
           echo "Verified distribution IPA at $GITHUB_SHA build $BUILD_NUMBER"
           fingerprint=$(shasum -a 256 "$ipa" | awk '{print $1}')
           grep -a -q 'https://datewise-site.pages.dev/support' "$app/Frameworks/App.framework/App"
@@ -717,17 +716,17 @@ jobs:
           plutil -lint "$app/PrivacyInfo.xcprivacy"
           test "$(/usr/libexec/PlistBuddy -c 'Print :ITSAppUsesNonExemptEncryption' "$app/Info.plist")" = false
           test "$(/usr/libexec/PlistBuddy -c 'Print :method' "$RUNNER_TEMP/ExportOptions.plist")" = app-store-connect
-          test "$(/usr/libexec/PlistBuddy -c 'Print :testFlightInternalTestingOnly' "$RUNNER_TEMP/ExportOptions.plist" 2>/dev/null || true)" != true
+          test "$(/usr/libexec/PlistBuddy -c 'Print :testFlightInternalTestingOnly' "$RUNNER_TEMP/ExportOptions.plist" 2>/dev/null || true)" = true
           mkdir -p "$RUNNER_TEMP/datewise-release-evidence"
-          bash tool/asc/seal_candidate.sh "$ipa" "$RUNNER_TEMP/datewise-release-evidence/DateWise.ipa.cms"
+          # Only the fingerprint is kept: no copy of the app leaves the runner except the upload to Apple.
           jq -n --arg build "$BUILD_NUMBER" --arg commit "$GITHUB_SHA" --arg sha256 "$fingerprint" \
-            '{build: $build, commit: $commit, artifactSha256: $sha256, bundleId: "com.datewise.datewiseAi", version: "2.0.1", exportMethod: "app-store-connect", internalOnly: false}' \
+            '{build: $build, commit: $commit, artifactSha256: $sha256, bundleId: "com.datewise.datewiseAi", version: "2.0.2", exportMethod: "app-store-connect", internalOnly: true}' \
             > "$RUNNER_TEMP/datewise-release-evidence/verification.json"
 
       - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
         if: steps.secrets.outputs.ready == 'true' && inputs.coach_backend == 'production'
         with:
-          name: datewise-55411-encrypted-ipa-and-evidence
+          name: datewise-55412-evidence
           path: ${{ runner.temp }}/datewise-release-evidence/
           retention-days: 7
           if-no-files-found: error
@@ -754,10 +753,10 @@ jobs:
             exit 1
           fi
           if [ "$COACH_BACKEND" = production ]; then
-            test "$internal" != true
-            test "$BUILD_NUMBER" = 55411
-            test "$GITHUB_REF" = refs/heads/codex/datewise-app-store-55411
-            test -s "$RUNNER_TEMP/datewise-release-evidence/DateWise.ipa.cms"
+            test "$internal" = true
+            test "$BUILD_NUMBER" = 55412
+            test "$GITHUB_REF" = refs/heads/claude/datewise-2.0.2-testflight
+            test -s "$RUNNER_TEMP/datewise-release-evidence/verification.json"
           fi
           # altool's old upload-app command is deprecated; Apple's altool documentation
           # names `--upload-package` (App Store Connect API key auth) as its
@@ -773,7 +772,7 @@ jobs:
             --bundle-version "$BUILD_NUMBER" --bundle-short-version-string "$VERSION" \
             --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"
 
-      - name: Verify Apple's exact App Store-eligible build record
+      - name: Verify Apple's exact internal TestFlight build record
         if: steps.secrets.outputs.ready == 'true' && inputs.coach_backend == 'production' && inputs.upload_testflight
         env:
           ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
@@ -791,7 +790,7 @@ jobs:
           build = os.environ["BUILD_NUMBER"]
           params = {"filter[app]": "6780110141", "filter[version]": build,
                     "fields[builds]": "version,processingState,expired,buildAudienceType", "limit": "5"}
-          for attempt in range(24):
+          for attempt in range(60):
               status, body = api["call"]("GET", "/v1/builds", params=params)
               if status != 200 or not isinstance(body.get("data"), list):
                   raise SystemExit(f"Apple build lookup failed (HTTP {status})")
@@ -802,19 +801,19 @@ jobs:
                   row = rows[0]
                   fields = row["attributes"]
                   state = fields.get("processingState")
-                  if state in {"FAILED", "INVALID"} or (state == "VALID" and fields.get("buildAudienceType") != "APP_STORE_ELIGIBLE"):
-                      raise SystemExit("Apple rejected the build or failed to confirm an App Store-eligible audience")
-                  if state == "VALID" and fields.get("expired") is False and fields.get("buildAudienceType") == "APP_STORE_ELIGIBLE":
+                  if state in {"FAILED", "INVALID"} or (state == "VALID" and fields.get("buildAudienceType") != "INTERNAL_ONLY"):
+                      raise SystemExit("Apple rejected the build or failed to confirm an internal-only audience")
+                  if state == "VALID" and fields.get("expired") is False and fields.get("buildAudienceType") == "INTERNAL_ONLY":
                       code, version = api["call"]("GET", f"/v1/builds/{row['id']}/preReleaseVersion")
                       attributes = (version.get("data") or {}).get("attributes") or {}
-                      if code != 200 or (attributes.get("version"), attributes.get("platform")) != ("2.0.1", "IOS"):
+                      if code != 200 or (attributes.get("version"), attributes.get("platform")) != ("2.0.2", "IOS"):
                           raise SystemExit("Apple record did not confirm the exact iOS marketing version")
-                      result = {"build": build, "providerBuildId": row["id"], "version": "2.0.1", **fields}
+                      result = {"build": build, "providerBuildId": row["id"], "version": "2.0.2", **fields}
                       path = Path(os.environ["RUNNER_TEMP"]) / "datewise-apple-verification.json"
                       path.write_text(json.dumps(result, indent=2) + "\n")
-                      print(f"Apple confirmed iOS 2.0.1 build {build}: VALID, unexpired, APP_STORE_ELIGIBLE.")
+                      print(f"Apple confirmed iOS 2.0.2 build {build}: VALID, unexpired, INTERNAL_ONLY.")
                       break
-              if attempt < 23:
+              if attempt < 59:
                   time.sleep(20)
           else:
               raise SystemExit("Apple has not confirmed processing; check this upload without rebuilding")
@@ -823,12 +822,12 @@ jobs:
       - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
         if: steps.secrets.outputs.ready == 'true' && inputs.coach_backend == 'production' && inputs.upload_testflight
         with:
-          name: datewise-55411-apple-verification
+          name: datewise-55412-apple-verification
           path: ${{ runner.temp }}/datewise-apple-verification.json
           retention-days: 7
           if-no-files-found: error
 
-      - name: Verify existing Owner internal TestFlight group (read-only)
+      - name: Verify the Owner internal TestFlight group has the build
         if: steps.secrets.outputs.ready == 'true' && inputs.coach_backend == 'production' && inputs.upload_testflight
         env:
           ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
@@ -840,10 +839,12 @@ jobs:
           import os
           from pathlib import Path
           import runpy
+          import time
           from urllib.parse import quote
 
           call = runpy.run_path("tool/asc/api_signing.py")["call"]
           evidence = json.loads((Path(os.environ["RUNNER_TEMP"]) / "datewise-apple-verification.json").read_text())
+          build_id = evidence["providerBuildId"]
           def get(path, **kwargs):
               status, body = call("GET", path, **kwargs)
               if status != 200:
@@ -857,14 +858,27 @@ jobs:
               raise SystemExit("Existing Owner internal group could not be verified")
           group = groups[0]
           group_id = quote(group["id"], safe="")
-          if group["attributes"].get("hasAccessToAllBuilds") is not True:
+          def linked():
               related = get(f"/v1/betaGroups/{group_id}/relationships/builds", params={"limit": "200"})
-              if not any(row["id"] == evidence["providerBuildId"] for row in related.get("data", [])):
-                  raise SystemExit("Existing Owner group does not yet have access to the successor")
+              return any(row["id"] == build_id for row in related.get("data", []))
+          if group["attributes"].get("hasAccessToAllBuilds") is not True and not linked():
+              # The owner asked for this build in this group. No tester or group is added or changed.
+              status, _ = call("POST", f"/v1/betaGroups/{group_id}/relationships/builds",
+                               body={"data": [{"type": "builds", "id": build_id}]})
+              if status != 204 or not linked():
+                  raise SystemExit(f"Could not give the Owner group this build (HTTP {status})")
           testers = get(f"/v1/betaGroups/{group_id}/relationships/betaTesters", params={"limit": "1"})
           if not testers.get("data"):
               raise SystemExit("No enrolled owner tester confirmed")
-          print("Existing Owner group has access to the App Store-eligible successor; no group changes made.")
+          for attempt in range(12):
+              detail = get(f"/v1/builds/{quote(build_id, safe='')}/buildBetaDetail").get("data") or {}
+              state = (detail.get("attributes") or {}).get("internalBuildState")
+              if state in ("READY_FOR_BETA_TESTING", "IN_BETA_TESTING"):
+                  break
+              time.sleep(10)
+          else:
+              raise SystemExit(f"The Owner group has the build, but Apple's internal testing state is {state}")
+          print(f"Owner group has build {evidence['build']} and an enrolled tester; internal testing state {state}.")
           PYTHON
 
       - name: API signing - delete the profile and revoke the certificate

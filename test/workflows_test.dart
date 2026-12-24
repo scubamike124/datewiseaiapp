@@ -65,8 +65,8 @@ void main() {
     expect(access, contains('set -o pipefail'));
     // Each secret value is mapped only into the step(s) that use it.
     // The .p8: the cloud-signing export, the API-signing create and cleanup
-    // steps, TestFlight build number allocation, upload, and the read-only Apple check.
-    expect(RegExp(r'secrets\.APP_STORE_CONNECT_API_KEY_P8 \}\}').allMatches(job).length, 6);
+    // steps, TestFlight build number allocation, upload, the Apple build check and the Owner group check.
+    expect(RegExp(r'secrets\.APP_STORE_CONNECT_API_KEY_P8 \}\}').allMatches(job).length, 7);
     expect(RegExp(r'secrets\.IOS_DIST_CERT_P12_BASE64 \}\}').allMatches(job).length, 1);
     final cleanup = job.substring(job.indexOf('- name: Clean up signing material'));
     expect(cleanup, contains('if: always()'));
@@ -137,14 +137,17 @@ void main() {
       expect(unsigned, contains("!(inputs.signed_build && inputs.upload_testflight && inputs.coach_backend == 'staging')"));
     });
 
-    test('App Store candidate keeps only a sealed IPA and verifies the Apple audience', () {
-      expect(job, contains('bash tool/asc/seal_candidate.sh'));
-      expect(job, contains('name: datewise-55411-encrypted-ipa-and-evidence'));
-      expect(job, contains('name: Verify Apple\'s exact App Store-eligible build record'));
-      expect(job, contains('APP_STORE_ELIGIBLE'));
-      expect(job, contains('internalOnly: false'));
-      expect(job, contains('reviewed=13f55593bdf425c3f896d6c8996c66dc7564180f'));
-      expect(job, contains('Verify existing Owner internal TestFlight group (read-only)'));
+    test('Internal candidate keeps no IPA copy, is internal-only and verifies the Apple audience', () {
+      final restrict = job.substring(job.indexOf('- name: Restrict export to internal TestFlight'));
+      expect(restrict.split('\n')[1].trim(), "if: steps.secrets.outputs.ready == 'true'", reason: 'every backend, production included');
+      expect(job, isNot(contains('seal_candidate.sh')));
+      expect(job, contains('name: datewise-55412-evidence'));
+      expect(job, contains('name: Verify Apple\'s exact internal TestFlight build record'));
+      expect(job, contains('INTERNAL_ONLY'));
+      expect(job, isNot(contains('APP_STORE_ELIGIBLE')));
+      expect(job, contains('internalOnly: true'));
+      expect(job, contains('reviewed=754bdf6fec93ff33b381dfef7e096dab59a40cf8'));
+      expect(job, contains('Verify the Owner internal TestFlight group has the build'));
       expect(job, contains('Apple has not confirmed processing; check this upload without rebuilding'));
     });
 
@@ -207,7 +210,7 @@ void main() {
       final group = s.substring(s.indexOf('  group:'), s.indexOf('  cancel-in-progress:'));
       expect(group, contains('github.ref'));
       expect(group, contains("inputs.signed_build && inputs.upload_testflight && inputs.coach_backend == 'staging' && 'ios-build-staging-upload'"));
-      expect(s, contains("cancel-in-progress: \${{ !(inputs.signed_build && inputs.upload_testflight && inputs.coach_backend == 'staging') }}"));
+      expect(s, contains("cancel-in-progress: \${{ !(inputs.signed_build && inputs.upload_testflight) }}"));
       expect(group, contains("inputs.signed_build && 'signed' || 'unsigned'"));
       expect(group, contains("inputs.coach_backend || 'production'"));
       expect(group, contains("inputs.signing || 'manual'"));
