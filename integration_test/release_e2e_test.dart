@@ -358,7 +358,10 @@ void main() {
       final mic = find.byKey(const ValueKey('voice-mic'));
       expect(mic, findsOneWidget);
       expect(find.byKey(const ValueKey('voice-stop')), findsOneWidget);
-      expect(find.byKey(const ValueKey('avatar-window')), findsNothing);
+      // The restored portrait stays out of the way on compact screens.
+      final size = MediaQuery.sizeOf(t.element(mic));
+      expect(find.byKey(const ValueKey('avatar-window')),
+          size.width > 380 && size.height >= 800 ? findsOneWidget : findsNothing);
 
       // The recognizer is scripted. AVSpeechSynthesizer and playback are real.
       _audio.reset();

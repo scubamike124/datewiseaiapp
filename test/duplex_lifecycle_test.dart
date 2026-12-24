@@ -86,7 +86,7 @@ void main() {
   }
 
   testWidgets('a screen lock (inactive, hidden, paused) then unlock releases once, not repeatedly, and does not listen on return', (t) async {
-    final (_, speech, __) = await open(t);
+    final (_, speech, _) = await open(t);
     for (final s in [AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused]) {
       t.binding.handleAppLifecycleStateChanged(s);
       await t.pump(const Duration(milliseconds: 50));
@@ -102,7 +102,7 @@ void main() {
   });
 
   testWidgets('a brief interruption (Control Center, a notification pull-down: inactive then resumed) also releases the microphone', (t) async {
-    final (_, speech, __) = await open(t);
+    final (_, speech, _) = await open(t);
     t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     await t.pump(const Duration(milliseconds: 50));
     t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);

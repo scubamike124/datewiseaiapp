@@ -1804,7 +1804,7 @@ class _MessageList extends StatelessWidget {
           message: messages[i],
           coach: coach,
           showOptions: true,
-          showPortrait: showIntro,
+          showPortrait: true,
           showPaywallAction: i == messages.length - 1,
           showFindTable: datePlan && i == messages.length - 1,
           onRetry: !readOnly && i == messages.length - 1 && state.canRetry ? onRetry : null,
